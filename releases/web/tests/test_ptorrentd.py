@@ -1,0 +1,200 @@
+"""ptorrentd against a real Engine in a temporary directory, called over HTTP with urllib (no network beyond 127.0.0.1).
+
+Run from the branch root:  .venv/bin/python -m pytest releases/web/tests -q
+"""
+import json
+import os
+import socket
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+
+import cherrypy
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))      # releases/web on the path: import ptorrentd
+from ptorrentd import auth  # noqa: E402
+from ptorrentd.app import build_app, configure_server  # noqa: E402
+
+PAGES_ORIGIN = "https://michaelrendier.github.io"
+MINIMAL_CORPUS = {"ptorrent_version": "1.2", "type": "corpus", "name": "Wave mechanics", "bin": "monad_waves.bin",
+                  "primary_tags": ["PHYSICS"], "color": "cyan", "description": "test job, never started",
+                  "crawl": {"seeds": [{"tag": "WAVES", "url": "https://en.wikipedia.org/wiki/Wave_equation"}]}}
+
+
+def _free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+@pytest.fixture(scope="module")
+def server():
+    port, token = _free_port(), auth.new_token()
+    tmp = tempfile.mkdtemp(prefix="ptorrentd-test-")
+    configure_server(port, threads=4)
+    engine, _ = build_app(tmp, port, token)
+    cherrypy.engine.start()
+    cherrypy.engine.wait(cherrypy.engine.states.STARTED)
+    yield {"base": f"http://127.0.0.1:{port}", "token": token, "engine": engine}
+    cherrypy.engine.exit()
+
+
+def http(srv, path, body=None, method=None, token=True, headers=None):
+    h = dict(headers or {})
+    if token:
+        h[auth.TOKEN_HEADER] = srv["token"]
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        h["Content-Type"] = "application/json"
+    req = urllib.request.Request(srv["base"] + path, data=data, headers=h, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, dict(r.headers), r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, dict(e.headers), e.read()
+
+
+def rpc(srv, method, params=None, rid=1):
+    st, _, raw = http(srv, "/api/rpc", {"jsonrpc": "2.0", "id": rid, "method": method, "params": params or {}})
+    assert st == 200
+    return json.loads(raw)
+
+
+# ── who may call ─────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_no_token_is_401(server):
+    st, _, raw = http(server, "/api/rpc", {"jsonrpc": "2.0", "id": 1, "method": "snapshot"}, token=False)
+    assert st == 401 and json.loads(raw)["error"].startswith("401")
+
+
+def test_wrong_token_is_401(server):
+    st, _, _ = http(server, "/api/rpc", {"jsonrpc": "2.0", "id": 1, "method": "snapshot"}, token=False,
+                    headers={auth.TOKEN_HEADER: "x" * 43})
+    assert st == 401
+
+
+def test_foreign_origin_is_403(server):
+    st, _, _ = http(server, "/api/rpc", {"jsonrpc": "2.0", "id": 1, "method": "snapshot"},
+                    headers={"Origin": "https://evil.example"})
+    assert st == 403
+
+
+def test_pages_origin_gets_exact_cors_header(server):
+    st, h, _ = http(server, "/api/rpc", {"jsonrpc": "2.0", "id": 1, "method": "snapshot"}, headers={"Origin": PAGES_ORIGIN})
+    assert st == 200 and h.get("Access-Control-Allow-Origin") == PAGES_ORIGIN
+
+
+def test_preflight_needs_no_token_and_runs_nothing(server):
+    seq0 = server["engine"].snapshot()["events_seq"]
+    st, h, _ = http(server, "/api/rpc", method="OPTIONS", token=False,
+                    headers={"Origin": PAGES_ORIGIN, "Access-Control-Request-Method": "POST"})
+    assert st == 204
+    assert h.get("Access-Control-Allow-Private-Network") == "true"
+    assert auth.TOKEN_HEADER in h.get("Access-Control-Allow-Headers", "")
+    assert server["engine"].snapshot()["events_seq"] == seq0
+
+
+# ── JSON-RPC over the schema ─────────────────────────────────────────────────────────────────────────────────────────
+def test_snapshot_shape(server):
+    r = rpc(server, "snapshot")["result"]
+    assert set(r) >= {"jobs", "phonebook", "chain", "identity", "events_seq"}
+    assert r["chain"]["valid"] is True
+
+
+def test_every_query_method_is_reachable(server):
+    from ptorrentd.app import load_schema
+    m = load_schema()["x-methods"]
+    no_arg_queries = [k for k, v in m.items() if not k.startswith("_") and v["kind"] == "query" and not v["params"]]
+    assert no_arg_queries                                             # snapshot, config, chain_verify, wizard_questionnaire ...
+    for name in no_arg_queries:
+        assert "result" in rpc(server, name), name
+
+
+def test_unknown_method(server):
+    assert rpc(server, "rm_rf")["error"]["code"] == -32601
+
+
+def test_private_attribute_is_not_a_method(server):
+    assert rpc(server, "_emit", {"kind": "X", "payload": {}})["error"]["code"] == -32601
+
+
+def test_bad_params_rejected_before_the_core_runs(server):
+    assert rpc(server, "job", {"nope": 1})["error"]["code"] == -32602
+
+
+def test_core_error_carries_its_code(server):
+    e = rpc(server, "job", {"job_id": "does-not-exist"})["error"]
+    assert e["code"] == -32000 and e["data"]["error"] == "E_NOTFOUND"
+
+
+def test_parse_error(server):
+    req = urllib.request.Request(server["base"] + "/api/rpc", data=b"{not json", method="POST",
+                                 headers={auth.TOKEN_HEADER: server["token"], "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        assert json.loads(r.read())["error"]["code"] == -32700
+
+
+def test_batch_and_notification(server):
+    st, _, raw = http(server, "/api/rpc", [{"jsonrpc": "2.0", "id": 1, "method": "chain_verify"},
+                                           {"jsonrpc": "2.0", "method": "config"},            # notification: no reply
+                                           {"jsonrpc": "2.0", "id": 3, "method": "nope"}])
+    out = json.loads(raw)
+    assert st == 200 and [o["id"] for o in out] == [1, 3] and "error" in out[1]
+
+
+def test_get_on_rpc_is_405(server):
+    assert http(server, "/api/rpc")[0] == 405
+
+
+# ── events (SSE), replay by seq ──────────────────────────────────────────────────────────────────────────────────────
+def _sse(server, path, headers=None):
+    st, h, raw = http(server, path, headers=headers)
+    assert st == 200 and h["Content-Type"].startswith("text/event-stream")
+    evs = []
+    for block in raw.decode().split("\n\n"):
+        lines = dict(l.split(": ", 1) for l in block.splitlines() if ": " in l and not l.startswith(":"))
+        if "id" in lines:
+            evs.append((int(lines["id"]), lines["event"], json.loads(lines["data"])))
+    return evs
+
+
+def test_add_emits_events_and_replay_resumes(server):
+    r = rpc(server, "add", {"ptorrent": MINIMAL_CORPUS, "start": False})["result"]
+    assert r["job_id"]
+    evs = _sse(server, "/api/events?once=1")
+    assert evs and [e[0] for e in evs] == sorted(e[0] for e in evs)              # ids strictly increasing
+    assert any(kind == "JOB_ADDED" for _, kind, _ in evs)
+    mid = evs[len(evs) // 2][0]
+    tail = _sse(server, "/api/events?once=1", headers={"Last-Event-ID": str(mid)})
+    assert [e[0] for e in tail] == [e[0] for e in evs if e[0] > mid]                # replay from seq, no gap, no repeat
+
+
+def test_sse_accepts_token_in_query(server):
+    st, _, _ = http(server, f"/api/events?once=1&token={server['token']}", token=False)
+    assert st == 200
+
+
+# ── files (Range) and selfcheck ──────────────────────────────────────────────────────────────────────────────────────
+def test_files_range_206(server):
+    data = bytes(range(256)) * 64
+    art = server["engine"].artifacts.acquire(data, kind="test", job_id="t", producer_orcid="", file_name="blob.bin")
+    st, _, raw = http(server, f"/api/files/{art.file_hash}")
+    assert st == 200 and raw == data
+    st, h, raw = http(server, f"/api/files/{art.file_hash}", headers={"Range": "bytes=100-199"})
+    assert st == 206 and raw == data[100:200] and h["Content-Range"] == f"bytes 100-199/{len(data)}"
+
+
+def test_files_unknown_is_404(server):
+    assert http(server, "/api/files/" + "0" * 64)[0] == 404
+
+
+@pytest.mark.parametrize("j,face", [(0.5, "half"), (2.0, "one"), (0.1, "inf"), (float("nan"), "undefined")])
+def test_selfcheck_sigma_matches_core(server, j, face):
+    body = {"kind": "sigma", "j": j if j == j else "nan", "face": face}
+    st, _, raw = http(server, "/api/selfcheck", body)
+    out = json.loads(raw)
+    assert st == 200 and out["core"] == face and out["agree"] is True

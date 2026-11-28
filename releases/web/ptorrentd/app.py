@@ -1,0 +1,247 @@
+"""The CherryPy application: JSON-RPC over the Engine, server-sent events, artifact files, the page self-check.
+
+Conventions follow the HTML skill, section 8 (Carbon Claude's tested recipe, 2026-11-28): one app serves the pages and
+``/api`` on one port bound to 127.0.0.1, JSON in and out, JSON error pages, streamed responses for long work, and
+``cherrypy.lib.static.serve_file`` for data so ``Range`` works.
+"""
+import inspect
+import json
+import os
+import threading
+import time
+from importlib import resources
+
+import cherrypy
+from cherrypy.lib import static
+
+from ptorrent_core import Engine
+from ptorrent_core import sigma as _sigma
+from ptorrent_core.errors import PtError
+
+from . import auth
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SITE_DIR = os.path.join(os.path.dirname(HERE), "site")          # releases/web/site: the browser face
+SSE_POLL_S = 0.5                                                 # the core never calls back; progress is polled
+SSE_HEARTBEAT_S = 15.0
+REDACT_KEYS = {"secret"}                                         # never put a grant secret on the event stream
+
+# JSON-RPC 2.0 error codes (https://www.jsonrpc.org/specification#error_object)
+RPC_PARSE, RPC_INVALID, RPC_NO_METHOD, RPC_BAD_PARAMS, RPC_INTERNAL = -32700, -32600, -32601, -32602, -32603
+RPC_CORE = -32000                                               # a PtError from the core; data carries its E_* name and code
+
+
+def load_schema() -> dict:
+    """Return the co-equal API contract shipped with the core (``ptorrent_core/schema/v1.json``)."""
+    return json.loads(resources.files("ptorrent_core").joinpath("schema/v1.json").read_text())
+
+
+def _jsonable(x):
+    return json.loads(json.dumps(x, default=str))
+
+
+def _redact(x):
+    if isinstance(x, dict):
+        return {k: ("<redacted>" if k in REDACT_KEYS else _redact(v)) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_redact(v) for v in x]
+    return x
+
+
+class Dispatcher:
+    """Map JSON-RPC requests onto Engine verbs, using the schema's ``x-methods`` as the allowlist.
+
+    :param engine: the :class:`ptorrent_core.Engine` this daemon owns
+    :param schema: the parsed ``schema/v1.json``
+    """
+
+    def __init__(self, engine, schema: dict):
+        self.engine = engine
+        self.methods = {k: v for k, v in schema["x-methods"].items() if not k.startswith("_")}
+        self.sigs = {m: inspect.signature(getattr(engine, m)) for m in self.methods}
+
+    def call(self, req) -> dict | None:
+        """Answer one JSON-RPC request object; return ``None`` for a notification (no ``id``).
+
+        :param req: a decoded JSON-RPC request
+        :returns: a JSON-RPC response object
+        """
+        rid = req.get("id") if isinstance(req, dict) else None
+        if not isinstance(req, dict) or req.get("jsonrpc") != "2.0" or not isinstance(req.get("method"), str):
+            return self._err(rid, RPC_INVALID, "not a JSON-RPC 2.0 request")
+        m, params = req["method"], req.get("params", {})
+        if m not in self.methods:
+            return self._err(rid, RPC_NO_METHOD, f"no method {m!r} in schema v1")
+        if isinstance(params, list):
+            args, kwargs = params, {}
+        elif isinstance(params, dict):
+            args, kwargs = [], params
+        else:
+            return self._err(rid, RPC_BAD_PARAMS, "params must be an object or an array")
+        try:
+            self.sigs[m].bind(*args, **kwargs)                   # reject bad params BEFORE the core runs
+        except TypeError as ex:
+            return self._err(rid, RPC_BAD_PARAMS, str(ex))
+        try:
+            result = getattr(self.engine, m)(*args, **kwargs)
+        except PtError as ex:
+            return self._err(rid, RPC_CORE, str(ex), ex.to_dict() if hasattr(ex, "to_dict") else {"error": ex.code.name})
+        except Exception as ex:                                  # reported, not hidden: type and message go to the page
+            return self._err(rid, RPC_INTERNAL, f"{type(ex).__name__}: {ex}")
+        if "id" not in req:
+            return None
+        return {"jsonrpc": "2.0", "id": rid, "result": _jsonable(result)}
+
+    @staticmethod
+    def _err(rid, code, message, data=None):
+        e = {"code": code, "message": message}
+        if data is not None:
+            e["data"] = data
+        return {"jsonrpc": "2.0", "id": rid, "error": e}
+
+
+def _json_error_page(status, message, traceback, version):
+    cherrypy.response.headers["Content-Type"] = "application/json"
+    return json.dumps({"error": status, "detail": message})
+
+
+class Api:
+    """``/api``: guarded by the session token and the Origin allowlist (see :func:`guard`)."""
+
+    def __init__(self, engine, dispatcher: Dispatcher):
+        self.engine = engine
+        self.dispatcher = dispatcher
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def rpc(self):
+        """JSON-RPC 2.0 endpoint: one request object, or a batch (array)."""
+        if cherrypy.request.method != "POST":
+            raise cherrypy.HTTPError(405, "POST a JSON-RPC 2.0 request")
+        raw = cherrypy.request.body.read()
+        try:
+            req = json.loads(raw or b"null")
+        except ValueError as ex:
+            return Dispatcher._err(None, RPC_PARSE, f"parse error: {ex}")
+        if isinstance(req, list):
+            if not req:
+                return Dispatcher._err(None, RPC_INVALID, "empty batch")
+            out = [r for r in (self.dispatcher.call(x) for x in req) if r is not None]
+            return out or None
+        return self.dispatcher.call(req)
+
+    @cherrypy.expose
+    def events(self, since=None, once=None, **_):
+        """Server-sent events from the engine's event log, starting after ``since`` (or the ``Last-Event-ID`` header).
+
+        ``once=1`` sends what is already there and closes (for tests and for a page that only wants a catch-up).
+        """
+        hdr = cherrypy.request.headers.get("Last-Event-ID")
+        seq = int(hdr if hdr is not None else since or 0)
+        cherrypy.response.headers["Content-Type"] = "text/event-stream"
+        cherrypy.response.headers["Cache-Control"] = "no-cache"
+        engine, single = self.engine, bool(once)
+
+        def gen():
+            nonlocal seq
+            last_beat = time.monotonic()
+            yield "retry: 2000\n\n"
+            while True:
+                batch = engine.events(since_seq=seq, limit=500)
+                for ev in batch:
+                    seq = ev["seq"]
+                    yield f"id: {seq}\nevent: {ev.get('kind', 'message')}\ndata: {json.dumps(_redact(_jsonable(ev)))}\n\n"
+                if single and len(batch) < 500:
+                    return
+                if time.monotonic() - last_beat > SSE_HEARTBEAT_S:
+                    last_beat = time.monotonic()
+                    yield ": heartbeat\n\n"
+                if not batch:
+                    time.sleep(SSE_POLL_S)
+        return gen()
+    events._cp_config = {"response.stream": True}
+
+    @cherrypy.expose
+    def files(self, file_hash):
+        """Serve an artifact's bytes (``Range`` answered with 206 by ``serve_file``)."""
+        art = self.engine.artifacts.get(file_hash)
+        if art is None:
+            raise cherrypy.HTTPError(404, "no such artifact")
+        ext = os.path.splitext(art.file_name)[1] or ".bin"
+        path = self.engine.artifacts._path(art.job_id, file_hash, ext)   # private; propose a public path_for() on main
+        if not os.path.exists(path):
+            raise cherrypy.HTTPError(410, "artifact not retained on this device")
+        return static.serve_file(path, "application/octet-stream", "attachment", art.file_name)
+
+    @cherrypy.expose
+    @cherrypy.tools.json_in()
+    @cherrypy.tools.json_out()
+    def selfcheck(self):
+        """Compare a value the page computed with the core's: ``{"kind": "sigma", "j": 0.5, "face": "half"}``."""
+        body = cherrypy.request.json
+        if body.get("kind") == "sigma":
+            core = _sigma.classify(body.get("j")).value
+            return {"kind": "sigma", "j": body.get("j"), "page": body.get("face"), "core": core, "agree": body.get("face") == core}
+        raise cherrypy.HTTPError(400, "unknown selfcheck kind")
+
+
+def guard(token: str, own_origin: str, allowed=auth.DEFAULT_ALLOWED_ORIGINS):
+    """Return a CherryPy before_handler that enforces Origin + token on ``/api`` and answers CORS preflights."""
+
+    def _guard():
+        req, resp = cherrypy.request, cherrypy.response
+        origin = req.headers.get("Origin")
+        if not auth.origin_ok(origin, own_origin, allowed):
+            raise cherrypy.HTTPError(403, "origin not allowed")
+        if origin and origin != own_origin:                     # a cross-origin caller from the allowlist
+            resp.headers["Access-Control-Allow-Origin"] = origin
+            resp.headers["Vary"] = "Origin"
+        if req.method == "OPTIONS":                               # preflight: no token needed, nothing executed
+            resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+            resp.headers["Access-Control-Allow-Headers"] = f"Content-Type, {auth.TOKEN_HEADER}, Last-Event-ID"
+            resp.headers["Access-Control-Allow-Private-Network"] = "true"   # Chrome Private Network Access (UNTESTED)
+            resp.status = 204
+            req.handler = None
+            return
+        given = req.headers.get(auth.TOKEN_HEADER) or req.params.get("token")   # EventSource cannot send headers
+        req.params.pop("token", None)
+        if not auth.token_ok(given, token):
+            raise cherrypy.HTTPError(401, "missing or wrong session token")
+    return _guard
+
+
+class Root:
+    """``/``: the static browser face, plus ``/api``."""
+
+    def __init__(self, api: Api):
+        self.api = api
+
+
+def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, allowed=auth.DEFAULT_ALLOWED_ORIGINS):
+    """Create the Engine and mount the app on the CherryPy tree (the caller starts the engine bus).
+
+    :param engine_dir: the Engine's base directory (the host injects every filesystem root)
+    :param port: the TCP port on 127.0.0.1
+    :param token: the session token every ``/api`` request must present
+    :returns: ``(engine, app)``
+    """
+    engine = Engine(os.path.expanduser(engine_dir))
+    api = Api(engine, Dispatcher(engine, load_schema()))
+    own = f"http://127.0.0.1:{port}"
+    cherrypy.tools.ptorrent_guard = cherrypy.Tool("before_handler", guard(token, own, allowed), priority=20)
+    conf = {
+        "/": {"tools.staticdir.on": os.path.isdir(site_dir), "tools.staticdir.dir": site_dir,
+              "tools.staticdir.index": "index.html", "error_page.default": _json_error_page},
+        "/api": {"tools.staticdir.on": False, "tools.ptorrent_guard.on": True},
+    }
+    app = cherrypy.tree.mount(Root(api), "/", conf)
+    return engine, app
+
+
+def configure_server(port: int, threads: int = 8):
+    """Bind 127.0.0.1 only; no autoreload, no screen or access log (the token can appear in an SSE query string)."""
+    cherrypy.config.update({"server.socket_host": "127.0.0.1", "server.socket_port": port, "server.thread_pool": threads,
+                            "engine.autoreload.on": False, "log.screen": False, "log.access_file": "",
+                            "checker.on": False})
+
+
