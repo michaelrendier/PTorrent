@@ -1,0 +1,595 @@
+// app.js: PTorrent web face, ROUGH DRAFT (2026-11-28, branch web-api).
+// Sources of the layout: Transmission 4.0.5 (window: toolbar / filter bar / list / details tabs / status bar; web client:
+// JSON-RPC to a daemon), the curses face (F1 menu, four-tab wizard, F8 check / F10 build, fault list, preferences,
+// alarms), the Android Ptolemy Seeder 9.0 (corpus cards: colour chip, "idx/total ✓studied ✗skipped [TAG]", URL rows
+// with ✓ ✗ ▶ ○, the stats Total/Studied/Skipped/Success rate, the ＋ PTorrent create card, Settings API keys).
+// Every list is a VirtualList (viewport.js). Everything the page shows comes from ptorrent_core over rpc.js.
+"use strict";
+import { Session, rpc, Store, RpcError } from "./rpc.js";
+import { VirtualList, assertPaneSound } from "./viewport.js";
+
+const $ = (s, r = document) => r.querySelector(s);
+const h = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v; else if (k === "style") e.style.cssText = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null) e.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return e;
+};
+const span = (text, cls, style) => h("span", { class: cls, style }, text);
+const fmtTs = (t) => (typeof t === "number" ? new Date(t * 1000) : new Date(t)).toISOString().replace("T", " ").slice(0, 19);
+const COLORS = new Set(["cyan", "orange", "green", "red", "purple", "yellow", "blue", "white"]);
+const colorVar = (c) => (COLORS.has(c) ? `var(--c-${c})` : "var(--mut)");
+
+function toast(msg, bad = false) {
+  const t = h("div", { class: "toast" + (bad ? " bad" : "") }, msg);
+  document.body.append(t); setTimeout(() => t.remove(), bad ? 7000 : 3500);
+}
+async function act(method, params, okMsg) {                // every command goes through here: faults are shown, never fatal
+  try { const r = await rpc(method, params); if (okMsg) toast(okMsg); Store.refresh(); return r; }
+  catch (e) {
+    const code = e.data && e.data.error ? ` [${e.data.error}]` : "";
+    toast(`${method}: ${e.message}${code}`, true); return null;
+  }
+}
+
+// ── progress, as the Android card and the curses status line show it ────────────────────────────────────────────────
+function jobProgress(j) {
+  const p = j.progress || {};
+  if (p.items && typeof p.items === "object") {
+    const total = Object.values(p.items).reduce((a, b) => a + (+b || 0), 0);
+    const done = (p.studied || 0) + (p.skipped || 0);
+    return { frac: total ? done / total : 0, text: `${done}/${total}  ✓${p.studied || 0}  ✗${p.skipped || 0}` };
+  }
+  if (p.row_count != null) return { frac: j.status === "DONE" ? 1 : 0, text: `${p.row_count} rows` };
+  if (j.error) return { frac: 0, text: j.error.replace(/^PRE-FLIGHT FAILED:\s*/, "").split("\n")[0].trim() };
+  return { frac: j.status === "DONE" ? 1 : 0, text: j.status === "QUEUED" ? "Waiting…" : "" };
+}
+function sigmaHalf(j) {
+  const t = (j.progress || {}).tally; if (!t || t.sigma_half_frac == null) return "–";
+  return `½ ${(t.sigma_half_frac * 100).toFixed(0)}%`;
+}
+
+// ── routing: one page at a time in #main, the sidebar is the section list ──────────────────────────────────────────
+const UI = { page: "jobs", filter: "all", jobSel: null, inspector: true, tab: "overview", lists: {} };
+const PAGES = {};
+function go(page, filter) {
+  UI.page = page; if (filter !== undefined) UI.filter = filter;
+  location.hash = filter && filter !== "all" ? `${page}/${filter}` : page;
+  renderSidebar(); PAGES[page].mount($("#main"));
+}
+function renderSidebar() {
+  const s = Store.snap || { jobs: [], phonebook: {}, chain: {}, identity: {} };
+  const by = (st) => s.jobs.filter((j) => st.includes(j.status)).length;
+  const link = (page, label, n, filter, sub) => h("a", {
+    href: "#", class: (UI.page === page && (filter === undefined || UI.filter === filter) ? "on " : "") + (sub ? "sub" : ""),
+    onclick: (e) => { e.preventDefault(); go(page, filter); },
+  }, span(label), span(n ?? "", "n"));
+  $("#sidebar").replaceChildren(
+    h("h3", {}, "TRANSFERS"),
+    link("jobs", "All jobs", s.jobs.length, "all"),
+    link("jobs", "Running", by(["RUNNING", "PREFLIGHT"]), "running", true),
+    link("jobs", "Queued", by(["QUEUED"]), "queued", true),
+    link("jobs", "Paused", by(["PAUSED"]), "paused", true),
+    link("jobs", "Done", by(["DONE"]), "done", true),
+    link("jobs", "Error / blocked", by(["ERROR", "BLOCKED"]), "error", true),
+    link("seeding", "Seeding", ""),
+    h("h3", {}, "LIBRARY"),
+    link("phonebook", "Phonebook", s.phonebook.count ?? ""),
+    link("custody", "Custody chain", s.chain.height ?? ""),
+    h("h3", {}, "PEOPLE"),
+    link("requests", "Access requests", ""),
+    link("users", "Users & identity", ""),
+    h("h3", {}, "SYSTEM"),
+    link("settings", "Settings", ""),
+    link("log", "Event log", Store.events.length || ""),
+  );
+}
+function renderStatus() {
+  const s = Store.snap; if (!s) return;
+  const run = s.jobs.filter((j) => j.status === "RUNNING").length;
+  $("#statusbar").replaceChildren(
+    span("⚑ "), h("b", {}, s.identity.state || "ANONYMOUS"), span(s.identity.orcid ? ` ${s.identity.orcid}` : ""),
+    span(`chain h=${s.chain.height} ${s.chain.valid ? "✓" : "✗ INVALID"}`),
+    span(`phonebook ${s.phonebook.count} · ${s.phonebook.stale} stale · ${s.phonebook.dead} dead`),
+    span(`▶ ${run} running / ${s.jobs.length} jobs`),
+    span(`seq ${s.events_seq}`),
+  );
+  const c = $("#conn"); c.className = Store.conn; c.textContent = Store.conn === "live" ? "live · localhost ptorrentd" : Store.conn;
+}
+
+// ── generic table page: header outside the scroller, VirtualList inside ──────────────────────────────────────────────
+function table(cols, colsClass, renderCells, o = {}) {
+  const head = h("div", { class: "thead" }, h("div", { class: `cols ${colsClass}` }, cols.map((c) => span(c))));
+  const body = h("div", {});
+  const vl = new VirtualList(body, {
+    rowHeight: o.rowHeight || 24, header: head, emptyText: o.emptyText, followTail: o.followTail,
+    onSelect: o.onSelect, renderRow: (it, i) => h("div", { class: `cols ${colsClass}` }, renderCells(it, i)),
+  });
+  return { head, body, vl };
+}
+
+// ═══ Jobs (Transmission main window) ═══════════════════════════════════════════════════════════════════════════════
+const JOB_FILTER = { all: null, running: ["RUNNING", "PREFLIGHT"], queued: ["QUEUED"], paused: ["PAUSED"], done: ["DONE"],
+  error: ["ERROR", "BLOCKED"] };
+PAGES.jobs = {
+  mount(main) {
+    const q = h("input", { type: "search", placeholder: "⌕ filter by name…", "aria-label": "search jobs" });
+    const type = h("select", { "aria-label": "type" }, ["all types", "corpus", "dataset", "evaluation", "transfer", "phonebook"].map((t) => h("option", {}, t)));
+    const tlp = h("select", { "aria-label": "TLP" }, ["any TLP", "CLEAR", "GREEN", "AMBER", "AMBER+STRICT", "RED"].map((t) => h("option", {}, t)));
+    const count = span("", "count");
+    const t = table(["", "Name", "Type", "Status", "Progress", "Items", "σ", "TLP", "Id"], "jobcols", (j) => {
+      const p = jobProgress(j);
+      return [h("span", {}, h("i", { class: "chip", style: `background:${colorVar(j.color)}` })),
+        span(j.name, "", "font-weight:600"), span(j.type), span(j.status, `st-${j.status}`),
+        h("span", {}, h("div", { class: "bar", title: `${(p.frac * 100).toFixed(1)}%` }, h("i", { style: `width:${(p.frac * 100).toFixed(1)}%` }))),
+        span(p.text, j.error ? "st-ERROR" : "", "", ), span(sigmaHalf(j)),
+        h("span", {}, span(j.security?.tlp || "CLEAR", `tlp tlp-${j.security?.tlp || "CLEAR"}`)), span(j.id, "", "color:var(--mut)")];
+    }, { emptyText: "No jobs. File ▸ New (n) builds a .ptorrent; Open (o) adds one.",
+      onSelect: (i, j) => { UI.jobSel = j.id; renderInspector(); } });
+    UI.lists.jobs = t.vl;
+    const insp = h("div", { class: "bottom" }); const gutter = h("div", { class: "gutter", title: "drag to resize" });
+    const top = h("div", { class: "top" }, t.head, t.body);
+    const split = h("div", { class: "split" + (UI.inspector ? "" : " noinsp") }, top, gutter, insp);
+    dragSplit(gutter, top, insp);
+    const page = h("section", { class: "page" },
+      h("div", { class: "filterbar" }, span("Show"), type, tlp, q, span("", "grow"), count), split);
+    main.replaceChildren(page);
+    const apply = () => {
+      const s = Store.snap; if (!s) return;
+      const want = JOB_FILTER[UI.filter], qq = q.value.toLowerCase();
+      const rows = s.jobs.filter((j) => (!want || want.includes(j.status)) &&
+        (type.selectedIndex === 0 || j.type === type.value) &&
+        (tlp.selectedIndex === 0 || (j.security?.tlp || "CLEAR") === tlp.value) &&
+        (!qq || j.name.toLowerCase().includes(qq)));
+      t.vl.setItems(rows); count.textContent = `${rows.length} of ${s.jobs.length}`;
+      const k = rows.findIndex((j) => j.id === UI.jobSel);
+      if (k >= 0) { t.vl.sel = k; t.vl.render(); }
+    };
+    [q, type, tlp].forEach((e) => e.addEventListener("input", apply));
+    this.apply = apply; this.insp = insp; apply(); renderInspector(); t.body.focus();
+  },
+  refresh() { this.apply && this.apply(); renderInspector(); },
+};
+function dragSplit(gutter, top, bottom) {
+  gutter.addEventListener("pointerdown", (e) => {
+    gutter.setPointerCapture(e.pointerId);
+    const parent = gutter.parentElement.getBoundingClientRect();
+    const move = (ev) => {
+      const y = Math.min(Math.max(ev.clientY - parent.top, 80), parent.height - 86);
+      top.style.flex = `0 0 ${y}px`; bottom.style.flex = "1 1 0";
+    };
+    const up = () => { gutter.removeEventListener("pointermove", move); gutter.removeEventListener("pointerup", up); };
+    gutter.addEventListener("pointermove", move); gutter.addEventListener("pointerup", up);
+  });
+}
+
+// ── the inspector (Transmission's Details dialog, docked under the list) ─────────────────────────────────────────────
+const TABS = [["overview", "Overview"], ["items", "Items"], ["evaluation", "Evaluation"], ["custody", "Custody"], ["security", "Security"]];
+function selectedJob() { return Store.snap?.jobs.find((j) => j.id === UI.jobSel) || null; }
+async function renderInspector() {
+  const box = PAGES.jobs.insp; if (!box || UI.page !== "jobs") return;
+  const j = selectedJob();
+  const tabs = h("div", { class: "tabs" }, TABS.map(([k, label]) => h("button", {
+    class: UI.tab === k ? "on" : "", onclick: () => { UI.tab = k; renderInspector(); } }, label)));
+  const body = h("div", { class: "tabbody" });
+  box.replaceChildren(tabs, body);
+  if (!j) { body.append(h("div", { class: "scrollbox" }, span("Select a job (↑↓, click).", "", "color:var(--mut)"))); return; }
+  const kv = (pairs) => h("dl", { class: "kv" }, pairs.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v ?? "–")]));
+  if (UI.tab === "overview") {
+    const p = jobProgress(j);
+    body.append(h("div", { class: "scrollbox" }, kv([
+      ["Name", j.name], ["Id", j.id], ["Type", j.type], ["Status", span(j.status, `st-${j.status}`)],
+      ["Colour", h("span", {}, h("i", { class: "chip", style: `background:${colorVar(j.color)}` }), ` ${j.color}`)],
+      ["Progress", p.text || "–"], ["Error", j.error ? h("pre", { style: "margin:0;white-space:pre-wrap;color:var(--bad)" }, j.error) : "–"], ["Raw progress", JSON.stringify(j.progress)],
+    ]), h("div", { class: "note" }, "Android card line: ", p.text || "Waiting…")));
+  } else if (UI.tab === "items") {
+    const t = table(["#", "", "Tag", "Status", "Via", "Robots", "URL", "Detail"], "itemcols", (it) => {
+      const icon = { OK: ["✓", "var(--ok)"], OK_UNCHANGED: ["✓", "var(--ok)"], SKIPPED: ["✗", "var(--bad)"],
+        ERROR: ["✗", "var(--bad)"], MALFORMED: ["✗", "var(--bad)"], ROBOTS_DENIED: ["⊘", "var(--bad)"],
+        ACTIVE: ["▶", "var(--warn)"], DEFERRED: ["…", "var(--warn)"] }[it.status] || ["○", "var(--mut)"];
+      return [span(it.idx), span(icon[0], "", `color:${icon[1]}`), span(it.tag), span(it.status), span(it.resolved_via),
+        span(it.robots_state), span(it.url), span(it.detail || "")];
+    }, { emptyText: "No items yet: seeds become items when the job starts." });
+    t.head.querySelector(".cols").style.gridTemplateColumns = t.body.dataset.cols = "60px 18px 110px 120px 100px 90px minmax(360px,1fr) 200px";
+    body.append(t.head, t.body);
+    const items = await rpc("items", { job_id: j.id, offset: 0, limit: 100000 }).catch(() => []);
+    t.vl.renderRow = ((orig) => (it, i) => { const r = orig(it, i); r.style.gridTemplateColumns = t.body.dataset.cols; return r; })(t.vl.renderRow);
+    t.vl.setItems(items); UI.lists.items = t.vl;
+  } else if (UI.tab === "evaluation") {
+    const tally = (j.progress || {}).tally;
+    const box2 = h("div", { class: "scrollbox" });
+    if (!tally) box2.append(h("div", { class: "note" }, j.type === "evaluation"
+      ? "No tally yet: the σ-face tally appears when the evaluation has streamed its rows."
+      : "Not an evaluation job (in-situ evaluation runs for type = evaluation)."));
+    else {
+      const faces = Object.entries(tally).filter(([k]) => /^sigma_\w+_frac$/.test(k)).map(([k, v]) => [k.slice(6, -5), v]);
+      box2.append(h("div", { class: "facebar" }, faces.map(([f, v]) => h("i", { class: `f-${f}`, style: `width:${v * 100}%`, title: `${f} ${(v * 100).toFixed(1)}%` }))),
+        kv(Object.entries(tally).map(([k, v]) => [k, typeof v === "number" ? +v.toFixed(6) : JSON.stringify(v)])),
+        h("div", { class: "note" }, "Faces and fractions come from the core's .peval tally; the page computes nothing."));
+    }
+    body.append(box2);
+  } else if (UI.tab === "custody") {
+    const ce = await rpc("chain_export", { fmt: "native" }).catch(() => ({ blocks: [] }));
+    const txs = ce.blocks.flatMap((b) => b.transactions.map((t) => ({ ...t, block: b.index })))
+      .filter((t) => JSON.stringify(t).includes(j.id) || JSON.stringify(t).includes(j.name));
+    const t = table(["Block", "Type", "Time", "Actor", "Object", "Note"], "cc", (x) => [span(x.block), span(x.type),
+      span(fmtTs(x.timestamp)), span(x.actor), span((x.object_hash || "").slice(0, 16)), span(x.note || "")],
+      { emptyText: "No custody transactions mention this job." });
+    body.append(t.head, t.body); t.vl.setItems(txs);
+  } else if (UI.tab === "security") {
+    const s = j.security || {};
+    body.append(h("div", { class: "scrollbox" }, kv([
+      ["TLP", span(s.tlp || "CLEAR", `tlp tlp-${s.tlp || "CLEAR"}`)], ["Level", s.level], ["Classification", s.classification],
+      ["Embargo until", s.embargo_until || "–"], ["Contact ORCID", s.contact_orcid || "–"],
+      ["Acknowledge required", String(!!s.acknowledge_required)],
+    ]), h("div", { class: "note" }, "Derived by the core on add() from the .ptorrent's cybersecurity answers; a marking can never be silently downgraded (E_MARKING_DOWNGRADE).")));
+  }
+}
+
+// ═══ Seeding (Transmission's seeding state; Android "seed" verb) ═══════════════════════════════════════════════════
+PAGES.seeding = {
+  async mount(main) {
+    const hashes = [...new Set((Store.snap?.jobs || []).map((j) => j.progress?.artifact).filter(Boolean))];
+    const arts = (await Promise.all(hashes.map((x) => rpc("artifact", { file_hash: x }).catch(() => null)))).filter(Boolean);
+    const t = table(["File", "Kind", "Size", "TLP", "Retained", "Seeders", "Votes", "Hash", ""], "seedcols", (a) => [
+      span(a.file_name), span(a.kind), span(`${(a.size / 1e6).toFixed(2)} MB`), span(a.tlp, `tlp tlp-${a.tlp}`),
+      span(a.retained ? "yes" : "no"), span(a.seeders ?? 0), span(JSON.stringify(a.votes ?? {})), span(a.file_hash.slice(0, 16)),
+      h("span", {}, h("select", { onchange: (e) => act("seed", { file_hash: a.file_hash, list_mode: e.target.value }, "seeding") },
+        h("option", {}, "seed as…"), h("option", {}, "off"), h("option", {}, "anon"), h("option", {}, "identified")), " ",
+        h("button", { onclick: () => act("unseed", { file_hash: a.file_hash }, "unseeded") }, "unseed"))]);
+    t.head.querySelector(".cols").style.gridTemplateColumns = "minmax(220px,2fr) 90px 90px 90px 70px 70px 120px 140px 230px";
+    const cols = "minmax(220px,2fr) 90px 90px 90px 70px 70px 120px 140px 230px";
+    t.vl.renderRow = ((o) => (a, i) => { const r = o(a, i); r.style.gridTemplateColumns = cols; return r; })(t.vl.renderRow);
+    t.vl.emptyText = "Nothing to seed yet: an artifact appears when a job produces one.";
+    main.replaceChildren(h("section", { class: "page" },
+      h("div", { class: "pagehead" }, h("h2", {}, "Seeding"), h("p", {}, "Artifacts this device holds. Seeding always writes a SEED custody transaction; the phonebook beacon (listed) only for TLP:CLEAR and opt-in.")),
+      h("div", { class: "note gap", style: "margin:6px 10px" }, "API GAP: the core has artifact(hash) but no list of artifacts; this page only finds artifacts that a job's progress names. A list query (e.g. artifacts(job_id?, retained?)) belongs on main."),
+      t.head, t.body));
+    t.vl.setItems(arts);
+  },
+};
+
+// ═══ Phonebook (the Alexandrian library) ════════════════════════════════════════════════════════════════════════════
+PAGES.phonebook = {
+  async mount(main) {
+    const q = h("input", { type: "search", placeholder: "⌕ search the phonebook…" });
+    const apiOnly = h("input", { type: "checkbox" }), dumpOnly = h("input", { type: "checkbox" });
+    const count = span("", "count");
+    const cols = "minmax(260px,2fr) 170px 60px 60px 90px 110px 90px 80px 60px";
+    const t = table(["Name", "Domain", "API", "Dump", "Size GB", "Verified", "Status", "TLP", "Seen"], "pbcols", (e) => [
+      span(e.name), span((e.domain_tags || []).join(" ")), span(e.api && Object.keys(e.api).length ? "yes" : "–"),
+      span(e.dumps && e.dumps.length ? "yes" : "–"), span(e.size_gb ?? "–"), span(e.last_verified || "never"),
+      span(e.verify_status || "–"), span(e.tlp || "CLEAR", `tlp tlp-${e.tlp || "CLEAR"}`), span(e.seen_count ?? "")],
+      { emptyText: "No entries match.", onSelect: (i, e) => detail(e) });
+    t.head.querySelector(".cols").style.gridTemplateColumns = cols;
+    t.vl.renderRow = ((o) => (a, i) => { const r = o(a, i); r.style.gridTemplateColumns = cols; return r; })(t.vl.renderRow);
+    const det = h("div", { class: "scrollbox" }, span("Select an entry.", "", "color:var(--mut)"));
+    const detail = (e) => det.replaceChildren(h("dl", { class: "kv" }, Object.entries(e).flatMap(([k, v]) =>
+      [h("dt", {}, k), h("dd", {}, typeof v === "object" ? JSON.stringify(v) : String(v))])),
+      h("div", { style: "margin-top:8px;display:flex;gap:6px" },
+        h("button", { onclick: () => act("phonebook_verify", { key: e.key }, "verify requested") }, "Verify now"),
+        h("button", { onclick: () => act("vote", { target: e.key, value: "up" }, "voted") }, "▲ vote"),
+        h("button", { onclick: () => { const r = prompt("Reason for a down vote (required):"); if (r) act("vote", { target: e.key, value: "down", reason: r }, "voted"); } }, "▼ vote")));
+    const top = h("div", { class: "top" }, t.head, t.body), bottom = h("div", { class: "bottom" }, det), gutter = h("div", { class: "gutter" });
+    dragSplit(gutter, top, bottom);
+    main.replaceChildren(h("section", { class: "page" },
+      h("div", { class: "filterbar" }, q, h("label", {}, apiOnly, " has API"), h("label", {}, dumpOnly, " has dump"),
+        h("button", { onclick: () => act("phonebook_verify", { key: "all" }, "verifying all") }, "Verify all"), span("", "grow"), count),
+      h("div", { class: "split" }, top, gutter, bottom)));
+    const run = async () => {
+      const p = { q: q.value }; if (apiOnly.checked) p.api = true; if (dumpOnly.checked) p.dump = true;
+      const rows = await rpc("phonebook_search", p).catch((e) => { toast(e.message, true); return []; });
+      t.vl.setItems(rows); count.textContent = `${rows.length} entr${rows.length === 1 ? "y" : "ies"}`;
+    };
+    [q, apiOnly, dumpOnly].forEach((e) => e.addEventListener("input", run)); run();
+  },
+};
+
+// ═══ Custody chain ═══════════════════════════════════════════════════════════════════════════════════════════════════
+PAGES.custody = {
+  async mount(main) {
+    const [v, ce] = await Promise.all([rpc("chain_verify"), rpc("chain_export", { fmt: "native" })]);
+    const txs = ce.blocks.flatMap((b) => b.transactions.map((t) => ({ ...t, block: b.index, bhash: b.hash })));
+    const cols = "60px 150px 175px 120px 150px minmax(300px,1fr)";
+    const t = table(["Block", "Type", "Time", "Actor", "Object", "Note"], "cc", (x) => [span(x.block), span(x.type),
+      span(fmtTs(x.timestamp)), span(x.actor), span((x.object_hash || "").slice(0, 16)), span(x.note || "")], { emptyText: "Empty chain." });
+    t.head.querySelector(".cols").style.gridTemplateColumns = cols;
+    t.vl.renderRow = ((o) => (a, i) => { const r = o(a, i); r.style.gridTemplateColumns = cols; return r; })(t.vl.renderRow);
+    const exp = (fmt) => rpc("chain_export", { fmt }).then((d) => download(`ptorrent_chain_${fmt}.json`, JSON.stringify(d, null, 2)))
+      .catch((e) => toast(`${fmt}: ${e.message}`, true));
+    main.replaceChildren(h("section", { class: "page" },
+      h("div", { class: "pagehead" }, h("h2", {}, `Custody chain · height ${v.height} · ${v.valid ? "✓ valid" : "✗ INVALID"}`),
+        h("p", {}, `tip ${v.tip_hash}`)),
+      h("div", { class: "filterbar" }, span("Export:"), ["native", "case", "stix", "aff4"].map((f) => h("button", { onclick: () => exp(f) }, f)),
+        span("", "grow"), span(`${txs.length} transactions`, "count")),
+      t.head, t.body));
+    t.vl.setItems(txs); UI.lists.custody = t.vl;
+  },
+};
+function download(name, text) {
+  const a = h("a", { href: URL.createObjectURL(new Blob([text], { type: "application/json" })), download: name });
+  document.body.append(a); a.click(); a.remove();
+}
+
+// ═══ Access requests ═════════════════════════════════════════════════════════════════════════════════════════════════
+PAGES.requests = {
+  async mount(main, dir = "incoming") {
+    const rows = await rpc("requests", { direction: dir }).catch(() => []);
+    const cols = "140px 150px 170px 120px minmax(260px,1fr)";
+    const t = table(["Request", "State", "Target", "From / to", "Message"], "rq", (r) => [span(r.id || r.request_id), span(r.state),
+      span(r.target), span(r.requester_orcid || r.owner_orcid || ""), span(r.message || "")],
+      { emptyText: `No ${dir} requests.` });
+    t.head.querySelector(".cols").style.gridTemplateColumns = cols;
+    t.vl.renderRow = ((o) => (a, i) => { const r = o(a, i); r.style.gridTemplateColumns = cols; return r; })(t.vl.renderRow);
+    main.replaceChildren(h("section", { class: "page" },
+      h("div", { class: "pagehead" }, h("h2", {}, "Access requests"),
+        h("p", {}, "request → clarify ↔ respond → grant / deny. A grant delivers its secret only to the caller over this live transport; the chain records sha256(secret).")),
+      h("div", { class: "tabs" }, ["incoming", "outgoing"].map((d) => h("button", { class: d === dir ? "on" : "", onclick: () => this.mount(main, d) }, d))),
+      t.head, t.body));
+    t.vl.setItems(rows);
+  },
+};
+
+// ═══ Users & identity (to be designed together: this is the draft's starting point) ═════════════════════════════════
+PAGES.users = {
+  mount(main) {
+    const id = Store.snap?.identity || {};
+    const orcid = h("input", { placeholder: "0000-0002-1825-0097", value: id.orcid || "", size: 22 });
+    main.replaceChildren(h("section", { class: "page" }, h("div", { class: "scrollbox" },
+      h("h2", {}, "Users & identity"),
+      h("dl", { class: "kv" }, [["State", id.state], ["ORCID", id.orcid], ["Name", id.name], ["Verified at", id.verified_at], ["Method", id.method]]
+        .flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v || "–")])),
+      h("div", { style: "display:flex;gap:6px;margin:10px 0;flex-wrap:wrap" }, orcid,
+        h("button", { onclick: () => act("identity_set", { orcid: orcid.value.trim() }, "ORCID set (ISO 7064 checked by the core)") }, "Set ORCID"),
+        h("button", { onclick: () => act("identity_verify", {}, "verification requested (pub.orcid.org)") }, "Verify"),
+        h("button", { onclick: () => act("identity_clear", {}, "identity cleared") }, "Clear")),
+      h("div", { class: "note gap" }, "TO DISCUSS: who the users of this page are. Today the core has ONE identity per engine (ANONYMOUS → ORCID set → VERIFIED), " +
+        "and the daemon has ONE session token for whoever opened the page. Open questions: several people on one daemon; roles " +
+        "(owner, researcher, viewer); where the Android app's API keys (Anthropic, GitHub, NIST NVD, SMTP) live for a web user; " +
+        "ORCID OAuth (identity_begin / identity_complete exist in the core, the token exchange is stubbed)."),
+      h("div", { class: "note" }, "Votes need a VERIFIED identity (no self-votes, a down vote needs a reason); access requests and grants are ORCID-attributed."))));
+  },
+};
+
+// ═══ Settings (curses Settings ▸ Preferences + the Android Settings screen) ═══════════════════════════════════════
+PAGES.settings = {
+  async mount(main) {
+    const cfg = await rpc("config").catch(() => ({}));
+    const ta = h("textarea", { style: "width:100%;min-height:180px" }, JSON.stringify(cfg, null, 2));
+    const theme = h("select", { onchange: (e) => setTheme(e.target.value) }, ["bios-blue", "light"].map((t) => h("option", { selected: localTheme() === t ? "" : null }, t)));
+    main.replaceChildren(h("section", { class: "page" }, h("div", { class: "scrollbox" },
+      h("h2", {}, "Settings"),
+      h("h3", {}, "Display (this browser only)"), h("div", { class: "field" }, h("label", {}, "Theme"), theme),
+      h("h3", {}, "Engine config (config / config_set)"), ta,
+      h("div", { style: "margin:6px 0" }, h("button", { onclick: () => { let p; try { p = JSON.parse(ta.value); } catch (e) { return toast("not JSON: " + e.message, true); } act("config_set", { patch: p }, "config saved"); } }, "Save config")),
+      h("h3", {}, "Curses preferences not yet mapped here"),
+      h("div", { class: "note" }, "Notifications (bell / desktop: on job complete, error, embargo lifted, access request, grant, vote, phonebook stale), " +
+        "section alarms (still-alive ping every 3 h while RUNNING, running longer than, idle for, error count over, all done), " +
+        "Help sidebar, tooltips, confirm on quit, Unicode glyphs, defaults for new .ptorrent (politeness delay, User-Agent), paths, poll interval."),
+      h("h3", {}, "API keys (Android Settings: Anthropic, GitHub, NIST NVD, SMTP, custom)"),
+      h("div", { class: "note gap" }, "Deliberately NOT a form yet: these are secrets. Whether a web user's keys live in the engine, in the browser, or nowhere is part of the users discussion."))));
+  },
+};
+const localTheme = () => { try { return localStorage.getItem("ptorrent.theme") || "bios-blue"; } catch { return "bios-blue"; } };
+function setTheme(t) { document.documentElement.dataset.theme = t === "light" ? "light" : ""; try { localStorage.setItem("ptorrent.theme", t); } catch {} }
+
+// ═══ Event log (auto-scroll archetype: follow-tail pinned to the bottom) ════════════════════════════════════════════
+PAGES.log = {
+  mount(main) {
+    const cols = "80px 160px 170px 120px minmax(320px,1fr)";
+    const t = table(["Seq", "Time", "Kind", "Job", "Payload"], "lg", (e) => [span(e.seq), span(fmtTs(e.ts)), span(e.kind),
+      span(e.job_id || ""), span(JSON.stringify(e.payload))], { emptyText: "No events yet.", followTail: true });
+    t.head.querySelector(".cols").style.gridTemplateColumns = cols;
+    t.vl.renderRow = ((o) => (a, i) => { const r = o(a, i); r.style.gridTemplateColumns = cols; return r; })(t.vl.renderRow);
+    const follow = h("input", { type: "checkbox", checked: "", onchange: (e) => { t.vl.followTail = e.target.checked; } });
+    main.replaceChildren(h("section", { class: "page" },
+      h("div", { class: "filterbar" }, h("label", {}, follow, " follow tail"), span("", "grow"), span("live from api/events (id = seq)", "count")),
+      t.head, t.body));
+    t.vl.setItems([...Store.events]); UI.lists.log = t.vl;
+    this.refresh = () => t.vl.setItems([...Store.events]);
+  },
+};
+
+// ═══ Wizard: File ▸ New (curses four tabs; the core builds and checks) ════════════════════════════════════════════
+const WIZ = {
+  "Dataset": [["name", "Name", "text", "Human-readable name, e.g. \"Wave mechanics\" (Android create card)."],
+    ["type", "Type", ["corpus", "dataset", "evaluation", "transfer", "phonebook"], "What the job does: corpus/dataset fetch, evaluation streams and reduces, phonebook records where data lives."],
+    ["color", "Colour", ["cyan", "orange", "green", "red", "purple", "yellow", "blue", "white"], "Accent colour shown on the job's card and chip."],
+    ["description", "Description", "area", "One or two sentences."],
+    ["primary_tags", "Primary tags", "text", "CAPS, comma-separated (Android: custom tag)."],
+    ["bin", "Bin", "text", "Output bin file, e.g. monad_name.bin (the core derives one from the name when empty)."],
+    ["seeds", "Seeds", "area", "One per line: TAG url   (the [TAG] URL list format)."],
+    ["dataset_url", "Dataset URL", "text", "Canonical landing page.", true], ["license", "License", "text", "SPDX id or URL.", true],
+    ["citation", "Citation", "text", "", true],
+    ["seed_listing", "Seed listing", ["off", "opt-in"], "Advertise yourself as a live seed source (default off).", true]],
+  "Crawler options": [["resolution", "Resolution ladder", "text", "declared_api, known_api, sitemap, feed, html: tried left to right per seed.", true],
+    ["max_pages", "Max pages", "number", "", true], ["max_depth", "Max depth", "number", "", true],
+    ["respect_robots", "Respect robots.txt", ["yes"], "Always on: the crawler is robots-compliant by design.", true],
+    ["default_delay_s", "Politeness delay (s)", "number", "Per-host delay; Crawl-delay from robots.txt wins.", true],
+    ["ua", "User-Agent", "text", "Mozilla/5.0 (compatible; PtorrentBot/1.0; +…)", true],
+    ["evaluation", "Evaluation block", "area", "JSON evaluation{} block: algorithm, j_expr (safe arithmetic over column names), reductions (Android: paste sources[] or evaluation{})."],
+    ["source", "Source block", "area", "JSON source{} (mode, endpoint) for API sources."]],
+  "Cybersecurity": [["scan", "This data / its output…", "multi", "Self-identification; the core derives classification, level, TLP and security.labels."],
+    ["embargo_until", "Embargo until", "date", "Required for level-3 dual-use (E_EMBARGO blocks until then)."],
+    ["contact_orcid", "Contact ORCID", "text", ""], ["cwe", "CWE", "text", ""], ["cvss", "CVSS vector / score", "text", ""],
+    ["atlas_techniques", "ATLAS techniques", "text", ""], ["atlas_mitigations", "ATLAS mitigations", "text", ""],
+    ["atlas_offensive", "ATLAS: offensive sample?", ["", "offensive", "defensive"], ""],
+    ["hazards", "Hazards", "area", ""], ["lawful_basis", "Lawful basis", "text", ""]],
+  "User information": [["u_name", "Name", "text", "", true], ["u_orcid", "ORCID", "text", "", true],
+    ["u_affiliation", "Affiliation", "text", "", true], ["u_email", "E-mail", "text", "Never sent anywhere by this page.", true]],
+};
+let scanChoices = [];
+async function openWizard() {
+  const dlg = $("#wizard"); let tab = "Dataset"; const vals = WIZ.__vals || (WIZ.__vals = { type: "corpus", color: "cyan", seed_listing: "off" });
+  if (!scanChoices.length) {
+    const q = await rpc("wizard_questionnaire").catch(() => ({ steps: [] }));
+    scanChoices = (q.steps.find((s) => s.id === "C") || {}).multi || [];
+  }
+  const helpBox = h("div", { class: "wiz-help" }), fields = h("div", { class: "wiz-fields" }), faults = h("div", { class: "faults" });
+  const tabs = h("div", { class: "tabs" });
+  const answers = () => {
+    const a = {};
+    for (const [k, v] of Object.entries(vals)) if (v !== "" && v != null && !k.startsWith("u_")) a[k] = v;
+    if (typeof a.primary_tags === "string") a.primary_tags = a.primary_tags.split(",").map((s) => s.trim()).filter(Boolean);
+    if (typeof a.seeds === "string") a.seeds = a.seeds.split("\n").map((l) => l.trim()).filter(Boolean)
+      .map((l) => { const m = l.match(/^\[?([A-Za-z0-9_]+)\]?\s+(\S+)$/); return m ? { tag: m[1], url: m[2] } : { tag: "", url: l }; });
+    for (const k of ["evaluation", "source"]) if (typeof a[k] === "string") { try { a[k] = JSON.parse(a[k]); } catch { a[`__bad_${k}`] = a[k]; delete a[k]; } }
+    return a;
+  };
+  const check = async () => {                       // F8: the core is the authority; the page only lists what it says
+    const a = answers(); const out = [];
+    for (const k of Object.keys(a)) if (k.startsWith("__bad_")) out.push(["e", "Crawler options", k.slice(6), "not valid JSON"]);
+    let built = null;
+    try { built = await rpc("ptorrent_build", { answers: a }); (built.warnings || []).forEach((w) => out.push(["w", "core", "", w])); }
+    catch (e) { out.push(["e", "core", "", e.message]); }
+    if (built) {
+      const pf = await rpc("preflight", { ptorrent: built.ptorrent }).catch((e) => ({ passed: false, failures: [e.message] }));
+      (pf.failures || []).forEach((f) => out.push(["e", "preflight", "", typeof f === "string" ? f : JSON.stringify(f)]));
+      if (pf.embargo) out.push(["w", "preflight", "embargo_until", "embargoed: E_EMBARGO will block the run until the date"]);
+    }
+    faults.replaceChildren(out.length ? h("div", {}, out.map(([lv, sec, f, msg]) => h("div", { class: lv }, `${lv === "e" ? "✖" : "▲"} [${sec}] ${f} ${msg}`)))
+      : h("div", { style: "color:var(--ok)" }, "✓ no faults (core build + preflight)"));
+    return { built, errors: out.filter((o) => o[0] === "e").length };
+  };
+  const drawTabs = () => tabs.replaceChildren(...Object.keys(WIZ).filter((k) => !k.startsWith("__")).map((k, i) =>
+    h("button", { class: k === tab ? "on" : "", onclick: () => { tab = k; draw(); } }, `${i + 1} ${k}`)));
+  const draw = () => {
+    drawTabs();
+    fields.replaceChildren(...WIZ[tab].map(([k, label, kind, help, gap]) => {
+      let input;
+      if (Array.isArray(kind)) input = h("select", {}, kind.map((o) => h("option", { selected: vals[k] === o ? "" : null }, o)));
+      else if (kind === "area") input = h("textarea", {}, vals[k] || "");
+      else if (kind === "multi") {
+        input = h("div", {}, scanChoices.map(([key, text]) => h("label", { style: "display:block" },
+          h("input", { type: "checkbox", checked: (vals.scan || []).includes(key) ? "" : null,
+            onchange: (e) => { const s = new Set(vals.scan || []); e.target.checked ? s.add(key) : s.delete(key); vals.scan = [...s]; } }), ` ${key}: ${text}`)));
+      } else input = h("input", { type: kind, value: vals[k] || "" });
+      if (kind !== "multi") input.addEventListener("input", (e) => { vals[k] = e.target.value; });
+      const row = h("div", { class: "field" }, h("label", {}, label), input,
+        gap ? h("div", { class: "gapnote" }, "shown for parity with the curses wizard; core.build does not read this field yet") : null);
+      row.addEventListener("focusin", () => { fields.querySelectorAll(".field").forEach((f) => f.classList.remove("focus")); row.classList.add("focus");
+        helpBox.replaceChildren(h("h3", {}, label), h("p", {}, help || "–"), h("p", { class: "note" }, "Item Specific Help (curses: right panel)")); });
+      return row;
+    }));
+  };
+  const build = async (andAdd) => {
+    const { built, errors } = await check(); if (!built || errors) return toast("errors block the build: fix them first", true);
+    if (andAdd) { const r = await act("add", { ptorrent: built.ptorrent, start: false }, "job added (not started)"); if (r) dlg.close(); }
+    else download(`${(built.ptorrent.name || "job").replace(/[^A-Za-z0-9_-]+/g, "_")}.ptorrent`, JSON.stringify(built.ptorrent, null, 2));
+  };
+  dlg.replaceChildren(
+    h("div", { class: "wiz-head" }, h("b", {}, "PTorrent: new .ptorrent"), h("button", { onclick: () => dlg.close() }, "Esc ✕")),
+    tabs, h("div", { class: "wiz-body" }, fields, helpBox), faults,
+    h("div", { class: "wiz-foot" }, span("F8 check · F10 build & add · Tab section", "", "color:var(--mut)"), span("", "grow"),
+      h("button", { onclick: check }, "F8 Check"), h("button", { onclick: () => build(false) }, "Download .ptorrent"),
+      h("button", { onclick: () => build(true) }, "F10 Build & add")));
+  dlg.onkeydown = (e) => { if (e.key === "F8") { e.preventDefault(); check(); } if (e.key === "F10") { e.preventDefault(); build(true); } };
+  draw(); dlg.showModal();
+  helpBox.replaceChildren(h("h3", {}, "Item Specific Help"), h("p", {}, "Focus a field to see its help here (curses: the right-hand panel). F8 asks the core to build and preflight the .ptorrent; errors block F10, warnings do not."));
+}
+
+// ── toolbar / menu actions and keys (same keys as the curses face) ──────────────────────────────────────────────────
+async function doAct(a) {
+  const j = selectedJob();
+  const need = () => { if (!j) toast("select a job first", true); return j; };
+  switch (a) {
+    case "new": return openWizard();
+    case "open": return $("#openfile").click();
+    case "start": return need() && act("start", { job_id: j.id }, "started");
+    case "pause": return need() && act(j.status === "PAUSED" ? "resume" : "pause", { job_id: j.id }, j.status === "PAUSED" ? "resumed" : "paused");
+    case "abort": return need() && act("abort", { job_id: j.id }, "aborted");
+    case "pause_all": return act("pause_all", {}, "all paused");
+    case "resume_all": return act("resume_all", {}, "all resumed");
+    case "seed": return need() && (j.progress?.artifact ? act("seed", { file_hash: j.progress.artifact, list_mode: "off" }, "seeding (unlisted)") : toast("this job has no artifact yet", true));
+    case "inspector": UI.inspector = !UI.inspector; return UI.page === "jobs" && PAGES.jobs.mount($("#main"));
+    case "theme": return setTheme(localTheme() === "light" ? "bios-blue" : "light");
+    case "export": return go("custody");
+    case "selftest": return runSelftest();
+    case "keys": return toast("↑↓ PgUp PgDn Home End move · Enter inspector · Space pause/resume · s start · Del abort · n new · o open · / search · i inspector · F1 menu");
+    case "about": return toast("PTorrent web face, rough draft · ptorrent_core LGPL-3.0-or-later · branch web-api");
+  }
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]"); if (b) { document.querySelectorAll(".m.open").forEach((m) => m.classList.remove("open")); doAct(b.dataset.act); return; }
+  const m = e.target.closest("#menubar .m > button");
+  document.querySelectorAll(".m.open").forEach((x) => { if (!m || x !== m.parentElement) x.classList.remove("open"); });
+  if (m) m.parentElement.classList.toggle("open");
+});
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest("input, textarea, select, dialog")) return;
+  const k = e.key;
+  if (k === "F1") { e.preventDefault(); $("#menubar .m > button").click(); return; }
+  const map = { n: "new", o: "open", s: "start", " ": "pause", Delete: "abort", i: "inspector" };
+  if (map[k]) { e.preventDefault(); doAct(map[k]); return; }
+  if (k === "/") { e.preventDefault(); $("#main input[type=search]")?.focus(); return; }
+  if (k === "Enter" && UI.page === "jobs") { UI.inspector = true; PAGES.jobs.mount($("#main")); }
+});
+$("#openfile").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const doc = JSON.parse(await f.text()); await act("add", { ptorrent: doc, start: false }, `added ${f.name} (not started)`); }
+  catch (err) { toast(`${f.name}: ${err.message}`, true); }
+  e.target.value = "";
+});
+
+// ── viewport self-test (?selftest=1 or View ▸ Run viewport self-test): the skill's §4 on live panes ───────────────────
+async function runSelftest() {
+  const out = $("#selftest"); out.hidden = false; out.textContent = "running…";
+  const results = [];
+  go("jobs", "all"); await new Promise((r) => setTimeout(r, 50));
+  results.push(assertPaneSound(UI.lists.jobs, `job list (${UI.lists.jobs.items.length} real jobs)`));
+  // synthetic panes in an off-screen box: the same VirtualList class, the archetypes of the skill's §5
+  const host = h("div", { style: "position:fixed;left:-10000px;top:0;width:640px;height:300px;display:flex;flex-direction:column" });
+  document.body.append(host);
+  const mk = (n, rh, follow) => {
+    host.replaceChildren(); const el = h("div", { style: "flex:1;min-height:0" }); host.append(el);
+    const vl = new VirtualList(el, { rowHeight: rh, followTail: follow, renderRow: (it) => h("div", {}, `row ${it}`) });
+    vl.setItems(Array.from({ length: n }, (_, i) => i)); return vl;
+  };
+  results.push(assertPaneSound(mk(0, 24), "empty list (screen-locked: Balloon Fight)"));
+  results.push(assertPaneSound(mk(5, 24), "short list, no scroll (screen-locked)"));
+  results.push(assertPaneSound(mk(5000, 24), "5,000 rows (vertical scroller: 1942)"));
+  results.push(assertPaneSound(mk(1001, 23), "1,001 rows of 23 px: viewport not a row multiple"));
+  const tail = mk(200, 24, true); const before = tail.el.scrollTop;
+  tail.setItems(Array.from({ length: 260 }, (_, i) => i));
+  const pinned = Math.abs(tail.el.scrollTop - tail.maxOy) <= 1 && tail.el.scrollTop > before;
+  results.push({ name: "follow-tail growth stays pinned (auto-scroll: Gradius)", ok: pinned, failures: pinned ? [] : [`oy ${tail.el.scrollTop} max ${tail.maxOy}`] });
+  const rs = mk(3000, 24); host.style.height = "180px"; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  results.push(assertPaneSound(rs, "after a resize (re-clamp)"));
+  // NEGATIVE CONTROL: a pane whose spacer lies about the content height must FAIL, or the test proves nothing.
+  const bad = mk(400, 24); bad.spacer.style.height = `${bad.ch - 120}px`;
+  const neg = assertPaneSound(bad, "negative control: spacer 120 px short");
+  results.push({ name: "negative control (a broken pane is caught)", ok: !neg.ok, failures: neg.ok ? ["the broken pane PASSED: the test is blind"] : [], caught: neg.failures });
+  host.remove();
+  const ok = results.every((r) => r.ok);
+  out.replaceChildren(h("b", {}, ok ? "viewport self-test: ALL PASS" : "viewport self-test: FAILURES"),
+    h("ul", {}, results.map((r) => h("li", { style: `color:${r.ok ? "var(--ok)" : "var(--bad)"}` }, `${r.ok ? "PASS" : "FAIL"} ${r.name}${r.failures.length ? ": " + r.failures.join("; ") : ""}`))),
+    h("button", { onclick: () => { out.hidden = true; } }, "close"));
+  out.dataset.result = JSON.stringify({ ok, results });
+  return { ok, results };
+}
+window.ptorrentSelftest = runSelftest;
+
+// ── boot ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+(async () => {
+  setTheme(localTheme());
+  if (!Session.init()) {
+    $("#main").replaceChildren(h("div", { class: "scrollbox" }, h("h2", {}, "No session token"),
+      h("p", {}, "Open this page as …/PTorrent/#token=<token>. The token is in ~/.config/ptorrent/ptorrentd.token on the machine running ptorrentd.")));
+    return;
+  }
+  try { await Store.refresh(); } catch (e) {
+    $("#main").replaceChildren(h("div", { class: "scrollbox" }, h("h2", {}, "Cannot reach the engine"), h("p", { class: "note gap" }, e.message))); return;
+  }
+  Store.on((why) => {
+    renderStatus();
+    if (why === "snapshot") { renderSidebar(); PAGES[UI.page].refresh?.(); }
+    if (why === "event" && UI.page === "log") PAGES.log.refresh?.();
+  });
+  Store.connect();
+  const [p, f] = (location.hash.slice(1) || "jobs").split("/");
+  go(PAGES[p] ? p : "jobs", f || "all"); renderStatus();
+  if (new URLSearchParams(location.search).get("selftest") === "1") runSelftest();
+})();

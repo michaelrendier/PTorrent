@@ -131,16 +131,19 @@ class Api:
         return self.dispatcher.call(req)
 
     @cherrypy.expose
-    def events(self, since=None, once=None, **_):
+    def events(self, since=None, once=None, named="1", **_):
         """Server-sent events from the engine's event log, starting after ``since`` (or the ``Last-Event-ID`` header).
 
         ``once=1`` sends what is already there and closes (for tests and for a page that only wants a catch-up).
+        ``named=0`` omits the ``event:`` line, so a browser ``EventSource.onmessage`` receives EVERY kind (a named event
+        reaches only a listener registered for that exact name; a page cannot know every kind in advance). The kind is
+        always inside ``data`` as well.
         """
         hdr = cherrypy.request.headers.get("Last-Event-ID")
         seq = int(hdr if hdr is not None else since or 0)
         cherrypy.response.headers["Content-Type"] = "text/event-stream"
         cherrypy.response.headers["Cache-Control"] = "no-cache"
-        engine, single = self.engine, bool(once)
+        engine, single, with_name = self.engine, bool(once), named != "0"
 
         def gen():
             nonlocal seq
@@ -150,7 +153,8 @@ class Api:
                 batch = engine.events(since_seq=seq, limit=500)
                 for ev in batch:
                     seq = ev["seq"]
-                    yield f"id: {seq}\nevent: {ev.get('kind', 'message')}\ndata: {json.dumps(_redact(_jsonable(ev)))}\n\n"
+                    name = f"event: {ev.get('kind', 'message')}\n" if with_name else ""
+                    yield f"id: {seq}\n{name}data: {json.dumps(_redact(_jsonable(ev)))}\n\n"
                 if single and len(batch) < 500:
                     return
                 if time.monotonic() - last_beat > SSE_HEARTBEAT_S:

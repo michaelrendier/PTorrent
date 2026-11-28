@@ -3,8 +3,8 @@
 `ptorrentd/` is a CherryPy loopback daemon over `ptorrent_core.Engine` (127.0.0.1 only): JSON-RPC 2.0 at `/api/rpc`
 (methods = `schema/v1.json` `x-methods`), server-sent events at `/api/events` (id = seq; reconnect replays), artifact
 bytes with Range at `/api/files/<hash>`, `/api/selfcheck`. Every `/api` call needs the session token printed at start;
-cross-origin calls are answered only for https://michaelrendier.github.io (plus any `--allow-origin`). `site/index.html` is a
-PLACEHOLDER that proves the path (snapshot over /api/rpc); the real face replaces it.
+cross-origin calls are answered only for https://michaelrendier.github.io (plus any `--allow-origin`). `site/` is the ROUGH DRAFT face
+(2026-11-28), layout below.
 
     pip install -e core/python cherrypy pytest      # into this repo's .venv
     cd releases/web && ../../.venv/bin/python -m ptorrentd --engine ~/.ptorrent --port 8801
@@ -24,3 +24,30 @@ Python-under-Apache in general (any CherryPy/Flask/Django site, the way mod_php 
 process because the Engine owns crawl threads and the SSE streams; a WSGI port is possible later (one daemon process).
 Verified 2026-11-28: page 200, JSON-RPC through Apache with Origin http://localhost, SSE through Apache, headless Firefox
 (Selenium) reads "engine attached · chain height 1 ✓"; `firefox --screenshot` alone snaps before the fetch returns.
+
+## The site (rough draft, 2026-11-28)
+Sources: Transmission 4.0.5 (window and web client), the curses face, the Android Ptolemy Seeder 9.0.
+```
+site/index.html      shell: menu bar (File Job View Help, F1) · toolbar (New Open | Start Pause Abort | Seed | Inspector)
+                     · sidebar · main · status bar (identity, chain height/valid, phonebook counts, running/jobs, seq, connection)
+site/css/            bios-blue (curses default) + light; the PAGE never scrolls, every pane is its own viewport
+site/js/rpc.js       Session (token: URL fragment -> sessionStorage), rpc(), Store (snapshot + SSE events by seq, named=0)
+site/js/viewport.js  VirtualList (only visible rows in the DOM; spacer = full content height) + assertPaneSound (skill §4)
+site/js/app.js       pages, inspector, wizard, keys, self-test
+```
+| sidebar | page | sources |
+|---|---|---|
+| TRANSFERS: All / Running / Queued / Paused / Done / Error-blocked | job list + filter bar (type, TLP, name) + docked inspector: Overview, Items, Evaluation (σ-face tally), Custody, Security | Transmission list + Details tabs; Android card line `idx/total ✓ ✗`, URL icons ✓ ✗ ▶ ○ |
+| Seeding | artifacts held, seed as off/anon/identified, unseed | Transmission seeding; core seed/unseed |
+| LIBRARY: Phonebook | search, has-API / has-dump, verify, vote | core phonebook |
+| Custody chain | height, validity, every transaction, export native/case/stix/aff4 | core chain |
+| PEOPLE: Access requests, Users & identity | incoming/outgoing; ORCID set/verify/clear | core access + identity; **users still to design** |
+| SYSTEM: Settings, Event log | theme, engine config; event log follows the tail | curses preferences; Android Settings keys deliberately NOT a form yet |
+File ▸ New is the curses four-tab wizard (Dataset · Crawler options · Cybersecurity · User information); F8 asks the core
+(`ptorrent_build` + `preflight`), errors block F10, warnings do not. Fields the core's build does not read yet are labelled.
+`?selftest=1` (or View ▸ Run viewport self-test): CLAMP / FLUSH / THUMB / SWEEP on the live job list and on synthetic
+archetypes (empty, short, 5,000 rows, 1,001 rows of 23 px, follow-tail, resize) plus a NEGATIVE CONTROL that must fail.
+2026-11-28: all pass, the negative control is caught, no page errors (Selenium, headless Firefox 1400x900).
+Findings: (1) no list-of-artifacts query in the core (Seeding only finds artifacts a job names): belongs on main;
+(2) preflight blocks three example jobs with "[charging] job requires the device to be charging" on a laptop on battery
+(a phone-era rule); (3) core.build ignores the curses crawler fields (resolution, max_pages, delay, UA, ...).

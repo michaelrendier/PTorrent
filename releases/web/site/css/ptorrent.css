@@ -1,0 +1,141 @@
+/* PTorrent web face, rough draft (2026-11-28). The PAGE never scrolls: it is exactly the window (100dvh) and every pane
+   is its own bounded scroll container (Yoga-nes-viewport skill §6: no shared outer scroller). Theme tokens follow the
+   curses face's "bios-blue" default, with a light scheme. */
+:root {
+  --bg: #0a1f44; --panel: #0e2a5a; --panel2: #123366; --fg: #e6edf7; --mut: #9fb2d3; --line: #2b4f8a; --acc: #5fd3ff;
+  --sel: #1f5fa8; --ok: #7ad37a; --warn: #f2c14e; --bad: #ff7a7a; --row: 24px;
+  --c-cyan: #5fd3ff; --c-orange: #ffa94d; --c-green: #7ad37a; --c-red: #ff7a7a; --c-purple: #c39bff; --c-yellow: #f2e35b;
+  --c-blue: #6fa8ff; --c-white: #e6edf7;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg: #eef2f8; --panel: #ffffff; --panel2: #f4f7fc; --fg: #0b1d3a; --mut: #4d6180; --line: #c9d5e8; --acc: #0a6fb3;
+  --sel: #cfe3ff; --ok: #2e7d32; --warn: #a66b00; --bad: #b3261e; color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--fg); font: 13px/1.4 ui-monospace, "DejaVu Sans Mono", "Liberation Mono", monospace;
+  overflow: hidden; }
+#app { display: grid; height: 100dvh; grid-template-rows: auto auto 1fr auto; grid-template-columns: 190px 1fr;
+  grid-template-areas: "menu menu" "tool tool" "side main" "status status"; }
+button { font: inherit; color: var(--fg); background: var(--panel2); border: 1px solid var(--line); padding: 3px 9px;
+  border-radius: 3px; cursor: pointer; }
+button:hover { border-color: var(--acc); } button:disabled { opacity: .45; cursor: default; }
+input, select, textarea { font: inherit; color: var(--fg); background: var(--panel2); border: 1px solid var(--line);
+  padding: 3px 6px; border-radius: 3px; }
+a { color: var(--acc); }
+
+/* menu bar (curses F1) */
+#menubar { grid-area: menu; display: flex; gap: 2px; background: var(--panel); border-bottom: 1px solid var(--line); padding: 2px 6px; }
+#menubar .m { position: relative; } #menubar .m > button { border: 0; background: none; }
+#menubar .drop { position: absolute; top: 100%; left: 0; z-index: 20; min-width: 220px; background: var(--panel);
+  border: 1px solid var(--line); display: none; padding: 4px 0; }
+#menubar .m.open .drop { display: block; }
+#menubar .drop button { display: flex; justify-content: space-between; width: 100%; border: 0; background: none; text-align: left; }
+#menubar .drop button:hover { background: var(--sel); }
+#menubar .drop kbd { color: var(--mut); }
+#menubar .grow { flex: 1; } #conn { color: var(--mut); padding: 3px 6px; }
+#conn.live::before { content: "● "; color: var(--ok); } #conn.reconnecting::before { content: "● "; color: var(--warn); }
+#conn.offline::before { content: "● "; color: var(--bad); }
+
+/* toolbar (Transmission: open/start/pause/remove/properties) */
+#toolbar { grid-area: tool; display: flex; gap: 6px; align-items: center; padding: 5px 8px; background: var(--panel2);
+  border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+#toolbar .sep { width: 1px; height: 20px; background: var(--line); }
+#toolbar .grow { flex: 1; }
+
+/* sidebar */
+#sidebar { grid-area: side; overflow: auto; background: var(--panel); border-right: 1px solid var(--line); padding: 6px 0; }
+#sidebar h3 { margin: 10px 10px 4px; font-size: 11px; color: var(--mut); letter-spacing: .08em; }
+#sidebar a { display: flex; justify-content: space-between; padding: 3px 12px; color: var(--fg); text-decoration: none; }
+#sidebar a.on { background: var(--sel); } #sidebar a .n { color: var(--mut); }
+#sidebar a.sub { padding-left: 24px; }
+
+/* main area: a page fills it; inner panes scroll, the page does not */
+#main { grid-area: main; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.page { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.filterbar { display: flex; gap: 8px; align-items: center; padding: 5px 8px; border-bottom: 1px solid var(--line);
+  flex-wrap: wrap; background: var(--panel); }
+.filterbar .grow { flex: 1; } .filterbar .count { color: var(--mut); }
+.pagehead { padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.pagehead h2 { margin: 0; font-size: 14px; } .pagehead p { margin: 4px 0 0; color: var(--mut); }
+
+/* tables built on VirtualList: a header outside the scroller, scrolled horizontally in step */
+.thead { overflow: hidden; border-bottom: 1px solid var(--line); background: var(--panel2); flex: none; }
+.cols { display: grid; align-items: center; min-width: max-content; }
+.cols > span { padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thead .cols { height: var(--row); color: var(--mut); }
+.vlist { position: relative; overflow: auto; flex: 1; min-height: 0; outline: none; }
+.vlist:focus-visible { box-shadow: inset 0 0 0 1px var(--acc); }
+.vlist-spacer { width: 1px; }
+.vlist-layer { position: absolute; top: 0; left: 0; min-width: 100%; }
+.vrow { position: absolute; left: 0; min-width: 100%; border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent); cursor: default; }
+.vrow:hover { background: color-mix(in srgb, var(--sel) 35%, transparent); }
+.vrow.sel { background: var(--sel); }
+.vlist-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--mut); pointer-events: none; }
+.vlist-empty:empty { display: none; }
+
+/* job columns (Transmission list + Android card fields) */
+.jobcols { grid-template-columns: 14px minmax(260px, 2fr) 104px 96px 170px minmax(130px, 1fr) 70px 110px 100px; }
+.chip { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.bar { position: relative; height: 10px; background: var(--panel2); border: 1px solid var(--line); }
+.bar > i { position: absolute; inset: 0 auto 0 0; background: var(--acc); }
+.st-RUNNING { color: var(--ok); } .st-PAUSED, .st-QUEUED, .st-PREFLIGHT { color: var(--warn); }
+.st-ERROR, .st-BLOCKED { color: var(--bad); } .st-DONE { color: var(--mut); }
+.tlp { padding: 0 5px; border-radius: 3px; font-size: 11px; border: 1px solid var(--line); }
+.tlp-CLEAR { color: var(--fg); } .tlp-GREEN { color: var(--ok); } .tlp-AMBER, .tlp-AMBER\+STRICT { color: var(--warn); } .tlp-RED { color: var(--bad); }
+
+/* splitter + inspector (Transmission's Details dialog, docked) */
+.split { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.split .top { display: flex; flex-direction: column; min-height: 80px; flex: 1 1 55%; }
+.split .gutter { height: 6px; cursor: row-resize; background: var(--line); flex: none; }
+.split .bottom { display: flex; flex-direction: column; min-height: 80px; flex: 1 1 45%; background: var(--panel); }
+.split.noinsp .gutter, .split.noinsp .bottom { display: none; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); padding: 4px 6px 0; flex: none; flex-wrap: wrap; }
+.tabs button { border-bottom: 0; border-radius: 3px 3px 0 0; background: none; }
+.tabs button.on { background: var(--sel); }
+.tabbody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.scrollbox { overflow: auto; flex: 1; min-height: 0; padding: 8px 10px; }
+dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px; margin: 0; }
+dl.kv dt { color: var(--mut); } dl.kv dd { margin: 0; word-break: break-all; }
+.note { color: var(--mut); border-left: 3px solid var(--line); padding: 4px 8px; margin: 8px 0; }
+.note.gap { border-left-color: var(--warn); }
+.facebar { display: flex; height: 14px; border: 1px solid var(--line); margin: 6px 0; }
+.facebar > i { display: block; height: 100%; }
+.f-half { background: var(--c-cyan); } .f-one { background: var(--c-green); } .f-two { background: var(--c-orange); }
+.f-inf { background: var(--c-purple); } .f-undefined { background: var(--mut); }
+
+/* status bar (Transmission + curses) */
+#statusbar { grid-area: status; display: flex; gap: 14px; padding: 3px 10px; background: var(--panel);
+  border-top: 1px solid var(--line); color: var(--mut); overflow: hidden; white-space: nowrap; }
+#statusbar b { color: var(--fg); font-weight: normal; }
+
+/* wizard (curses File ▸ New, four tabs) */
+dialog { color: var(--fg); background: var(--panel); border: 1px solid var(--acc); padding: 0; width: min(1100px, 96vw);
+  height: min(760px, 92dvh); }
+dialog[open] { display: flex; flex-direction: column; }
+dialog::backdrop { background: rgba(0, 0, 0, .55); }
+.wiz-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.wiz-body { display: grid; grid-template-columns: 1fr minmax(240px, 34%); flex: 1; min-height: 0; }
+.wiz-fields { overflow: auto; padding: 8px 12px; min-height: 0; }
+.wiz-help { overflow: auto; padding: 8px 12px; border-left: 1px solid var(--line); background: var(--panel2); min-height: 0; }
+.field { display: grid; grid-template-columns: 210px 1fr; gap: 8px; align-items: start; margin: 4px 0; }
+.field label { color: var(--mut); padding-top: 4px; }
+.field label::after { content: " ."; color: var(--line); }
+.field.focus label { color: var(--acc); }
+.field textarea { min-height: 60px; resize: vertical; }
+.field .gapnote { grid-column: 2; color: var(--warn); font-size: 11px; }
+.faults { border-top: 1px solid var(--line); max-height: 28%; overflow: auto; padding: 4px 10px; flex: none; }
+.faults .e { color: var(--bad); } .faults .w { color: var(--warn); }
+.wiz-foot { display: flex; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--line); align-items: center; }
+.wiz-foot .grow { flex: 1; }
+.toast { position: fixed; right: 14px; bottom: 34px; background: var(--panel2); border: 1px solid var(--line); padding: 6px 10px;
+  max-width: 50vw; z-index: 30; }
+.toast.bad { border-color: var(--bad); }
+#selftest { position: fixed; left: 8px; bottom: 30px; z-index: 40; background: var(--panel); border: 1px solid var(--acc);
+  padding: 6px 10px; max-height: 45vh; overflow: auto; max-width: 70vw; }
+@media (max-width: 760px) {
+  #app { grid-template-columns: 1fr; grid-template-areas: "menu" "tool" "main" "status"; }
+  #sidebar { display: none; } .wiz-body { grid-template-columns: 1fr; } .wiz-help { display: none; }
+  .field { grid-template-columns: 1fr; }
+}

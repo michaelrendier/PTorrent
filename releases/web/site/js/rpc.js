@@ -1,0 +1,63 @@
+// rpc.js: the page's only door to the core. JSON-RPC 2.0 over api/rpc (RELATIVE URL: works at /PTorrent/ and :8801/),
+// server-sent events over api/events (id = engine seq, so a reconnect replays), and a Store the views render from.
+// The page never re-implements core behaviour: σ-faces, preflight, classification and j_expr all come from the core.
+"use strict";
+
+export const Session = {
+  token: null,
+  init() {
+    const frag = new URLSearchParams(location.hash.slice(1));
+    if (frag.get("token")) {                          // token arrives in the fragment (never sent to a server) ...
+      sessionStorage.setItem("ptorrent.token", frag.get("token"));
+      history.replaceState(null, "", location.pathname + location.search);   // ... and leaves the address bar at once
+    }
+    this.token = sessionStorage.getItem("ptorrent.token");
+    return !!this.token;
+  },
+};
+
+export class RpcError extends Error {
+  constructor(message, code, data) { super(message); this.code = code; this.data = data; }
+}
+
+let nextId = 1;
+export async function rpc(method, params = {}) {
+  const r = await fetch("api/rpc", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-PTorrent-Token": Session.token || "" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: nextId++, method, params }),
+  });
+  let body;
+  try { body = await r.json(); } catch { throw new RpcError(`HTTP ${r.status}: not JSON`, r.status); }
+  if (!r.ok) throw new RpcError(`HTTP ${r.status}: ${body.detail || body.error}`, r.status);
+  if (body.error) throw new RpcError(body.error.message, body.error.code, body.error.data);
+  return body.result;
+}
+
+// Store: one snapshot, then events folded in by seq. Views subscribe and re-render; nothing else holds state.
+export const Store = {
+  snap: null, seq: 0, events: [], listeners: new Set(), conn: "offline", maxEvents: 5000,
+  on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); },
+  emit(why) { for (const fn of this.listeners) fn(why); },
+  async refresh() {
+    this.snap = await rpc("snapshot");
+    this.emit("snapshot");
+  },
+  connect() {
+    // named=0: every kind arrives at onmessage (named SSE events only reach listeners registered by exact name).
+    const es = new EventSource(`api/events?since=${this.seq}&named=0&token=${encodeURIComponent(Session.token)}`);
+    let pending = null;                               // coalesce bursts: one snapshot refresh per 300 ms at most
+    const onEvent = (ev) => {
+      const data = JSON.parse(ev.data);
+      this.seq = data.seq;
+      this.events.push(data);
+      if (this.events.length > this.maxEvents) this.events.splice(0, this.events.length - this.maxEvents);
+      this.emit("event");
+      if (!pending) pending = setTimeout(() => { pending = null; this.refresh().catch(() => {}); }, 300);
+    };
+    es.onmessage = onEvent;
+    es.onopen = () => { this.conn = "live"; this.emit("conn"); };
+    es.onerror = () => { this.conn = "reconnecting"; this.emit("conn"); };   // EventSource retries; Last-Event-ID replays
+    return es;
+  },
+};

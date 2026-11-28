@@ -5,47 +5,48 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PTorrent</title>
 <link rel="icon" type="image/png" href="favicon.png">
-<style>
-  :root { --bg:#0b1d3a; --fg:#e8eef8; --mut:#8fa3c4; --acc:#5fd3ff; --bad:#ff7a7a; }
-  @media (prefers-color-scheme: light) { :root { --bg:#f4f7fb; --fg:#0b1d3a; --mut:#4a5f80; --acc:#0a6fb3; --bad:#b3261e; } }
-  body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:14px/1.45 ui-monospace, "DejaVu Sans Mono", monospace; }
-  h1 { font-size:16px; margin:0 0 8px; } .mut { color:var(--mut); } .bad { color:var(--bad); }
-  pre { overflow:auto; max-height:70vh; border:1px solid var(--mut); padding:8px; }
-  footer { margin-top:12px; color:var(--mut); }
-  a { color:var(--acc); }
-</style>
+<link rel="stylesheet" href="css/ptorrent.css">
 </head>
 <body>
-<!-- PLACEHOLDER (2026-11-28): proves the Apache -> ptorrentd -> Engine path. The real face (layout agreed in chat:
-     menu bar, toolbar, filter bar, job list, inspector tabs, status bar; every pane its own viewport) replaces this. -->
-<h1>PTorrent web-api <span class="mut">(placeholder: the transport works; the face is next)</span></h1>
-<div id="status" class="mut">connecting…</div>
-<pre id="out"></pre>
-<footer>Source: <a href="https://github.com/michaelrendier/PTorrent/tree/web-api">michaelrendier/PTorrent, branch web-api</a> · core: ptorrent_core (LGPL-3.0-or-later)</footer>
-<script>
-"use strict";
-// Token: from the URL fragment (never sent to a server), kept in sessionStorage for this tab only.
-const frag = new URLSearchParams(location.hash.slice(1));
-if (frag.get("token")) { sessionStorage.setItem("ptorrent.token", frag.get("token")); history.replaceState(null, "", location.pathname); }
-const token = sessionStorage.getItem("ptorrent.token");
-const status = document.getElementById("status"), out = document.getElementById("out");
-async function rpc(method, params = {}) {
-  const r = await fetch("api/rpc", { method: "POST",                     // RELATIVE: works at /PTorrent/ and at :8801/
-    headers: { "Content-Type": "application/json", "X-PTorrent-Token": token || "" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
-  const body = await r.json();
-  if (!r.ok) throw new Error(`HTTP ${r.status}: ${body.detail || body.error}`);
-  if (body.error) throw new Error(`${body.error.message}${body.error.data ? " " + JSON.stringify(body.error.data) : ""}`);
-  return body.result;
-}
-(async () => {
-  if (!token) { status.innerHTML = '<span class="bad">no session token</span>: open this page as …/PTorrent/#token=&lt;the token in ~/.config/ptorrent/ptorrentd.token&gt;'; return; }
-  try {
-    const snap = await rpc("snapshot");
-    status.textContent = `engine attached · chain height ${snap.chain.height} ${snap.chain.valid ? "✓" : "✗"} · ${snap.jobs.length} job(s) · events seq ${snap.events_seq}`;
-    out.textContent = JSON.stringify(snap, null, 2);
-  } catch (e) { status.innerHTML = `<span class="bad">${e.message}</span>`; }
-})();
-</script>
+<!-- PTorrent web face: ROUGH DRAFT (2026-11-28, branch web-api). Layout: Transmission's window (menu, toolbar, filter
+     bar, list, docked details, status bar) + the curses face's menu and four-tab wizard + the Android app's corpus card
+     fields. Every pane is its own viewport (Yoga-nes-viewport skill); ?selftest=1 runs the acceptance test on them.
+     All behaviour comes from ptorrent_core over api/rpc; this page only renders and dispatches. -->
+<div id="app">
+  <nav id="menubar" aria-label="menu">
+    <div class="m"><button>File</button><div class="drop">
+      <button data-act="new">New .ptorrent… <kbd>n</kbd></button><button data-act="open">Open .ptorrent… <kbd>o</kbd></button>
+      <button data-act="export">Export custody chain…</button></div></div>
+    <div class="m"><button>Job</button><div class="drop">
+      <button data-act="start">Start <kbd>s</kbd></button><button data-act="pause">Pause / resume <kbd>Space</kbd></button>
+      <button data-act="abort">Abort <kbd>Del</kbd></button><button data-act="pause_all">Pause all</button>
+      <button data-act="resume_all">Resume all</button></div></div>
+    <div class="m"><button>View</button><div class="drop">
+      <button data-act="inspector">Inspector <kbd>i</kbd></button><button data-act="theme">Theme: bios-blue / light</button>
+      <button data-act="selftest">Run viewport self-test</button></div></div>
+    <div class="m"><button>Help</button><div class="drop">
+      <button data-act="keys">Keys</button><button data-act="about">About</button></div></div>
+    <span class="grow"></span><span id="conn" class="offline">offline</span>
+  </nav>
+  <div id="toolbar">
+    <button data-act="new" title="New .ptorrent (wizard)">＋ New</button>
+    <button data-act="open" title="Open a .ptorrent file">Open</button>
+    <span class="sep"></span>
+    <button data-act="start" title="Start">▶ Start</button>
+    <button data-act="pause" title="Pause or resume">⏸ Pause</button>
+    <button data-act="abort" title="Abort">✕ Abort</button>
+    <span class="sep"></span>
+    <button data-act="seed" title="Seed the selected job's artifact">⇅ Seed</button>
+    <span class="grow"></span>
+    <button data-act="inspector" title="Toggle the inspector">ⓘ Inspector</button>
+    <input type="file" id="openfile" accept=".ptorrent,.json,application/json" hidden>
+  </div>
+  <aside id="sidebar" aria-label="sections"></aside>
+  <main id="main"></main>
+  <footer id="statusbar"></footer>
+</div>
+<dialog id="wizard" aria-label="New .ptorrent"></dialog>
+<div id="selftest" hidden></div>
+<script type="module" src="js/app.js"></script>
 </body>
 </html>

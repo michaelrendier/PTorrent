@@ -198,3 +198,12 @@ def test_selfcheck_sigma_matches_core(server, j, face):
     st, _, raw = http(server, "/api/selfcheck", body)
     out = json.loads(raw)
     assert st == 200 and out["core"] == face and out["agree"] is True
+
+
+def test_sse_unnamed_mode_omits_event_lines_but_keeps_kind(server):
+    rpc(server, "add", {"ptorrent": dict(MINIMAL_CORPUS, name="unnamed-mode job"), "start": False})
+    st, _, raw = http(server, "/api/events?once=1&named=0")
+    text = raw.decode()
+    assert st == 200 and "\nevent:" not in text and not text.startswith("event:")
+    kinds = [json.loads(l[6:])["kind"] for l in text.splitlines() if l.startswith("data: ")]
+    assert "JOB_ADDED" in kinds
