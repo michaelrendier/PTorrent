@@ -37,3 +37,6 @@ Thumbs.db
 *.swp
 *~
 corpus_text/
+
+# per-repo virtual environment (ThePlace policy: every repo gets its own .venv)
+.venv/
