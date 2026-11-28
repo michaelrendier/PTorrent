@@ -1,8 +1,11 @@
-"""``python -m ptorrentd [--engine DIR] [--port N]``: start the loopback daemon and print the page URL with its token.
+"""``python -m ptorrentd [--engine DIR] [--port N] [--allow-origin URL ...] [--token-file PATH] [--public-url URL]``.
 
-The token goes in the URL fragment (``#token=...``): a fragment is never sent to a server, so it stays out of every log.
+Starts the loopback daemon and tells the user where the page is. The token goes in the URL fragment (``#token=...``):
+a fragment is never sent to a server, so it stays out of every access log. With ``--token-file`` the token is written
+to that file (mode 600) instead of stdout, so a service's journal never holds it.
 """
 import argparse
+import os
 
 import cherrypy
 
@@ -15,13 +18,27 @@ def main(argv=None):
     ap.add_argument("--engine", default="~/.ptorrent", help="Engine base directory (default ~/.ptorrent)")
     ap.add_argument("--port", type=int, default=8801, help="TCP port on 127.0.0.1 (default 8801)")
     ap.add_argument("--threads", type=int, default=8)
+    ap.add_argument("--allow-origin", action="append", default=[],
+                    help="another origin that may call /api (repeatable), e.g. http://localhost behind Apache")
+    ap.add_argument("--token-file", help="write the session token here (mode 600) instead of printing it")
+    ap.add_argument("--public-url", help="the URL the page is reached at, if not http://127.0.0.1:PORT/ (e.g. http://localhost/PTorrent/)")
     a = ap.parse_args(argv)
     token = auth.new_token()
+    allowed = tuple(auth.DEFAULT_ALLOWED_ORIGINS) + tuple(a.allow_origin)
     configure_server(a.port, a.threads)
-    build_app(a.engine, a.port, token)
+    build_app(a.engine, a.port, token, allowed=allowed)
     cherrypy.engine.start()
-    print(f"ptorrentd: http://127.0.0.1:{a.port}/#token={token}", flush=True)
-    print("  (paste the token into https://michaelrendier.github.io/PTorrent/ to drive this engine from there)", flush=True)
+    url = a.public_url or f"http://127.0.0.1:{a.port}/"
+    if a.token_file:
+        path = os.path.expanduser(a.token_file)
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(token + "\n")
+        print(f"ptorrentd: {url}  (token in {path}; open {url}#token=<that token>)", flush=True)
+    else:
+        print(f"ptorrentd: {url}#token={token}", flush=True)
+    print(f"  allowed origins: http://127.0.0.1:{a.port} {' '.join(allowed)}", flush=True)
     cherrypy.engine.block()
 
 
