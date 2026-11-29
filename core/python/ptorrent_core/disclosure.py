@@ -33,7 +33,8 @@ CVE_API = "https://cveawg.mitre.org/api/cve/"
 CVE_PAGE = "https://www.cve.org/CVERecord?id="
 ORCID_API = "https://pub.orcid.org/v3.0/"
 DISCLOSURE_STATUSES = ("not_applicable", "in_progress")      # a FILE only labels; "released" is the seeding engine's decision and is never written in a file
-MATCHES = ("orcid", "name", "attested", "none")
+MATCHES = ("orcid", "name", "rejected", "attested", "none")
+VERIFIED_MATCHES = ("orcid", "name", "rejected")             # releases the engine itself verified against the public record
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:1.0) PTorrent/1.0 CVE-check"      # every outbound request carries a Mozilla UA
 MAX_BYTES = 2_000_000
 TIMEOUT_S = 15.0
@@ -178,17 +179,30 @@ def match(record: dict, name: str = "", orcid: str = "", fetch=None) -> dict:
     return {"match": "none", "evidence": [], "note": note}
 
 
-def attest(cve_id: str, label_cve: str = "") -> dict:
-    """Release on the researcher's ATTESTATION that the CNA has assigned ``cve_id``. No network: an assigned-but-unpublished ID has no public record, and the
-    portal that shows the assignment needs the researcher's own login, so the engine cannot verify it. The request the researcher follows is to wait for
-    assignment, not publication (Cody, 2026-11-29). Recorded as ``match: attested``, distinct from a verified release (orcid / name)."""
-    if not isinstance(cve_id, str) or not CVE_RE.match(cve_id):
-        raise PtError(PtErr.E_INVAL, f"{cve_id!r} is not a CVE id (CVE-YYYY-NNNN+)")
-    if label_cve and label_cve != cve_id:
-        raise PtError(PtErr.E_INVAL, f"the file records {label_cve}, not {cve_id}: correct the file or the id")
-    return {"cve_id": cve_id, "state": "ASSIGNED_ATTESTED", "published": "", "assigner": "", "url": CVE_PAGE + cve_id, "checked_at": now_iso(), "match": "attested",
-            "evidence": [], "note": "", "released": True, "country": "", "official": "",
-            "reason": "Released on your attestation that the CVE Numbering Authority assigned this ID. Not verified: an assigned ID has no public record until it is published. Run Check CVE later to verify."}
+def _clean_note(note) -> str:
+    return re.sub(r"[\x00-\x1f\x7f]", " ", str(note or "")).strip()[:200]
+
+
+def attest(cve_id: str = "", label_cve: str = "", outcome: str = "assigned", note: str = "") -> dict:
+    """Release on the researcher's ATTESTATION. No network: an assigned-but-unpublished ID has no public record, and the portal that shows an assignment or a
+    refusal needs the researcher's own login, so the engine cannot verify either. The request the researcher follows is to wait for assignment, not publication
+    (Cody, 2026-11-29); and a REJECTION or REFUSAL also releases, because then there is nothing left to wait for (Cody, same day).
+
+    ``outcome``: "assigned" (needs the CVE id) or "rejected" (the request was rejected or refused; the id is optional, ``note`` may hold a request or reference number).
+    Recorded as ``match: attested``, distinct from a verified release."""
+    if outcome not in ("assigned", "rejected"):
+        raise PtError(PtErr.E_INVAL, "outcome must be 'assigned' or 'rejected' (rejected includes refused)")
+    if outcome == "assigned" or cve_id:
+        if not isinstance(cve_id, str) or not CVE_RE.match(cve_id):
+            raise PtError(PtErr.E_INVAL, f"{cve_id!r} is not a CVE id (CVE-YYYY-NNNN+)")
+        if label_cve and label_cve != cve_id:
+            raise PtError(PtErr.E_INVAL, f"the file records {label_cve}, not {cve_id}: correct the file or the id")
+    assigned = outcome == "assigned"
+    return {"cve_id": cve_id or "", "state": "ASSIGNED_ATTESTED" if assigned else "REJECTED_ATTESTED", "outcome": outcome, "published": "", "assigner": "",
+            "url": (CVE_PAGE + cve_id) if cve_id else "", "checked_at": now_iso(), "match": "attested", "evidence": [], "note": "", "reference": _clean_note(note),
+            "released": True, "country": "", "official": "",
+            "reason": ("Released on your attestation that the CVE Numbering Authority assigned this ID. Not verified: an assigned ID has no public record until it is published. Run Check CVE later to verify."
+                       if assigned else "Released on your attestation that the request was rejected or refused: nothing is pending, so there is nothing to wait for.")}
 
 
 def official_note(country: str) -> str:
@@ -208,6 +222,9 @@ def check(cve_id: str, name: str = "", orcid: str = "", fetch=None, country: str
            "country": country, "official": official_note(country)}
     if rec["state"] == "NOT_PUBLISHED":
         res["reason"] = "No published record yet (reserved and awaiting disclosure, or not assigned). The hold stays."
+    elif rec["state"] == "REJECTED":
+        res.update(match="rejected", released=True, outcome="rejected",
+                   reason="The CVE record is REJECTED: nothing is pending, so there is nothing to wait for. The hold lifts.")
     elif rec["state"] != "PUBLISHED":
         res["reason"] = f"The record is {rec['state'] or 'in an unknown state'}, not PUBLISHED. The hold stays."
     else:
@@ -218,5 +235,6 @@ def check(cve_id: str, name: str = "", orcid: str = "", fetch=None, country: str
                              "The hold stays. Add your paper's DOI to your ORCID record, or ask for a credit.")
         else:
             res["released"] = True
+            res["outcome"] = "assigned"
             res["reason"] = f"PUBLISHED, and matched to you by {'your ORCID works' if m['match'] == 'orcid' else 'name only (weak)'}."
     return res

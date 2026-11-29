@@ -168,26 +168,27 @@ class Engine:
     def _disclosure_view(self, file_hash: str) -> dict:
         lab, rel = self._disclosure_label(file_hash), self._disclosure_release(file_hash)
         return {"status": lab.get("status", ""), "cve_id": lab.get("cve_id", ""), "held": self._disclosure_held(file_hash),
-                "released_at": (rel or {}).get("checked_at", ""), "match": (rel or {}).get("match", "")}
+                "released_at": (rel or {}).get("checked_at", ""), "match": (rel or {}).get("match", ""), "outcome": (rel or {}).get("outcome", "")}
 
-    def disclosure_attest(self, file_hash: str, cve_id: str) -> dict:
-        """Release a held seed on the researcher's attestation that the CNA ASSIGNED ``cve_id`` (the request being followed is to wait for assignment, not
-        publication). Nothing is verified, and the record says so (``match: attested``); a later successful ``disclosure_check`` replaces it with a verified one,
-        and an attestation never replaces a verified release."""
+    def disclosure_attest(self, file_hash: str, cve_id: str = "", outcome: str = "assigned", note: str = "") -> dict:
+        """Release a held seed on the researcher's attestation: the CNA ASSIGNED ``cve_id`` (the request being followed is to wait for assignment, not publication),
+        or the request was REJECTED or REFUSED (``outcome="rejected"``: nothing is pending, the id is optional and ``note`` may hold a reference). Nothing is verified,
+        and the record says so (``match: attested``); a later successful ``disclosure_check`` replaces it with a verified one, and an attestation never replaces a
+        verified release."""
         if not self.artifacts.get(file_hash):
             raise PtError(PtErr.E_NOTFOUND, "no such artifact")
         lab = self._disclosure_label(file_hash)
         if lab.get("status") != "in_progress":
             return {"held": False, "released": False, "reason": "this seed does not declare a responsible disclosure in progress"}
         rel = self._disclosure_release(file_hash)
-        if rel and rel.get("match") in ("orcid", "name"):
+        if rel and rel.get("match") in _disclosure.VERIFIED_MATCHES:
             return {**rel, "held": False, "reason": "Already released by a verified check; no attestation needed."}
-        res = _disclosure.attest(cve_id, lab.get("cve_id", ""))
+        res = _disclosure.attest(cve_id, lab.get("cve_id", ""), outcome, note)
         res["attested_by"] = self.identity.peer_id()
         self.db.execute("INSERT INTO disclosure_releases(file_hash,cve_id,doc,released_at) VALUES(?,?,?,?) "
                         "ON CONFLICT(file_hash) DO UPDATE SET cve_id=excluded.cve_id, doc=excluded.doc, released_at=excluded.released_at",
-                        (file_hash, cve_id, json.dumps(res, ensure_ascii=False), res["checked_at"]))
-        self._emit("DISCLOSURE_RELEASED", {"file_hash": file_hash, "cve_id": cve_id, "match": "attested"})
+                        (file_hash, res["cve_id"], json.dumps(res, ensure_ascii=False), res["checked_at"]))
+        self._emit("DISCLOSURE_RELEASED", {"file_hash": file_hash, "cve_id": res["cve_id"], "match": "attested", "outcome": res["outcome"]})
         res["held"] = False
         return res
 

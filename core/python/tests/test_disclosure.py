@@ -181,8 +181,8 @@ class TestCheck(unittest.TestCase):
     def test_the_hold_stays_with_a_reason(self):
         r = disclosure.check("CVE-2026-1234", "Cody Allison", IID, Fake(cve=(404, {"error": "CVE_RECORD_DNE"})))
         self.assertFalse(r["released"]); self.assertIn("No published record", r["reason"])
-        r = disclosure.check("CVE-2026-1234", "Cody Allison", IID, Fake(cve=(200, cve_body(state="REJECTED"))))
-        self.assertFalse(r["released"]); self.assertIn("REJECTED", r["reason"])
+        r = disclosure.check("CVE-2026-1234", "Cody Allison", IID, Fake(cve=(200, cve_body(state="RESERVED"))))
+        self.assertFalse(r["released"]); self.assertIn("RESERVED", r["reason"])                 # an unknown state is not a release
         r = disclosure.check("CVE-2026-1234", "Cody Allison", "", Fake(cve=(200, cve_body(credits=["Someone Else"]))))
         self.assertFalse(r["released"]); self.assertIn("nothing links it to you", r["reason"])
 
@@ -350,6 +350,39 @@ class TestAttestedRelease(unittest.TestCase):
         r = self.e.disclosure_check(self.art, name="Cody Michael Allison")
         self.assertTrue(r["released"]); self.assertEqual(self.e.artifact(self.art)["disclosure"]["match"], "name")
         self.assertEqual(self.e._fetch_json.calls, ["https://cveawg.mitre.org/api/cve/CVE-2026-4321"])
+
+    def test_a_rejected_or_refused_request_releases_too(self):
+        r = self.e.disclosure_attest(self.art, outcome="rejected", note="request 2052943\nrefused by the CNA")          # no CVE id exists: none was assigned
+        self.assertTrue(r["released"]); self.assertEqual((r["match"], r["outcome"]), ("attested", "rejected")); self.assertIn("nothing is pending", r["reason"])
+        self.assertNotIn("\n", r["reference"]); self.assertEqual(self.net.calls, [])
+        v = self.e.artifact(self.art)["disclosure"]
+        self.assertEqual((v["held"], v["outcome"]), (False, "rejected"))
+        self.assertEqual(self.e.seed(self.art)["file_hash"], self.art)
+
+    def test_a_rejection_attestation_may_carry_an_id_but_it_must_still_be_valid_and_match(self):
+        with self.assertRaises(PtError):
+            self.e.disclosure_attest(self.art, "CVE-26-1", outcome="rejected")
+        jid = self.e.add(doc(disclosure={"status": "in_progress", "cve_id": "CVE-2026-1111"}))["job_id"]
+        h = self.e.artifacts.acquire(b"rej", kind="dump", job_id=jid, producer_orcid="anon:x", marking={"tlp": "CLEAR"}).file_hash
+        with self.assertRaises(PtError):
+            self.e.disclosure_attest(h, "CVE-2026-2222", outcome="rejected")
+        self.assertTrue(self.e.disclosure_attest(h, outcome="rejected")["released"])             # the id is optional for a rejection, even when the file records one
+
+    def test_only_assigned_and_rejected_are_outcomes_and_assigned_needs_an_id(self):
+        for kw in ({"outcome": "maybe"}, {"outcome": "assigned"}, {"outcome": ""}):
+            with self.assertRaises(PtError, msg=str(kw)):
+                self.e.disclosure_attest(self.art, **kw)
+        self.assertTrue(self.e.artifact(self.art)["disclosure"]["held"])
+
+    def test_a_published_record_that_is_rejected_releases_by_the_public_record(self):
+        jid = self.e.add(doc(disclosure={"status": "in_progress", "cve_id": "CVE-2026-1234"}))["job_id"]
+        h = self.e.artifacts.acquire(b"pubrej", kind="dump", job_id=jid, producer_orcid="anon:x", marking={"tlp": "CLEAR"}).file_hash
+        self.e._fetch_json = Fake(cve=(200, cve_body(state="REJECTED")))
+        r = self.e.disclosure_check(h)
+        self.assertTrue(r["released"]); self.assertEqual((r["match"], r["outcome"]), ("rejected", "rejected"))
+        self.assertEqual(self.e.seed(h)["file_hash"], h)
+        again = self.e.disclosure_attest(h, outcome="rejected")                                  # verified already: not replaced by an attestation
+        self.assertEqual(again["match"], "rejected"); self.assertIn("Already released", again["reason"])
 
     def test_attestation_survives_a_restart(self):
         self.e.disclosure_attest(self.art, "CVE-2026-4321")
