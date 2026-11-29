@@ -38,6 +38,26 @@ class TestJExpr(unittest.TestCase):
             JExpr("a + b").eval({"a": 1})           # b never bound
         self.assertEqual(ctx.exception.code, PtErr.E_NOTFOUND)
 
+    def test_exponent_literals(self):
+        """Regression (2026-11-29): exponent notation was refused ("unexpected token '1e-3'"). The first two are core/c/tests/test_jexpr.c."""
+        self.assertEqual(JExpr("1e3").eval({}), 1000.0)
+        self.assertAlmostEqual(JExpr("1.5e-2").eval({}), 0.015)
+        self.assertEqual(JExpr("2.5E+3").eval({}), 2500.0)
+        self.assertEqual(JExpr("5.e1").eval({}), 50.0)
+        self.assertEqual(JExpr(".5e1").eval({}), 5.0)
+        self.assertAlmostEqual(JExpr("x * 1e-3").eval({"x": 2.0}), 0.002)
+        self.assertAlmostEqual(JExpr("2.5e-26 * x").eval({"x": 4e26}), 10.0)       # a flux-sized number: why this mattered
+        self.assertEqual(JExpr("-2e0**2").eval({}), -4.0)                          # precedence is unchanged by the new literal
+
+    def test_exponent_backs_off_like_the_c_library(self):
+        """"2e" is the number 2 followed by the constant e (no digits after e: not an exponent), as in pt_jexpr.c; so these are errors, not literals."""
+        import math
+        for src in ("2e", "2e+", "2e-x", "1e3e"):
+            with self.assertRaises(PtError, msg=src):
+                JExpr(src).eval({"x": 1.0})
+        self.assertAlmostEqual(JExpr("2*e").eval({}), 2 * math.e)                  # the constant e is untouched
+        self.assertEqual(JExpr("e1").variables, ["e1"])                           # an identifier starting with e is still an identifier
+
     def test_no_names_leak(self):
         with self.assertRaises(PtError):
             JExpr("__import__('os')").eval({})

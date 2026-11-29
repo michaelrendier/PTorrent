@@ -36,8 +36,13 @@ _FUNCS_1 = {
 _FUNCS_2 = {"max": max, "min": min}
 _CONSTS = {"pi": math.pi, "e": math.e}
 
+# FAILURE RECORD (found 2026-11-29 by the Create-a-.ptorrent page's cross-check against this module; fixed the same day): the exponent
+# group used to sit OUTSIDE the named `num` group, so a literal with an exponent ("1e-3", "2.5e-26") matched with lastgroup None and was
+# refused as "unexpected token". Diagnosis: the Python port diverged from libptorrent's parse_number (core/c/src/pt_jexpr.c), which reads
+# an optional exponent after the digits and backs off when no digits follow ("2e" stays 2 then the constant e); the C tests
+# ("1e3", "1.5e-2") state the intent. Now the exponent is inside `num`, with the same backing-off.
 _TOKEN_RE = re.compile(r"""
-      (?P<num>\d+\.\d+|\.\d+|\d+\.?)([eE][+-]?\d+)?
+      (?P<num>(?:\d+\.\d+|\.\d+|\d+\.?)(?:[eE][+-]?\d+)?)
     | (?P<pow>\*\*)
     | (?P<op>[+\-*/(),])
     | (?P<ident>[A-Za-z_][A-Za-z0-9_]*)
