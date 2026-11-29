@@ -207,3 +207,46 @@ def test_sse_unnamed_mode_omits_event_lines_but_keeps_kind(server):
     assert st == 200 and "\nevent:" not in text and not text.startswith("event:")
     kinds = [json.loads(l[6:])["kind"] for l in text.splitlines() if l.startswith("data: ")]
     assert "JOB_ADDED" in kinds
+
+
+# ── the seeder's profile: stays on this device, validated, per-field public flags ────────────────────────────────────
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+
+
+def test_profile_roundtrip_and_public_view(server):
+    doc = {"name": "Ada Researcher", "discipline": ["astronomy", "number theory"], "institution": "Example U",
+           "orcid": "0000-0002-1825-0097", "emails": ["ada@example.org"], "social": ["https://github.com/ada"],
+           "public": {"emails": False}}
+    st, _, raw = http(server, "/api/profile", doc)
+    assert st == 200 and json.loads(raw)["orcid"] == "0000-0002-1825-0097"
+    st, _, raw = http(server, "/api/profile")
+    assert json.loads(raw)["emails"] == ["ada@example.org"]
+    st, _, raw = http(server, "/api/profile_public")
+    pub = json.loads(raw)
+    assert pub["name"] == "Ada Researcher" and "emails" not in pub          # the email stays on the device
+
+
+@pytest.mark.parametrize("bad", [{"orcid": "0000-0002-1825-0098"}, {"emails": ["not-an-email"]},
+                                 {"social": ["javascript:alert(1)"]}, {"name": "x" * 201}, {"discipline": "astronomy"}])
+def test_profile_rejects_bad_input(server, bad):
+    st, _, raw = http(server, "/api/profile", bad)
+    assert st == 400
+
+
+def test_profile_needs_the_token(server):
+    assert http(server, "/api/profile", token=False)[0] == 401
+    assert http(server, "/api/profile_public", token=False)[0] == 401
+
+
+def test_avatar_accepts_images_only(server):
+    assert http(server, "/api/avatar", method="POST", headers={"Content-Type": "application/octet-stream"})[0] in (400, 411)
+    req = urllib.request.Request(server["base"] + "/api/avatar", data=b"<html>not an image</html>", method="POST",
+                                 headers={auth.TOKEN_HEADER: server["token"], "Content-Type": "application/octet-stream"})
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(req, timeout=10)
+    assert e.value.code == 400
+    req = urllib.request.Request(server["base"] + "/api/avatar", data=PNG, method="POST",
+                                 headers={auth.TOKEN_HEADER: server["token"], "Content-Type": "application/octet-stream"})
+    assert urllib.request.urlopen(req, timeout=10).status == 200
+    st, h, raw = http(server, "/api/avatar")
+    assert st == 200 and h["Content-Type"] == "image/png" and raw == PNG and h["X-Content-Type-Options"] == "nosniff"

@@ -34,6 +34,21 @@ export async function rpc(method, params = {}) {
   return body.result;
 }
 
+// api(): the non-JSON-RPC endpoints (profile, avatar). Same token, same relative URL; JSON in/out unless `raw` is given.
+export async function api(path, { method = "GET", json, raw, blob } = {}) {
+  const headers = { "X-PTorrent-Token": Session.token || "" };
+  let body;
+  if (json !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(json); }
+  else if (raw !== undefined) { headers["Content-Type"] = "application/octet-stream"; body = raw; }
+  const r = await fetch("api/" + path, { method, headers, body });
+  if (!r.ok) {
+    let msg = `HTTP ${r.status}`;
+    try { const e = await r.json(); msg = e.detail || e.error || msg; } catch {}
+    throw new RpcError(msg, r.status);
+  }
+  return blob ? r.blob() : r.json();
+}
+
 // Store: one snapshot, then events folded in by seq. Views subscribe and re-render; nothing else holds state.
 export const Store = {
   snap: null, seq: 0, events: [], listeners: new Set(), conn: "offline", maxEvents: 5000,

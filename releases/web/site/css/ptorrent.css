@@ -139,3 +139,18 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
   #sidebar { display: none; } .wiz-body { grid-template-columns: 1fr; } .wiz-help { display: none; }
   .field { grid-template-columns: 1fr; }
 }
+
+/* user menu + profile (Cody 2026-11-28): circular avatar at the top right, like GitHub / Google */
+#menubar .um > button { padding: 1px; border-radius: 50%; border: 1px solid var(--line); }
+#menubar .um .drop { left: auto; right: 0; min-width: 190px; }
+.avatar { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%;
+  overflow: hidden; background: var(--sel); color: var(--fg); font-weight: bold; vertical-align: middle; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avatar.big { width: 128px; height: 128px; font-size: 48px; border: 2px solid var(--line); flex: none; }
+.profile-head { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin: 6px 0 14px; }
+.profile-head h2 { margin: 0 0 4px; } .profile-head .sub { color: var(--mut); }
+.pf-row { display: grid; grid-template-columns: 150px 1fr 90px; gap: 8px; align-items: start; margin: 8px 0; }
+.pf-row label { color: var(--mut); padding-top: 4px; } .pf-row textarea, .pf-row input[type=text] { width: 100%; }
+.pf-row .share { color: var(--mut); font-size: 12px; white-space: nowrap; }
+.pf-view dt { color: var(--mut); } .chips span { display: inline-block; border: 1px solid var(--line); border-radius: 10px;
+  padding: 0 8px; margin: 0 4px 4px 0; } .tag-private { color: var(--mut); font-size: 11px; margin-left: 6px; }

@@ -19,6 +19,7 @@ from ptorrent_core import sigma as _sigma
 from ptorrent_core.errors import PtError
 
 from . import auth
+from .profile import Profile, ProfileError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE_DIR = os.path.join(os.path.dirname(HERE), "site")          # releases/web/site: the browser face
@@ -108,9 +109,10 @@ def _json_error_page(status, message, traceback, version):
 class Api:
     """``/api``: guarded by the session token and the Origin allowlist (see :func:`guard`)."""
 
-    def __init__(self, engine, dispatcher: Dispatcher):
+    def __init__(self, engine, dispatcher: Dispatcher, profile=None):
         self.engine = engine
         self.dispatcher = dispatcher
+        self.store = profile
 
     @cherrypy.expose
     @cherrypy.tools.json_out()
@@ -178,6 +180,49 @@ class Api:
         return static.serve_file(path, "application/octet-stream", "attachment", art.file_name)
 
     @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def profile(self):
+        """``GET`` this device's profile; ``POST`` a JSON profile to save it (validated; the avatar is separate)."""
+        m = cherrypy.request.method
+        try:
+            if m == "GET":
+                return self.store.load()
+            if m == "POST":
+                try:
+                    doc = json.loads(cherrypy.request.body.read() or b"null")
+                except ValueError as ex:
+                    raise ProfileError(f"not JSON: {ex}")
+                return self.store.save(doc)
+        except ProfileError as ex:
+            raise cherrypy.HTTPError(400, str(ex))
+        raise cherrypy.HTTPError(405, "GET or POST")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def profile_public(self):
+        """The part of the profile the owner shares with peers (what a seeding node serves)."""
+        return self.store.public_view()
+
+    @cherrypy.expose
+    def avatar(self):
+        """``GET`` the avatar image; ``POST`` raw image bytes to replace it."""
+        m = cherrypy.request.method
+        if m == "POST":
+            try:
+                self.store.set_avatar(cherrypy.request.body.read())
+            except ProfileError as ex:
+                raise cherrypy.HTTPError(400, str(ex))
+            cherrypy.response.headers["Content-Type"] = "application/json"
+            return b'{"ok": true}'
+        got = self.store.avatar() if m == "GET" else None
+        if not got:
+            raise cherrypy.HTTPError(404, "no avatar")
+        cherrypy.response.headers["Content-Type"] = got[1]
+        cherrypy.response.headers["X-Content-Type-Options"] = "nosniff"
+        cherrypy.response.headers["Cache-Control"] = "no-cache"
+        return got[0]
+
+    @cherrypy.expose
     @cherrypy.tools.json_in()
     @cherrypy.tools.json_out()
     def selfcheck(self):
@@ -230,7 +275,7 @@ def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, 
     :returns: ``(engine, app)``
     """
     engine = Engine(os.path.expanduser(engine_dir))
-    api = Api(engine, Dispatcher(engine, load_schema()))
+    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir))
     own = f"http://127.0.0.1:{port}"
     cherrypy.tools.ptorrent_guard = cherrypy.Tool("before_handler", guard(token, own, allowed), priority=20)
     conf = {

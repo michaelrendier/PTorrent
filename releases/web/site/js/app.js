@@ -5,7 +5,7 @@
 // with ✓ ✗ ▶ ○, the stats Total/Studied/Skipped/Success rate, the ＋ PTorrent create card, Settings API keys).
 // Every list is a VirtualList (viewport.js). Everything the page shows comes from ptorrent_core over rpc.js.
 "use strict";
-import { Session, rpc, Store, RpcError } from "./rpc.js";
+import { Session, rpc, api, Store, RpcError } from "./rpc.js";
 import { VirtualList, assertPaneSound } from "./viewport.js";
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -354,6 +354,99 @@ PAGES.users = {
   },
 };
 
+
+// ═══ Profile (Cody 2026-11-28): lives on THIS device, shown to peers while this node is online and seeding ═══════════
+// No account and no login: ptorrentd keeps one profile file (and an avatar) beside the engine. Each field has a "share"
+// switch; /api/profile_public returns only the shared fields, which is what a seeding node will serve to peers.
+const PF = { doc: null, avatarUrl: null, editing: false };
+const initials = (n) => (n || "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
+function paintAvatar(el) {
+  el.replaceChildren(PF.avatarUrl ? h("img", { src: PF.avatarUrl, alt: "" }) : initials(PF.doc?.name));
+}
+async function loadProfile() {
+  try { PF.doc = await api("profile"); } catch (e) { PF.doc = null; return; }
+  if (PF.avatarUrl) { URL.revokeObjectURL(PF.avatarUrl); PF.avatarUrl = null; }
+  if (PF.doc.avatar) { try { PF.avatarUrl = URL.createObjectURL(await api("avatar", { blob: true })); } catch {} }
+  paintAvatar($("#avatar-top")); $("#um-name").textContent = PF.doc.name || "Your profile";
+}
+// shrink + centre-crop to a 256 px square in the browser: the upload is small, and re-encoding drops any metadata
+function squareImage(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const s = Math.min(img.naturalWidth, img.naturalHeight), c = document.createElement("canvas");
+      c.width = c.height = 256; c.getContext("2d").drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, 256, 256);
+      URL.revokeObjectURL(url); c.toBlob((b) => (b ? resolve(b) : reject(new Error("could not encode the image"))), "image/png");
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("that file is not an image the browser can read")); };
+    img.src = url;
+  });
+}
+const lines = (t) => t.split(/\n|,/).map((x) => x.trim()).filter(Boolean);
+PAGES.profile = {
+  async mount(main) {
+    if (!PF.doc) await loadProfile();
+    const d = PF.doc;
+    if (!d) return main.replaceChildren(h("section", { class: "page" }, h("div", { class: "scrollbox" }, h("h2", {}, "Profile"),
+      h("div", { class: "note" }, "The daemon did not answer (offline or no token). Reload from the link ptorrentd printed."))));
+    const av = h("span", { class: "avatar big" }); paintAvatar(av);
+    if (!PF.editing) {
+      const priv = (k) => (d.public[k] ? null : span("not shared", "tag-private"));
+      const row = (k, label, val) => [h("dt", {}, label, priv(k)), h("dd", {}, val || "–")];
+      main.replaceChildren(h("section", { class: "page" }, h("div", { class: "scrollbox" },
+        h("div", { class: "profile-head" }, av, h("div", {}, h("h2", {}, d.name || "No name yet"),
+          h("div", { class: "sub" }, [d.institution, d.orcid && `ORCID ${d.orcid}`].filter(Boolean).join(" · ") || "Your profile stays on this device."),
+          h("div", { style: "margin-top:8px" }, h("button", { onclick: () => { PF.editing = true; this.mount(main); } }, "Edit profile")))),
+        h("dl", { class: "kv pf-view" },
+          row("discipline", "Discipline(s)", d.discipline.length ? h("span", { class: "chips" }, d.discipline.map((x) => span(x))) : ""),
+          row("institution", "Institution", d.institution), row("orcid", "ORCID", d.orcid),
+          row("emails", "Email(s)", d.emails.join(", ")),
+          row("social", "Social / links", d.social.length ? h("span", {}, d.social.map((u) => h("div", {}, h("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, u)))) : ""),
+          row("bio", "About", d.bio)).flat(),
+        h("div", { class: "note gap" }, "This profile is stored only on this device (", span("~/.ptorrent/profile/", "mono"), "). Peers see the shared fields while this node is online and seeding; there is no account and no password. Public preview: ",
+          h("a", { href: "#", onclick: async (e) => { e.preventDefault(); toast(JSON.stringify(await api("profile_public"))); } }, "what peers see")),
+        h("div", { class: "note" }, d.updated ? `Last saved ${d.updated}` : "Not saved yet."))));
+      return;
+    }
+    const f = {
+      name: h("input", { type: "text", value: d.name, maxlength: 200 }), institution: h("input", { type: "text", value: d.institution, maxlength: 200 }),
+      discipline: h("textarea", { rows: 2, placeholder: "one per line, or comma separated" }, d.discipline.join("\n")),
+      orcid: h("input", { type: "text", value: d.orcid, placeholder: "0000-0002-1825-0097", size: 22 }),
+      emails: h("textarea", { rows: 2, placeholder: "one per line" }, d.emails.join("\n")),
+      social: h("textarea", { rows: 3, placeholder: "https://github.com/you  (one link per line)" }, d.social.join("\n")),
+      bio: h("textarea", { rows: 4, maxlength: 1000 }, d.bio),
+    };
+    const share = {}; const row = (k, label) => h("div", { class: "pf-row" }, h("label", {}, label), f[k],
+      h("label", { class: "share" }, share[k] = h("input", { type: "checkbox", checked: d.public[k] ? "" : null }), " share"));
+    const pick = h("input", { type: "file", accept: "image/*", hidden: "" });
+    let newImage = null;
+    pick.addEventListener("change", async () => {
+      try { newImage = await squareImage(pick.files[0]); if (PF.avatarUrl) URL.revokeObjectURL(PF.avatarUrl); PF.avatarUrl = URL.createObjectURL(newImage); paintAvatar(av); }
+      catch (e) { toast(e.message, true); }
+    });
+    const collect = () => ({ name: f.name.value, institution: f.institution.value, discipline: lines(f.discipline.value), orcid: f.orcid.value.trim(),
+      emails: lines(f.emails.value), social: lines(f.social.value), bio: f.bio.value,
+      public: Object.fromEntries(Object.keys(share).map((k) => [k, share[k].checked])) });
+    const save = async () => {
+      try {
+        PF.doc = await api("profile", { method: "POST", json: collect() });
+        if (newImage) await api("avatar", { method: "POST", raw: newImage });
+        PF.editing = false; await loadProfile(); toast("profile saved on this device"); this.mount(main);
+      } catch (e) { toast(`profile: ${e.message}`, true); }
+    };
+    main.replaceChildren(h("section", { class: "page" }, h("div", { class: "scrollbox" },
+      h("h2", {}, "Edit profile"),
+      h("div", { class: "profile-head" }, av, h("div", {}, pick, h("button", { onclick: () => pick.click() }, "Upload image…"),
+        h("div", { class: "note" }, "Shown as a circle. The page crops it to a centred 256 px square before it is saved."))),
+      row("name", "Name"), row("discipline", "Discipline(s)"), row("institution", "Institution"), row("orcid", "ORCID"),
+      row("emails", "Email(s)"), row("social", "Social media / links"), row("bio", "About"),
+      h("div", { class: "note" }, "“share” = peers may see this field while you are online and seeding. Email addresses start unshared."),
+      h("div", { style: "display:flex;gap:8px;margin:12px 0" },
+        h("button", { onclick: save }, "Save / update current profile"),
+        h("button", { onclick: async () => { PF.editing = false; await loadProfile(); this.mount(main); } }, "Cancel")))));
+  },
+};
+
 // ═══ Settings (curses Settings ▸ Preferences + the Android Settings screen) ═══════════════════════════════════════
 PAGES.settings = {
   async mount(main) {
@@ -509,7 +602,11 @@ async function doAct(a) {
     case "export": return go("custody");
     case "selftest": return runSelftest();
     case "keys": return toast("↑↓ PgUp PgDn Home End move · Enter inspector · Space pause/resume · s start · Del abort · n new · o open · / search · i inspector · F1 menu");
-    case "security": return toast("Attack vectors (privilege escalation, RATs, key theft, passive-content exploits, supply chain) are being engineered against; status and design: github.com/michaelrendier/PTorrent/blob/main/SECURITY.md · Report a vulnerability: [report link to be added] · Until scanning and the sandbox exist, do not open seeds from people you do not trust.");
+    case "profile": PF.editing = false; return go("profile");
+    case "profile_edit": PF.editing = true; return go("profile");
+    case "identity": return go("users");
+    case "settings": return go("settings");
+    case "security": return toast("Attack vectors (privilege escalation, RATs, key theft, passive-content exploits, supply chain) are being engineered against; status and design: github.com/michaelrendier/PTorrent/blob/main/SECURITY.md · Report a vulnerability: github.com/michaelrendier/PTorrent/security/advisories/new · Until scanning and the sandbox exist, do not open seeds from people you do not trust.");
     case "about": return toast("PTorrent web face, rough draft · ptorrent_core LGPL-3.0-or-later · branch web-api · security: Help ▸ Security & reporting");
   }
 }
@@ -589,7 +686,7 @@ window.ptorrentSelftest = runSelftest;
     if (why === "snapshot") { renderSidebar(); PAGES[UI.page].refresh?.(); }
     if (why === "event" && UI.page === "log") PAGES.log.refresh?.();
   });
-  Store.connect();
+  loadProfile(); Store.connect();
   const [p, f] = (location.hash.slice(1) || "jobs").split("/");
   go(PAGES[p] ? p : "jobs", f || "all"); renderStatus();
   if (new URLSearchParams(location.search).get("selftest") === "1") runSelftest();
