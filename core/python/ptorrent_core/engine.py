@@ -23,6 +23,7 @@ from . import custody as _custody
 from . import labels as _labels
 from . import phonebook as _pb
 from . import preflight as _preflight
+from . import disclosure as _disclosure
 from . import ptfile as _ptfile
 from . import wizard as _wizard
 from ._util import now_iso, sha256_canonical, sha256_text, slugify
@@ -140,7 +141,58 @@ class Engine:
         d = a.to_dict()
         d["votes"] = self.votes.tally(file_hash, self.identity.current().is_verified)
         d["seeders"] = self.custody.seeders(file_hash)
+        d["disclosure"] = self._disclosure_view(file_hash)
         return d
+
+    # ── responsible-disclosure hold (design: wiki/Cybersecurity-Seeds.md). The FILE labels; THIS engine holds and releases. ──
+    _fetch_json = None                                    # tests inject a fake network; None = the real lookups
+
+    def _disclosure_label(self, file_hash: str) -> dict:
+        a = self.artifacts.get(file_hash)
+        j = self._jobs.get(a.job_id) if a and a.job_id else None
+        d = ((j.pf.security or {}).get("disclosure") if j else None) or {}
+        return dict(d) if isinstance(d, dict) else {}
+
+    def _job_security(self, file_hash: str) -> dict:
+        a = self.artifacts.get(file_hash)
+        j = self._jobs.get(a.job_id) if a and a.job_id else None
+        return dict(j.pf.security or {}) if j else {}
+
+    def _disclosure_release(self, file_hash: str) -> dict | None:
+        r = self.db.query_one("SELECT doc FROM disclosure_releases WHERE file_hash=?", (file_hash,))
+        return json.loads(r["doc"]) if r else None
+
+    def _disclosure_held(self, file_hash: str) -> bool:
+        return self._disclosure_label(file_hash).get("status") == "in_progress" and self._disclosure_release(file_hash) is None
+
+    def _disclosure_view(self, file_hash: str) -> dict:
+        lab, rel = self._disclosure_label(file_hash), self._disclosure_release(file_hash)
+        return {"status": lab.get("status", ""), "cve_id": lab.get("cve_id", ""), "held": self._disclosure_held(file_hash),
+                "released_at": (rel or {}).get("checked_at", ""), "match": (rel or {}).get("match", "")}
+
+    def disclosure_check(self, file_hash: str, name: str = "") -> dict:
+        """Check the CVE for a seed that is held for responsible disclosure; on success the engine releases it (the hold lifts for seed()).
+
+        ``name`` is the researcher's name as the CVE record may credit it (the web page passes the profile name); the ORCID iD comes from this
+        engine's identity. Released only when the record is PUBLISHED and the researcher matches by ORCID works or by name (see disclosure.py)."""
+        if not self.artifacts.get(file_hash):
+            raise PtError(PtErr.E_NOTFOUND, "no such artifact")
+        lab = self._disclosure_label(file_hash)
+        if lab.get("status") != "in_progress":
+            return {"held": False, "released": False, "reason": "this seed does not declare a responsible disclosure in progress"}
+        cve = lab.get("cve_id", "")
+        if not cve:
+            raise PtError(PtErr.E_INVAL, "responsible disclosure is in progress but the file records no CVE id yet: add it when the CNA assigns one")
+        ident = self.identity.current()
+        country = ((self._job_security(file_hash).get("jurisdiction") or {}).get("researcher_country", ""))
+        res = _disclosure.check(cve, name or ident.name, ident.orcid, fetch=self._fetch_json, country=country)
+        if res["released"]:
+            self.db.execute("INSERT INTO disclosure_releases(file_hash,cve_id,doc,released_at) VALUES(?,?,?,?) "
+                            "ON CONFLICT(file_hash) DO UPDATE SET cve_id=excluded.cve_id, doc=excluded.doc, released_at=excluded.released_at",
+                            (file_hash, cve, json.dumps(res, ensure_ascii=False), res["checked_at"]))
+            self._emit("DISCLOSURE_RELEASED", {"file_hash": file_hash, "cve_id": cve, "match": res["match"]})
+        res["held"] = self._disclosure_held(file_hash)
+        return res
 
     # ══ add / lifecycle ════════════════════════════════════════════════════
     def preflight(self, ptorrent) -> dict:
@@ -363,6 +415,8 @@ class Engine:
         art = self.artifacts.get(file_hash)
         if not art:
             raise PtError(PtErr.E_NOTFOUND, "no such artifact")
+        if self._disclosure_held(file_hash):
+            raise PtError(PtErr.E_EMBARGO, "responsible disclosure in progress: seeding is held until the CVE record is published and checked (disclosure_check)")
         security = self._security_for(file_hash)
         caps = _labels.caps_for(security)
         if caps["seed"] == "never":

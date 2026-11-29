@@ -14,6 +14,8 @@ import json
 from dataclasses import dataclass, field
 from enum import Enum
 
+from . import countries as _countries
+from . import disclosure as _disclosure
 from . import labels as _labels
 from ._util import is_iso_date
 from .errors import PtErr, PtError
@@ -250,6 +252,7 @@ def _validate(pf: PtFile) -> None:
             _labels.require_valid(s["labels"])
         if lvl >= 2 and not s.get("contact_orcid"):
             raise PtError(PtErr.E_PARSE, "security.level >= 2 requires security.contact_orcid")
+        _validate_cyber_labels(s)
 
     # distribution block
     d = pf.distribution
@@ -260,6 +263,41 @@ def _validate(pf: PtFile) -> None:
     pol = pf.crawl.get("politeness", {})
     if pol and pol.get("on_robots_unreachable") not in ("allow", "deny"):
         raise PtError(PtErr.E_PARSE, "crawl.politeness.on_robots_unreachable must be 'allow' or 'deny'")
+
+
+def _validate_cyber_labels(s: dict) -> None:
+    """The cybersecurity-track labels (wiki/Cybersecurity-Seeds.md). A file only LABELS: it can say a responsible disclosure is in progress, never
+    that it has been released; the seeding engine holds and releases (Engine.seed / Engine.disclosure_check)."""
+    track = s.get("track", "general")
+    if track not in ("general", "cybersecurity"):
+        raise PtError(PtErr.E_PARSE, f"security.track {track!r} must be 'general' or 'cybersecurity'")
+    disc, jur = s.get("disclosure"), s.get("jurisdiction")
+    if disc is not None:
+        if not isinstance(disc, dict):
+            raise PtError(PtErr.E_PARSE, "security.disclosure must be an object")
+        if disc.get("status") not in _disclosure.DISCLOSURE_STATUSES:
+            raise PtError(PtErr.E_PARSE, "security.disclosure.status must be 'not_applicable' or 'in_progress' (release is decided by the seeding engine, not written in a file)")
+        cve = disc.get("cve_id", "")
+        if cve and not _disclosure.CVE_RE.match(str(cve)):
+            raise PtError(PtErr.E_PARSE, f"security.disclosure.cve_id {cve!r} is not CVE-YYYY-NNNN+")
+        ro = disc.get("reported_on", "")
+        if ro and not is_iso_date(ro):
+            raise PtError(PtErr.E_PARSE, f"security.disclosure.reported_on {ro!r} is not YYYY-MM-DD")
+    if jur is not None:
+        if not isinstance(jur, dict):
+            raise PtError(PtErr.E_PARSE, "security.jurisdiction must be an object")
+        c = jur.get("researcher_country", "")
+        if c and not _countries.valid(c):
+            raise PtError(PtErr.E_PARSE, f"security.jurisdiction.researcher_country {c!r} is not an ISO 3166-1 alpha-2 code (capital letters, e.g. US)")
+        if "acknowledged" in jur and not isinstance(jur["acknowledged"], bool):
+            raise PtError(PtErr.E_PARSE, "security.jurisdiction.acknowledged must be true or false")
+    if track == "cybersecurity":
+        if not (s.get("labels") or {}).get("tlp"):
+            raise PtError(PtErr.E_PARSE, "cybersecurity track requires an explicit security.labels.tlp")
+        if not (isinstance(disc, dict) and disc.get("status")):
+            raise PtError(PtErr.E_PARSE, "cybersecurity track requires security.disclosure.status")
+        if not (isinstance(jur, dict) and _countries.valid(jur.get("researcher_country")) and jur.get("acknowledged") is True):
+            raise PtError(PtErr.E_PARSE, "cybersecurity track requires security.jurisdiction with researcher_country and acknowledged: true")
 
 
 def load(path: str) -> PtFile:
