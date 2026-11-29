@@ -101,7 +101,10 @@ name that appears in the record's credits releases (match `name`). The ORCID-wor
 so the verified check above is stricter than the request. The researcher can therefore also release on *assignment* as an **attestation**:
 `Engine.disclosure_attest(file_hash, cve_id)` (the **I have a CVE ID** button on the Seeding page). It takes the assigned id from MITRE's notice, makes **no network call**, validates
 the id, requires it to equal the file's id if the file records one, and records `match: attested`: not verified, because the portal that shows an assignment needs the researcher's own login.
-An attestation **never replaces a verified release**; a later successful Check CVE **replaces an attested one** with a verified one; a failed check (the usual case just after assignment:
+**A rejection or refusal also releases** (Cody, 2026-11-29): if the CVE request is rejected or refused, nothing is left to wait for. `disclosure_attest(file_hash, outcome="rejected", note=...)`
+releases on the researcher's word (no id needed; a request or reference number may be noted; recorded as `attested`, outcome `rejected`), and a public CVE record whose state is
+`REJECTED` releases by **verification** (`match: rejected`). On the Seeding page all three ways are one **Release…** dialog: a CVE ID was assigned / the request was rejected or
+refused / check the public record. An attestation **never replaces a verified release**; a later successful Check CVE **replaces an attested one** with a verified one; a failed check (the usual case just after assignment:
 not published yet) leaves the attested release in place. A file that predates the assignment can be verified later with the attested id.
 
 **Limits, stated plainly.** The file is JSON and the engine is local software: a determined owner can edit either, exactly as a date embargo can be bypassed. The hold is a
