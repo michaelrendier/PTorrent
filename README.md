@@ -24,7 +24,7 @@ machine; the chain of custody is required; every seed is scanned on arrival and 
 built and some is not yet**; [SECURITY.md](SECURITY.md) says exactly which. **Until the scanning and sandbox are in place,
 do not open seeds from people you do not trust.**
 
-**Report a vulnerability or an attack vector you found in your own work: _[report link to be added]_.** Please do not
+**Report a vulnerability or an attack vector you found in your own work: [https://github.com/michaelrendier/PTorrent/security/advisories/new](https://github.com/michaelrendier/PTorrent/security/advisories/new).** Please do not
 open a public issue for a vulnerability.
 
 ---
