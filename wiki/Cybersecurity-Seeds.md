@@ -36,9 +36,10 @@ routine delay" between public disclosure and record publication.
 form's step 5 says "please do not use the CAN number as a public vulnerability ID"; step 6: after acceptance "You can share that CVE ID number".
 Requests are made on the web form (cveform.mitre.org).
 
-> **Correction recorded.** The understanding "MITRE said not to share it until it gets a CVE" is **not found as a program rule** in the sources above. It may be the
-> wording of MITRE's reply to the request itself (not seen by this page's author) or of the vendor's policy. What the sources do say: do not use the *request* (CAN)
-> number publicly; an *assigned* ID must be disclosed or rejected; MITRE publishes only what is public. The design below does not depend on the stronger reading.
+> **Recorded from Cody (2026-11-29).** The CVE submission site asked him **not to share the submission's content until a CVE is assigned**. That is the
+> submission site's request. It is not a CNA Operational Rule (§3.2.6: the Program has no disclosure policy of its own), and it is **not an embargo date**: there is
+> no date, only the wait for assignment. Older documents that mention an embargo date are historical and are not the current position. The design below honours
+> the request. What the sources add: do not use the *request* (CAN) number publicly; an *assigned* ID must be disclosed or rejected (§4.2.4); MITRE publishes only what is public.
 
 **CVE Record Format [READ]** (https://raw.githubusercontent.com/CVEProject/cve-schema/main/schema/CVE_Record_Format.json): `cveMetadata.state` is `PUBLISHED` or
 `REJECTED`; `RESERVED` is a program concept, not a state of a published record. `datePublic` is "the date/time the vulnerability was disclosed publicly".
@@ -96,6 +97,11 @@ Mozilla user agent, 15 s timeout, 2 MB cap, two fixed hosts only (the CVE id and
 **Tested 2026-11-29 against the real public service:** an id that does not exist stays held; a real published record with no link to the researcher stays held; a
 name that appears in the record's credits releases (match `name`). The ORCID-works path is covered by tests with recorded shapes, not yet by a real researcher's record.
 
+**Assignment versus publication (known mismatch, to be fixed).** The request is to wait for *assignment*. An assigned-but-unpublished ID has no public record, so the check
+above, which needs a PUBLISHED record, is **stricter than the request** and could hold a seed after the researcher is entitled to share. Proposed: the researcher can
+also release on *assignment*, as an **attestation** (the assigned CVE id, entered from MITRE's notice, recorded as `match: attested`), kept distinct from a verified release.
+The engine cannot verify assignment itself: the portal that shows it needs the researcher's own login.
+
 **Limits, stated plainly.** The file is JSON and the engine is local software: a determined owner can edit either, exactly as a date embargo can be bypassed. The hold is a
 declared, checkable safety state with an audit trail (a signed `DISCLOSE` on the custody chain once v2 exists), not a lock. The name match can be fooled by a common name.
 
@@ -149,6 +155,7 @@ Export-control review is explicitly outside PTorrent (RDOP §1.2; Security-Class
 
 ## 6. Open points
 
+0. **Assignment, not publication (Cody):** accept an attested assignment as a release, recorded as such? (See 3.3.)
 1. **What counts as "officially confirmed" for each country** (Cody): the CVE record only, or also a national CSIRT / coordinator confirmation (NIS2 Art. 12 states) that is not public and so cannot be checked online? If the latter, a confirmation reference the researcher holds can only be an attestation, not a verification.
 2. Does "waiting for CVE posted" also mean a **public notice** in the phonebook (with the researcher's ORCID)? Built: the hold label in the file and in the artifact view only.
 3. Name-only match: allow release (built, recorded as `name`) or require `orcid`? The Legal profile should require `orcid`.
