@@ -170,6 +170,27 @@ class Engine:
         return {"status": lab.get("status", ""), "cve_id": lab.get("cve_id", ""), "held": self._disclosure_held(file_hash),
                 "released_at": (rel or {}).get("checked_at", ""), "match": (rel or {}).get("match", "")}
 
+    def disclosure_attest(self, file_hash: str, cve_id: str) -> dict:
+        """Release a held seed on the researcher's attestation that the CNA ASSIGNED ``cve_id`` (the request being followed is to wait for assignment, not
+        publication). Nothing is verified, and the record says so (``match: attested``); a later successful ``disclosure_check`` replaces it with a verified one,
+        and an attestation never replaces a verified release."""
+        if not self.artifacts.get(file_hash):
+            raise PtError(PtErr.E_NOTFOUND, "no such artifact")
+        lab = self._disclosure_label(file_hash)
+        if lab.get("status") != "in_progress":
+            return {"held": False, "released": False, "reason": "this seed does not declare a responsible disclosure in progress"}
+        rel = self._disclosure_release(file_hash)
+        if rel and rel.get("match") in ("orcid", "name"):
+            return {**rel, "held": False, "reason": "Already released by a verified check; no attestation needed."}
+        res = _disclosure.attest(cve_id, lab.get("cve_id", ""))
+        res["attested_by"] = self.identity.peer_id()
+        self.db.execute("INSERT INTO disclosure_releases(file_hash,cve_id,doc,released_at) VALUES(?,?,?,?) "
+                        "ON CONFLICT(file_hash) DO UPDATE SET cve_id=excluded.cve_id, doc=excluded.doc, released_at=excluded.released_at",
+                        (file_hash, cve_id, json.dumps(res, ensure_ascii=False), res["checked_at"]))
+        self._emit("DISCLOSURE_RELEASED", {"file_hash": file_hash, "cve_id": cve_id, "match": "attested"})
+        res["held"] = False
+        return res
+
     def disclosure_check(self, file_hash: str, name: str = "") -> dict:
         """Check the CVE for a seed that is held for responsible disclosure; on success the engine releases it (the hold lifts for seed()).
 
@@ -180,9 +201,9 @@ class Engine:
         lab = self._disclosure_label(file_hash)
         if lab.get("status") != "in_progress":
             return {"held": False, "released": False, "reason": "this seed does not declare a responsible disclosure in progress"}
-        cve = lab.get("cve_id", "")
+        cve = lab.get("cve_id", "") or (self._disclosure_release(file_hash) or {}).get("cve_id", "")      # the file may predate the assignment: use the attested id
         if not cve:
-            raise PtError(PtErr.E_INVAL, "responsible disclosure is in progress but the file records no CVE id yet: add it when the CNA assigns one")
+            raise PtError(PtErr.E_INVAL, "responsible disclosure is in progress but no CVE id is known yet: enter the assigned id (disclosure_attest) or add it to the file")
         ident = self.identity.current()
         country = ((self._job_security(file_hash).get("jurisdiction") or {}).get("researcher_country", ""))
         res = _disclosure.check(cve, name or ident.name, ident.orcid, fetch=self._fetch_json, country=country)

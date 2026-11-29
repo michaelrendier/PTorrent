@@ -272,3 +272,87 @@ class TestCountries(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAttestedRelease(unittest.TestCase):
+    """The request being followed is to wait for ASSIGNMENT, not publication (Cody 2026-11-29). Assignment is not public, so it can only be attested."""
+
+    def setUp(self):
+        self.e = Engine(tempfile.mkdtemp(prefix="ptatt-"))
+        self.jid = self.e.add(doc(disclosure={"status": "in_progress"}))["job_id"]          # no CVE id yet: it is assigned later
+        self.art = self.e.artifacts.acquire(b"attested bytes", kind="dump", job_id=self.jid, producer_orcid="anon:x", marking={"tlp": "CLEAR"}).file_hash
+        self.net = Fake()
+        self.e._fetch_json = self.net
+
+    def tearDown(self):
+        self.e.close()
+
+    def test_attesting_the_assigned_id_releases_the_seed_without_any_network(self):
+        with self.assertRaises(PtError):
+            self.e.seed(self.art)
+        r = self.e.disclosure_attest(self.art, "CVE-2026-4321")
+        self.assertTrue(r["released"]); self.assertFalse(r["held"]); self.assertEqual(r["match"], "attested"); self.assertIn("Not verified", r["reason"])
+        self.assertEqual(self.net.calls, [])                                                # nothing was looked up: an assigned ID has no public record
+        self.assertEqual(self.e.seed(self.art)["file_hash"], self.art)
+        v = self.e.artifact(self.art)["disclosure"]
+        self.assertEqual((v["held"], v["match"]), (False, "attested"))
+
+    def test_bad_ids_and_a_mismatch_with_the_file_are_refused(self):
+        for bad in ("CVE-26-1", "cve-2026-4321", "CVE-2026-4321/../x", "", None):
+            with self.assertRaises(PtError, msg=repr(bad)):
+                self.e.disclosure_attest(self.art, bad)
+        jid = self.e.add(doc(disclosure={"status": "in_progress", "cve_id": "CVE-2026-1111"}))["job_id"]
+        h = self.e.artifacts.acquire(b"other", kind="dump", job_id=jid, producer_orcid="anon:x", marking={"tlp": "CLEAR"}).file_hash
+        with self.assertRaises(PtError) as c:
+            self.e.disclosure_attest(h, "CVE-2026-2222")
+        self.assertIn("CVE-2026-1111", str(c.exception))
+        self.assertTrue(self.e.artifact(h)["disclosure"]["held"])                            # still held after a refused attestation
+        self.assertTrue(self.e.disclosure_attest(h, "CVE-2026-1111")["released"])
+
+    def test_it_needs_a_declared_disclosure_and_a_real_artifact(self):
+        jid = self.e.add({"ptorrent_version": "1.2", "type": "dataset", "name": "plain"})["job_id"]
+        h = self.e.artifacts.acquire(b"plain", kind="dump", job_id=jid, producer_orcid="anon:x", marking={"tlp": "CLEAR"}).file_hash
+        self.assertFalse(self.e.disclosure_attest(h, "CVE-2026-4321")["released"])
+        with self.assertRaises(PtError) as c:
+            self.e.disclosure_attest("0" * 64, "CVE-2026-4321")
+        self.assertEqual(c.exception.code, PtErr.E_NOTFOUND)
+
+    def test_a_verified_check_upgrades_an_attestation_and_an_attestation_never_downgrades_a_verified_release(self):
+        self.e.disclosure_attest(self.art, "CVE-2026-1234")
+        self.assertEqual(self.e.artifact(self.art)["disclosure"]["match"], "attested")
+        self.e._fetch_json = Fake(cve=(200, cve_body(credits=["Cody Allison"])))
+        # the file records no id, so the verified check needs one: give the job's file the id by re-adding with it
+        jid = self.e.add(doc(disclosure={"status": "in_progress", "cve_id": "CVE-2026-1234"}))["job_id"]
+        h = self.e.artifacts.acquire(b"verified bytes", kind="dump", job_id=jid, producer_orcid="anon:x", marking={"tlp": "CLEAR"}).file_hash
+        self.e.disclosure_attest(h, "CVE-2026-1234")
+        self.assertEqual(self.e.artifact(h)["disclosure"]["match"], "attested")
+        self.assertTrue(self.e.disclosure_check(h, name="Cody Michael Allison")["released"])
+        self.assertEqual(self.e.artifact(h)["disclosure"]["match"], "name")                  # upgraded to verified
+        again = self.e.disclosure_attest(h, "CVE-2026-1234")
+        self.assertEqual(again["match"], "name"); self.assertIn("Already released", again["reason"])
+        self.assertEqual(self.e.artifact(h)["disclosure"]["match"], "name")                  # not downgraded
+
+    def test_a_failed_verified_check_leaves_an_attested_release_in_place(self):
+        jid = self.e.add(doc(disclosure={"status": "in_progress", "cve_id": "CVE-2026-1234"}))["job_id"]
+        h = self.e.artifacts.acquire(b"keep", kind="dump", job_id=jid, producer_orcid="anon:x", marking={"tlp": "CLEAR"}).file_hash
+        self.e.disclosure_attest(h, "CVE-2026-1234")
+        self.e._fetch_json = Fake(cve=(404, {"error": "CVE_RECORD_DNE"}))                      # not published yet: the usual case right after assignment
+        r = self.e.disclosure_check(h, name="Cody Allison")
+        self.assertFalse(r["released"]); self.assertFalse(r["held"])                           # not verified, but the attested release stands
+        self.assertEqual(self.e.seed(h)["file_hash"], h)
+
+    def test_a_file_without_an_id_can_still_be_verified_later_with_the_attested_id(self):
+        with self.assertRaises(PtError) as c:
+            self.e.disclosure_check(self.art, name="Cody Allison")                          # no id anywhere yet
+        self.assertEqual(c.exception.code, PtErr.E_INVAL)
+        self.e.disclosure_attest(self.art, "CVE-2026-4321")
+        self.e._fetch_json = Fake(cve=(200, cve_body(cve="CVE-2026-4321", credits=["Cody Allison"])))
+        r = self.e.disclosure_check(self.art, name="Cody Michael Allison")
+        self.assertTrue(r["released"]); self.assertEqual(self.e.artifact(self.art)["disclosure"]["match"], "name")
+        self.assertEqual(self.e._fetch_json.calls, ["https://cveawg.mitre.org/api/cve/CVE-2026-4321"])
+
+    def test_attestation_survives_a_restart(self):
+        self.e.disclosure_attest(self.art, "CVE-2026-4321")
+        base = self.e.roots.base
+        self.e.close(); self.e = Engine(base)
+        self.assertFalse(self.e.artifact(self.art)["disclosure"]["held"])
