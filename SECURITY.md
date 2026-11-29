@@ -6,7 +6,7 @@
 > per-seed sandbox exist, **do not open seeds from people you do not trust.**
 
 ## Report a vulnerability
-**Report link: _[to be added]_.** It will be a private reporting channel (GitHub's private vulnerability reporting, and
+**Report link: [https://github.com/michaelrendier/PTorrent/security/advisories/new](https://github.com/michaelrendier/PTorrent/security/advisories/new).** It is a private reporting channel (GitHub's private vulnerability reporting, and
 PTorrent's own [Responsible Disclosure Open Protocol (RDOP)](wiki/Responsible-Disclosure-Protocol.md)).
 **Do not open a public issue for a vulnerability.** We welcome reports of attack vectors that researchers find in their own
 work, not only in PTorrent: a new route into a researcher's machine through data is exactly what this project wants to
