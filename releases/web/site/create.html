@@ -124,8 +124,8 @@ function clean(v) {                                       // drop empty text, nu
 }
 
 // ── j_expr: the same grammar, the same NaN discipline, the same refusals as ptorrent_core/jexpr.py ───────────────────────────
-// KNOWN CORE DEFECT (found 2026-11-29, reported, NOT fixed here): the core's tokenizer cannot read exponent notation ("1e-3" is
-// refused: "unexpected token"). This mirror refuses it too, so the page never writes an expression the core will not run.
+// History: the core's tokenizer used to refuse exponent notation ("1e-3"); found by this page's cross-check on 2026-11-29 and fixed in the
+// core the same day (jexpr.py, as libptorrent's parse_number always did). The test suite compares the two on exponent literals.
 const FUNCS1 = { sqrt:(x)=>x>=0?Math.sqrt(x):NaN, abs:Math.abs, log:(x)=>x>0?Math.log(x):NaN, log10:(x)=>x>0?Math.log10(x):NaN, exp:Math.exp };
 const FUNCS2 = { max:Math.max, min:Math.min };
 const CONSTS = { pi: Math.PI, e: Math.E };
@@ -136,7 +136,7 @@ function tokenize(src) {
     re.lastIndex = pos; const m = re.exec(src);
     if (!m) throw new Error(`col ${pos}: unexpected character '${src[pos]}'`);
     pos = re.lastIndex;
-    if (m[1] !== undefined) out.push([m[2] !== undefined ? "bad" : "num", m[0]]);
+    if (m[1] !== undefined) out.push(["num", m[0]]);                // digits, optional fraction, optional exponent (backs off when no digits follow, as in C)
     else if (m[3]) out.push(["pow", "**"]); else if (m[4]) out.push(["op", m[4]]); else if (m[5]) out.push(["ident", m[5]]);
   }
   return out;
@@ -166,7 +166,6 @@ function parseExpr(src) {
       }
       return ["var", v];
     }
-    if (k === "bad") throw new Error(`unexpected token '${v}' (the core does not read exponent notation yet: write the number out, e.g. 0.001)`);
     throw new Error(`unexpected token '${v}'`);
   };
   const ast = expr();

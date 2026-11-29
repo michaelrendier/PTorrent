@@ -101,12 +101,17 @@ def test_j_expr_matches_the_core_on_hand_picked_and_random_expressions(run):
     assert any(not core_expr(s, BIND[0])["ok"] for s in HAND) and any(core_expr(s, BIND[0])["ok"] for s in HAND)     # both outcomes were exercised
 
 
-def test_KNOWN_DEFECT_core_refuses_exponent_notation_and_so_does_the_page(run):
-    """Found 2026-11-29: jexpr.py's tokenizer drops the kind of a number that has an exponent, so '1e-3' is refused. The page mirrors
-    that (it must not write an expression the core will not run). When the core is fixed THIS TEST FAILS: update the page's mirror."""
-    for s in ("1e-3", "2.5e-26*x", "x*1E5"):
-        assert core_expr(s, {"x": 1.0})["ok"] is False
-    assert all(r["ok"] is False for r in run([{"op": "expr", "src": s, "b": {"x": 1.0}} for s in ("1e-3", "2.5e-26*x", "x*1E5")]))
+def test_exponent_notation_is_read_by_the_core_and_the_page_alike(run):
+    """Regression for the 2026-11-29 core fix (jexpr.py used to refuse '1e-3'). Same values, and the same back-off when no digits follow e."""
+    srcs = ["1e-3", "2.5e-26*x", "x*1E5", "1.5e2", "5.e1", ".5e1", "2e3*x", "1e+2", "2e", "2e+", "2e-x", "1e3e", "2*e", "e1+1", "-2e0**2"]
+    cases = [{"op": "expr", "src": s_, "b": {"x": 2.0, "e1": 3.0}} for s_ in srcs]
+    for c, g in zip(cases, run(cases)):
+        want = core_expr(c["src"], c["b"])
+        assert g["ok"] == want["ok"], (c["src"], g, want)
+        if g["ok"]:
+            assert math.isclose(g["v"], want["v"], rel_tol=1e-12), (c["src"], g, want)
+    assert core_expr("2.5e-26*x", {"x": 4e26})["v"] == pytest.approx(10.0)       # the case that mattered: a flux-sized number is writable
+    assert core_expr("2e", {"x": 1.0})["ok"] is False
 
 
 def test_variables_found_match_the_core(run):
