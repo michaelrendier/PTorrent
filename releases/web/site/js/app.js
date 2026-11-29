@@ -509,7 +509,8 @@ async function doAct(a) {
     case "export": return go("custody");
     case "selftest": return runSelftest();
     case "keys": return toast("↑↓ PgUp PgDn Home End move · Enter inspector · Space pause/resume · s start · Del abort · n new · o open · / search · i inspector · F1 menu");
-    case "about": return toast("PTorrent web face, rough draft · ptorrent_core LGPL-3.0-or-later · branch web-api");
+    case "security": return toast("Attack vectors (privilege escalation, RATs, key theft, passive-content exploits, supply chain) are being engineered against; status and design: github.com/michaelrendier/PTorrent/blob/main/SECURITY.md · Report a vulnerability: [report link to be added] · Until scanning and the sandbox exist, do not open seeds from people you do not trust.");
+    case "about": return toast("PTorrent web face, rough draft · ptorrent_core LGPL-3.0-or-later · branch web-api · security: Help ▸ Security & reporting");
   }
 }
 document.addEventListener("click", (e) => {
