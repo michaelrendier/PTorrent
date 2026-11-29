@@ -113,6 +113,47 @@ function table(cols, colsClass, renderCells, o = {}) {
   return { head, body, vl };
 }
 
+// ── where each job's files live (Transmission: it remembers where; the entry turns red when the files are moved) ──────────────
+const DL = {
+  data: null, busy: false,
+  of(id) { return this.data?.jobs?.[id] || null; },
+  async load() {
+    if (this.busy) return; this.busy = true;
+    try { this.data = await api("downloads_status"); } catch { /* the page works without it */ } finally { this.busy = false; }
+    if (UI.page === "jobs") PAGES.jobs.refresh?.();
+  },
+  async post(json) { this.data = null; const r = await api("downloads_status", { method: "POST", json }); await this.load(); return r; },
+};
+// "Save where": the folder the files of a job live in. Default ~/Downloads/PTorrent (Cody 2026-11-29); each job remembers its own.
+function folderDialog({ title, note, initial, ok }) {
+  const dir = h("input", { type: "text", value: initial || DL.data?.default || "~/Downloads/PTorrent", "aria-label": "folder", style: "width:100%" });
+  const mk = h("input", { type: "checkbox" });
+  const close = () => dlg.remove();
+  const go = async () => { try { await ok(dir.value, mk.checked); close(); } catch (e) { toast(e.message, true); } };
+  const dlg = h("div", { class: "dlg-back", role: "dialog", "aria-label": title, onclick: (e) => { if (e.target === dlg) close(); } }, h("div", { class: "dlg" },
+    h("h2", {}, title), note ? h("p", { class: "note" }, note) : null,
+    h("label", {}, "Save where"), dir,
+    h("label", {}, mk, " create the folder if it does not exist"),
+    h("div", { style: "display:flex;gap:8px;justify-content:flex-end" }, h("button", { onclick: close }, "Cancel"), h("button", { onclick: go }, "OK"))));
+  dir.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); if (e.key === "Escape") close(); });
+  document.body.append(dlg); dir.focus(); dir.select();
+}
+async function addWithLocation(doc, label) {
+  folderDialog({ title: "Add as a job: save where", note: `${label}. The job remembers this folder; if its files are later moved the entry turns red.`,
+    ok: async (loc, create) => {
+      const r = await rpc("add", { ptorrent: doc, start: false });
+      if (r?.job_id) await DL.post({ job: r.job_id, location: loc, create });
+      toast(`added ${label} (not started), files in ${loc}`); Store.refresh();
+    } });
+}
+async function adoptFolder() {
+  try {
+    const r = await DL.post({ adopt: true });
+    toast(`${r.added.length} added, ${r.linked.length} already jobs (folder remembered), ${r.refused.length} refused · ${r.folder}`, r.refused.length > 0);
+    Store.refresh();
+  } catch (e) { toast(e.message, true); }
+}
+
 // ═══ Jobs (Transmission main window) ═══════════════════════════════════════════════════════════════════════════════
 const JOB_FILTER = { all: null, running: ["RUNNING", "PREFLIGHT"], queued: ["QUEUED"], paused: ["PAUSED"], done: ["DONE"],
   error: ["ERROR", "BLOCKED"] };
@@ -124,8 +165,10 @@ PAGES.jobs = {
     const count = span("", "count");
     const t = table(["", "Name", "Type", "Status", "Progress", "Items", "σ", "TLP", "Id"], "jobcols", (j) => {
       const p = jobProgress(j);
+      const d = DL.of(j.id), bad = !!d?.problem;
       return [h("span", {}, h("i", { class: "chip", style: `background:${colorVar(j.color)}` })),
-        span(j.name, "", "font-weight:600"), span(j.type), span(j.status, `st-${j.status}`),
+        span(j.name, bad ? "st-ERROR" : "", "font-weight:600"), span(j.type),
+        span(bad ? `${j.status} · files missing` : j.status, bad ? "st-ERROR" : `st-${j.status}`),
         h("span", {}, h("div", { class: "bar", title: `${(p.frac * 100).toFixed(1)}%` }, h("i", { style: `width:${(p.frac * 100).toFixed(1)}%` }))),
         span(p.text, j.error ? "st-ERROR" : "", "", ), span(sigmaHalf(j)),
         h("span", {}, span(j.security?.tlp || "CLEAR", `tlp tlp-${j.security?.tlp || "CLEAR"}`)), span(j.id, "", "color:var(--mut)")];
@@ -170,6 +213,11 @@ function dragSplit(gutter, top, bottom) {
 
 // ── the inspector (Transmission's Details dialog, docked under the list) ─────────────────────────────────────────────
 const TABS = [["overview", "Overview"], ["items", "Items"], ["evaluation", "Evaluation"], ["custody", "Custody"], ["security", "Security"]];
+function locate(j) {
+  const d = DL.of(j.id);
+  folderDialog({ title: "Set location", initial: d?.location, note: `Where the files of “${j.name}” are. Transmission's “Set location”: point it at the folder they are in now.`,
+    ok: async (loc, create) => { await DL.post({ job: j.id, location: loc, create }); toast(`location set: ${loc}`); } });
+}
 function selectedJob() { return Store.snap?.jobs.find((j) => j.id === UI.jobSel) || null; }
 async function renderInspector() {
   const box = PAGES.jobs.insp; if (!box || UI.page !== "jobs") return;
@@ -185,6 +233,11 @@ async function renderInspector() {
     body.append(h("div", { class: "scrollbox" }, kv([
       ["Name", j.name], ["Id", j.id], ["Type", j.type], ["Status", span(j.status, `st-${j.status}`)],
       ["Colour", h("span", {}, h("i", { class: "chip", style: `background:${colorVar(j.color)}` }), ` ${j.color}`)],
+      ["Files", (() => { const d = DL.of(j.id); if (!d) return "–";
+          return h("span", {}, span(d.state === "ok" ? "all there" : d.state === "none" ? "none expected" : d.problem ? "MISSING" : "not downloaded yet", d.problem ? "st-ERROR" : ""),
+            " ", d.files.map((f) => span(`${f.present ? "✓" : "✗"} ${f.name}${f.present ? " (" + f.size.toLocaleString() + " B)" : ""}`, "", `margin-left:8px;color:${f.present ? "var(--ok)" : d.problem ? "var(--bad)" : "var(--mut)"}`))); })()],
+      ["Saved in", (() => { const d = DL.of(j.id); if (!d) return "–";
+          return h("span", {}, d.location, d.own ? "" : " (default)", " ", h("button", { onclick: () => locate(j) }, "Set location…")); })()],
       ["Progress", p.text || "–"], ["Error", j.error ? h("pre", { style: "margin:0;white-space:pre-wrap;color:var(--bad)" }, j.error) : "–"], ["Raw progress", JSON.stringify(j.progress)],
     ]), h("div", { class: "note" }, "Android card line: ", p.text || "Waiting…")));
   } else if (UI.tab === "items") {
@@ -704,6 +757,8 @@ async function doAct(a) {
     case "new": return openEditor("new");                          // the Create page (the old quick wizard, openWizard(), is kept in the code, unlinked)
     case "open": return openEditor("library");                    // look at, change and save .ptorrent files that already exist
     case "add_job": return $("#openfile").click();               // what Open used to do: add a file from this device as a job (not started)
+    case "adopt": return adoptFolder();
+    case "locate": return need() && locate(j);
     case "start": return need() && act("start", { job_id: j.id }, "started");
     case "pause": return need() && act(j.status === "PAUSED" ? "resume" : "pause", { job_id: j.id }, j.status === "PAUSED" ? "resumed" : "paused");
     case "abort": return need() && act("abort", { job_id: j.id }, "aborted");
@@ -740,7 +795,7 @@ document.addEventListener("keydown", (e) => {
 });
 $("#openfile").addEventListener("change", async (e) => {
   const f = e.target.files[0]; if (!f) return;
-  try { const doc = JSON.parse(await f.text()); await act("add", { ptorrent: doc, start: false }, `added ${f.name} (not started)`); }
+  try { const doc = JSON.parse(await f.text()); await addWithLocation(doc, f.name); }
   catch (err) { toast(`${f.name}: ${err.message}`, true); }
   e.target.value = "";
 });
@@ -808,7 +863,7 @@ async function orcidReturn() {
   }
   Store.on((why) => {
     renderStatus();
-    if (why === "snapshot") { renderSidebar(); PAGES[UI.page].refresh?.(); }
+    if (why === "snapshot") { renderSidebar(); PAGES[UI.page].refresh?.(); DL.load(); }
     if (why === "event" && UI.page === "log") PAGES.log.refresh?.();
   });
   const back = await orcidReturn();

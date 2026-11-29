@@ -19,6 +19,7 @@ from ptorrent_core import sigma as _sigma
 from ptorrent_core.errors import PtError
 
 from . import auth
+from .downloads import Downloads, DownloadsError
 from .library import Library, LibraryError
 from .orcid_login import OrcidError, OrcidLogin
 from .profile import Profile, ProfileError
@@ -111,9 +112,10 @@ def _json_error_page(status, message, traceback, version):
 class Api:
     """``/api``: guarded by the session token and the Origin allowlist (see :func:`guard`)."""
 
-    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None):
+    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None, downloads=None):
         self.engine = engine
         self.library = library
+        self.downloads = downloads
         self.dispatcher = dispatcher
         self.store = profile
         self.orcid = orcid
@@ -294,6 +296,30 @@ class Api:
     # ── the .ptorrent library: open, modify and save files that already exist (library.py) ──────────────────────────────────────
     @cherrypy.expose
     @cherrypy.tools.json_out()
+    def downloads_status(self, **_):
+        """``GET``: the default download folder and, per job, where its files are expected and whether they are there. ``POST`` one of
+        ``{default, create}`` (set the default folder), ``{job, location, create}`` (set one job's folder), ``{adopt: true, folder?}`` (add the folder's .ptorrents as jobs)."""
+        m = cherrypy.request.method
+        try:
+            if m == "GET":
+                return self.downloads.status()
+            if m == "POST":
+                b = self._json_body()
+                if not isinstance(b, dict):
+                    raise DownloadsError("an object is required")
+                if b.get("adopt") is True:
+                    return {**self.downloads.adopt(b.get("folder")), "status": self.downloads.status()}
+                if "job" in b:
+                    return self.downloads.set_location(b.get("job"), b.get("location"), create=b.get("create") is True)
+                if "default" in b:
+                    return self.downloads.set_default(b.get("default"), create=b.get("create") is True)
+                raise DownloadsError("nothing to do")
+        except DownloadsError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+        raise cherrypy.HTTPError(405, "GET or POST")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
     def library_list(self):
         """The files in the library directory and the files behind the engine's jobs, each with what the core says about it (valid or not)."""
         return {"directory": self.library.dir, "files": self.library.files(), "jobs": self.library.jobs()}
@@ -360,19 +386,21 @@ class Root:
 
 
 def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, allowed=auth.DEFAULT_ALLOWED_ORIGINS,
-              orcid_redirect: str = "", ptorrent_dir: str = ""):
+              orcid_redirect: str = "", ptorrent_dir: str = "", download_dir: str = "~/Downloads/PTorrent"):
     """Create the Engine and mount the app on the CherryPy tree (the caller starts the engine bus).
 
     :param engine_dir: the Engine's base directory (the host injects every filesystem root)
     :param port: the TCP port on 127.0.0.1
     :param token: the session token every ``/api`` request must present
     :param ptorrent_dir: the .ptorrent library directory (default ``<engine>/ptorrents``); overwritten files are kept in ``<engine>/ptorrent-history``
+    :param download_dir: the default folder for a job's files (the "save where" default); each job remembers its own
     :param orcid_redirect: the default ORCID redirect URI (https, exactly as registered at ORCID); Settings can override it
     :returns: ``(engine, app)``
     """
     engine = Engine(os.path.expanduser(engine_dir))
-    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect),
-              Library(ptorrent_dir or os.path.join(os.path.expanduser(engine_dir), "ptorrents"), os.path.join(os.path.expanduser(engine_dir), "ptorrent-history"), engine))
+    library = Library(ptorrent_dir or os.path.join(os.path.expanduser(engine_dir), "ptorrents"), os.path.join(os.path.expanduser(engine_dir), "ptorrent-history"), engine)
+    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), library,
+              Downloads(engine_dir, engine, download_dir))
     own = f"http://127.0.0.1:{port}"
     cherrypy.tools.ptorrent_guard = cherrypy.Tool("before_handler", guard(token, own, allowed), priority=20)
     conf = {

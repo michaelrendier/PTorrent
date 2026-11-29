@@ -1,0 +1,114 @@
+"""Where a job's files live (ptorrentd/downloads.py): per-job location, default folder, red when files move, adopt the folder's .ptorrents as jobs."""
+import json
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from ptorrent_core import Engine  # noqa: E402
+from ptorrentd.downloads import Downloads, DownloadsError, expected_names  # noqa: E402
+
+CORPUS = {"ptorrent_version": "1.0", "type": "corpus", "name": "Tiny corpus", "bin": "monad_tiny.bin", "txt": "tiny.txt", "color": "blue", "primary_tags": ["X"]}
+EVAL = {"ptorrent_version": "1.0", "type": "evaluation", "name": "Tiny eval", "output": "tiny.peval", "color": "gold", "evaluation": {"j_col": "a"}}
+
+
+@pytest.fixture
+def dl(tmp_path):
+    eng = Engine(str(tmp_path / "eng"))
+    d = Downloads(str(tmp_path / "eng"), eng, str(tmp_path / "Downloads"))
+    yield d, eng, tmp_path
+    eng.close()
+
+
+def test_expected_names_are_plain_file_names_only():
+    assert expected_names({"bin": "a.bin", "txt": "b.txt", "output": "c.peval"}) == ["a.bin", "b.txt", "c.peval"]
+    assert expected_names({"bin": "../x.bin", "txt": "d/e.txt", "output": ".."}) == []
+    assert expected_names({"bin": "a/../../x", "txt": "..\\y", "output": "a\x00b"}) == []
+    assert expected_names({"bin": 5, "txt": None}) == [] and expected_names("not a dict") == []
+
+
+def test_state_ok_missing_none_and_red_only_when_it_matters(dl):
+    d, eng, tmp = dl
+    (tmp / "Downloads").mkdir()
+    a = eng.add(CORPUS)["job_id"]
+    st = d.status()["jobs"][a]
+    assert st["state"] == "missing" and st["seen"] is False and st["problem"] is False          # never downloaded: not an error
+    (tmp / "Downloads" / "monad_tiny.bin").write_bytes(b"x")
+    st = d.status()["jobs"][a]
+    assert st["state"] == "missing" and st["seen"] is True and st["problem"] is True            # one of two there: something moved
+    (tmp / "Downloads" / "tiny.txt").write_text("t")
+    st = d.status()["jobs"][a]
+    assert st["state"] == "ok" and st["problem"] is False and [f["size"] for f in st["files"]] == [1, 1]
+    os.remove(tmp / "Downloads" / "monad_tiny.bin"); os.remove(tmp / "Downloads" / "tiny.txt")
+    eng._jobs[a].status = "DONE"
+    assert d.status()["jobs"][a]["problem"] is True                                            # finished, files gone: red
+
+
+def test_job_with_its_own_location_and_default_folder(dl):
+    d, eng, tmp = dl
+    a = eng.add(EVAL)["job_id"]
+    other = tmp / "elsewhere"; other.mkdir()
+    (other / "tiny.peval").write_text("p")
+    assert d.status()["jobs"][a]["state"] == "missing"
+    s = d.set_location(a, str(other))
+    assert s["jobs"][a]["state"] == "ok" and s["jobs"][a]["own"] is True and s["jobs"][a]["location"] == str(other)
+    os.rename(other / "tiny.peval", tmp / "tiny.peval")                                       # moved: it knows where it was
+    assert d.status()["jobs"][a]["location"] == str(other) and d.status()["jobs"][a]["state"] == "missing"
+    assert d.default_dir() == str(tmp / "Downloads") and d.status()["default_is_set"] is False
+    d.set_default(str(tmp), create=False)
+    assert d.status()["default"] == str(tmp) and d.status()["default_is_set"] is True
+
+
+def test_folders_must_exist_unless_told_to_create_them(dl):
+    d, eng, tmp = dl
+    a = eng.add(EVAL)["job_id"]
+    with pytest.raises(DownloadsError) as e:
+        d.set_location(a, str(tmp / "nope"))
+    assert e.value.status == 404 and not (tmp / "nope").exists()
+    d.set_location(a, str(tmp / "made"), create=True)
+    assert (tmp / "made").is_dir()
+    with pytest.raises(DownloadsError):
+        d.set_location("jnosuch", str(tmp))
+    for bad in ["", "   ", None, 5, "a\x00b"]:
+        with pytest.raises(DownloadsError):
+            d.set_default(bad)
+    f = tmp / "afile"; f.write_text("x")
+    with pytest.raises(DownloadsError):
+        d.set_default(str(f))
+
+
+def test_adopt_adds_each_valid_file_once_never_starts_and_links_existing_jobs(dl):
+    d, eng, tmp = dl
+    folder = tmp / "Downloads"; folder.mkdir()
+    (folder / "corpus.ptorrent").write_text(json.dumps(CORPUS))
+    (folder / "eval.ptorrent").write_text(json.dumps(EVAL))
+    (folder / "bad.ptorrent").write_text(json.dumps({"type": "corpus", "name": "x"}))
+    (folder / "junk.ptorrent").write_text("{{")
+    (folder / "notes.txt").write_text("ignored")
+    existing = eng.add(EVAL)["job_id"]                                                           # same name as eval.ptorrent
+    r = d.adopt()
+    assert [x["file"] for x in r["added"]] == ["corpus.ptorrent"]
+    assert [x["file"] for x in r["linked"]] == ["eval.ptorrent"] and r["linked"][0]["job"] == existing
+    assert sorted(x["file"] for x in r["refused"]) == ["bad.ptorrent", "junk.ptorrent"]
+    assert len(eng._jobs) == 2 and all(j.status in ("QUEUED", "BLOCKED") for j in eng._jobs.values())
+    again = d.adopt()
+    assert again["added"] == [] and len(eng._jobs) == 2                                         # idempotent
+    assert all(v["location"] == str(folder) and v["own"] for v in d.status()["jobs"].values())
+
+
+def test_adopt_refuses_links_out_of_the_folder(dl):
+    d, eng, tmp = dl
+    folder = tmp / "Downloads"; folder.mkdir()
+    out = tmp / "o.ptorrent"; out.write_text(json.dumps(CORPUS))
+    os.symlink(out, folder / "link.ptorrent")
+    r = d.adopt()
+    assert r["added"] == [] and r["refused"][0]["file"] == "link.ptorrent"
+
+
+def test_state_file_is_private_and_survives_garbage(dl):
+    d, eng, tmp = dl
+    d.set_default(str(tmp))
+    assert oct(os.stat(d.path).st_mode & 0o777) == "0o600"
+    open(d.path, "w").write("[1,2")
+    assert d.status()["default"] == str(tmp / "Downloads")                                      # unreadable state falls back, never raises

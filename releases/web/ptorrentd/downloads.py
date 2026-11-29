@@ -1,0 +1,171 @@
+"""Where each job's files live (Cody 2026-11-29: "like Transmission": it remembers where, and the entry turns red when the files are moved).
+
+The web layer keeps this; the core is untouched. State is one small JSON file, ``<engine>/profile/downloads.json``:
+``{"default": "<dir>", "jobs": {"<job id>": "<dir>"}}``. A job without its own entry uses the default (``~/Downloads/PTorrent`` unless set).
+
+A job EXPECTS the files its .ptorrent names: ``bin``, ``txt`` and ``output``. Each must be one plain file name (no directory part), so a document cannot
+make this module look anywhere but inside the job's location. A job that names none (a crawl) has state ``none``: nothing to check.
+
+State per job: ``ok`` (everything expected is there), ``missing`` (something expected is not), ``none``. ``seen`` tells whether ANY expected file is there:
+a job whose files are all absent and that has not finished is "not downloaded yet" (not an error); files that were there and are gone, or a finished job whose
+files are gone, are an error. The page paints those red.
+"""
+import json
+import os
+import re
+import tempfile
+import unicodedata
+
+EXPECT_KEYS = ("bin", "txt", "output")
+_SEG = re.compile(r"^[^/\\\x00-\x1f\x7f]{1,200}$")
+
+
+class DownloadsError(ValueError):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
+def expected_names(raw) -> list:
+    """The plain file names a .ptorrent document expects on disk."""
+    out = []
+    if isinstance(raw, dict):
+        for k in EXPECT_KEYS:
+            v = raw.get(k)
+            if isinstance(v, str):
+                v = unicodedata.normalize("NFC", v).strip()
+                if v and v not in (".", "..") and not v.startswith("..") and _SEG.match(v) and v not in out:
+                    out.append(v)
+    return out
+
+
+class Downloads:
+    def __init__(self, engine_dir: str, engine, default_dir: str = "~/Downloads/PTorrent", library_dir: str = ""):
+        self.path = os.path.join(os.path.expanduser(engine_dir), "profile", "downloads.json")
+        self.engine = engine
+        self.fallback = os.path.abspath(os.path.expanduser(default_dir or "~/Downloads/PTorrent"))
+        self.library_dir = library_dir
+
+    # ── the stored state ──
+    def _read(self) -> dict:
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            d = {}
+        d = d if isinstance(d, dict) else {}
+        jobs = d.get("jobs") if isinstance(d.get("jobs"), dict) else {}
+        return {"default": d.get("default") if isinstance(d.get("default"), str) else "",
+                "jobs": {str(k): v for k, v in jobs.items() if isinstance(v, str)}}
+
+    def _write(self, d: dict):
+        os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(self.path), prefix=".tmp-")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(d, f, indent=2, ensure_ascii=False)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, self.path)
+
+    def default_dir(self) -> str:
+        return self._read()["default"] or self.fallback
+
+    @staticmethod
+    def _dir(path, create=False) -> str:
+        if not isinstance(path, str) or not path.strip() or "\x00" in path:
+            raise DownloadsError("a folder is required")
+        p = os.path.abspath(os.path.expanduser(path.strip()))
+        if not os.path.isdir(p):
+            if not create:
+                raise DownloadsError(f"{p} is not a folder (tick 'create it' to make it)", 404)
+            try:
+                os.makedirs(p, mode=0o755, exist_ok=True)
+            except OSError as e:
+                raise DownloadsError(f"cannot create {p}: {e.strerror}")
+        return p
+
+    def set_default(self, path, create=False) -> dict:
+        d = self._read()
+        d["default"] = self._dir(path, create)
+        self._write(d)
+        return self.status()
+
+    def set_location(self, job, path, create=False) -> dict:
+        if job not in (getattr(self.engine, "_jobs", None) or {}):
+            raise DownloadsError("no such job", 404)
+        d = self._read()
+        d["jobs"][job] = self._dir(path, create)
+        self._write(d)
+        return self.status()
+
+    # ── what is on disk ──
+    def _job_raw(self, j):
+        raw = getattr(getattr(j, "pf", None), "raw", None)
+        return raw if isinstance(raw, dict) else {}
+
+    def _one(self, jid, j, st) -> dict:
+        loc = st["jobs"].get(jid) or st["default"] or self.fallback
+        files = []
+        for name in expected_names(self._job_raw(j)):
+            p = os.path.join(loc, name)
+            try:
+                present = os.path.isfile(p)
+                size = os.path.getsize(p) if present else 0
+            except OSError:
+                present, size = False, 0
+            files.append({"name": name, "present": present, "size": size})
+        if not files:
+            state = "none"
+        else:
+            state = "ok" if all(f["present"] for f in files) else "missing"
+        seen = any(f["present"] for f in files)
+        done = str(getattr(j, "status", "")) == "DONE"
+        return {"location": loc, "own": jid in st["jobs"], "state": state, "seen": seen,
+                "problem": state == "missing" and (seen or done), "files": files}
+
+    def status(self) -> dict:
+        st = self._read()
+        jobs = {jid: self._one(jid, j, st) for jid, j in sorted((getattr(self.engine, "_jobs", None) or {}).items())}
+        return {"default": st["default"] or self.fallback, "default_is_set": bool(st["default"]), "jobs": jobs}
+
+    # ── adopt: the files in the download folder become jobs (not started) ──
+    def adopt(self, folder=None) -> dict:
+        """Add every valid ``*.ptorrent`` in the folder that is not yet a job (matched by name); remember the folder as the job's location.
+        Nothing is started and nothing is fetched."""
+        from ptorrent_core import ptfile
+        from ptorrent_core.errors import PtError
+        folder = self._dir(folder) if folder else self.default_dir()
+        have = {}
+        for jid, j in (getattr(self.engine, "_jobs", None) or {}).items():
+            have.setdefault(getattr(getattr(j, "pf", None), "name", None), jid)
+        added, linked, refused = [], [], []
+        st = self._read()
+        try:
+            names = sorted(n for n in os.listdir(folder) if n.endswith(".ptorrent") and not n.startswith("."))[:1000]
+        except OSError as e:
+            raise DownloadsError(f"cannot read {folder}: {e.strerror}")
+        for n in names:
+            p = os.path.join(folder, n)
+            try:
+                if os.path.islink(p) or os.path.getsize(p) > 2_000_000:
+                    raise ValueError("a link or larger than 2 MB")
+                with open(p, encoding="utf-8") as f:
+                    raw = json.load(f)
+                pf = ptfile.parse(json.dumps(raw))
+            except (OSError, ValueError, PtError) as e:
+                refused.append({"file": n, "why": str(e)[:200]})
+                continue
+            jid = have.get(pf.name)
+            if jid:
+                st["jobs"][jid] = folder
+                linked.append({"file": n, "job": jid})
+                continue
+            try:
+                r = self.engine.add(raw, start=False)
+            except PtError as e:
+                refused.append({"file": n, "why": str(e)[:200]})
+                continue
+            st["jobs"][r["job_id"]] = folder
+            have[pf.name] = r["job_id"]
+            added.append({"file": n, "job": r["job_id"]})
+        self._write(st)
+        return {"folder": folder, "added": added, "linked": linked, "refused": refused}
