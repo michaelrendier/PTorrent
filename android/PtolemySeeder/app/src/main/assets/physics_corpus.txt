@@ -102,7 +102,7 @@
 
 # ═══════════════════════════════════════════════════════════════════
 # PART IV — COSMOLOGY AND BAO
-# The observational context for D2 and D6 (BAO → mass gap).
+# The observational context for D2 and D6 (BAO; the earlier link 'BAO → mass gap' is retracted, ACA-001).
 # ═══════════════════════════════════════════════════════════════════
 
 [COSMOLOGY]   https://en.wikipedia.org/wiki/Baryon_acoustic_oscillations

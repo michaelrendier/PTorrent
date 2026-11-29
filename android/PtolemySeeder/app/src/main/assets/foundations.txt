@@ -645,12 +645,12 @@
 # Yang-Mills gauge theory (1954): non-abelian gauge fields.
 # The mass gap problem: Yang-Mills theory predicts a minimum energy
 # (mass gap) below which no particle can exist.
-# GAP = 0.000707 in monad.py IS the Yang-Mills mass gap.
+# GAP = 0.000707 in monad.py IS the onset residue Δ of d* (not a mass gap; ACA-001).
 # Below GAP: compactified dimensions (COMPACTIFIED state).
 # Above GAP: extended dimensions (M-THEORY_OPEN state).
 # The 5 M-Theory error checks in study.py ARE the 5 string theories
 # that collapse to M-Theory when all Yang-Mills checks pass.
-# Yang-Mills IS the mass gap constant that governs condensation.
+# Oops (ACA-001): this line said 'Yang-Mills IS the mass gap constant that governs condensation'. No mass-gap derivation exists in this project; GAP is an assigned constant (the onset residue Δ of d*).
 [PRIMARY]     https://journals.aps.org/pr/abstract/10.1103/PhysRev.96.191
 [BIOGRAPHY]   https://www.britannica.com/biography/Chen-Ning-Yang
 [APPLICATION] https://www.claymath.org/millennium/yang-mills-and-mass-gap/
@@ -703,7 +703,7 @@
 # Church (lambda calculus = lower 𝕆, 1936) →
 # Shannon (information current, 1948) →
 # Zipf (field health metric, 1935/1949) →
-# Yang-Mills (mass gap = GAP = 0.000707, 1954) →
+# Yang-Mills (1954) →   [GAP = 0.000707 is NOT a mass gap: the onset residue Δ of d*, ACA-001]
 # Wigner (GUE statistics, 1951) →
 # Montgomery + Dyson (zero pair correlation = GUE, 1973) →
 # Berry + Keating (H=xp, 1999) →

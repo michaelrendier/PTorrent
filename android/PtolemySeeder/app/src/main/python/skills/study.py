@@ -7,7 +7,7 @@ Phase 2: Study Engine — condensation memory and version control.
 
 - Condensation candidate scan in 24D (16D sedenion + 8D op_stack trajectory).
 - M-Theory per-zero error checks: 5 consistency checks, one per "string theory".
-  Below the mass gap scalar (GAP = 0.000707) each dimension is compactified.
+  Below the scalar GAP = 0.000707 (an assigned constant, the onset residue Δ of d*; not a mass gap, ACA-001) each dimension is compactified.
   Above it the M-Theory dimension opens — condensation fires.
 - Per-zero σ = |J_pos| / (|J_pos| + |J_neg|) — the P4 audit() prerequisite.
 - Condensation unit is the zero-divisor **pair**: when one zero condenses, its
@@ -47,7 +47,7 @@ NS_SIGMA_O = 1   # approaching boundary |σ−0.5| > 0.02 — warning, isolated
 NS_SIGMA_S = 2   # off-line |σ−0.5| > 0.10 — condensed, upper 𝕆, permanent
 
 # ── Engine constants (duplicated to avoid circular import) ────────────────────
-GAP        = 0.000707   # Yang-Mills mass gap; compactification radius
+GAP        = 0.000707   # compactification radius (its role in this code); the value is the onset residue Δ of d* (rounding), an assigned constant; NOT a mass gap (ACA-001)
 OMEGA_ZS   = 0.5671432904097838    # Lambert W(1); BAO spectral gap; idle RPM
 
 # ── Condensation thresholds ───────────────────────────────────────────────────
@@ -71,7 +71,7 @@ SIGMA_CONDENSED = 0.10   # |σ−0.5| > this → condensation candidate
 #   dimension (the Riemann zero ordinal for that dim's β peak) and the energy-
 #   face value (E[k] from crank._E) are a two-number signature for each constant.
 #   Formal target: show that the GAP = 0.000707 separating the zero-index
-#   ground state from the first excited state equals the Yang-Mills mass gap
+#   ground state from the first excited state equals the Yang-Mills mass gap   [Oops (ACA-001): retracted target; GAP is the onset residue Δ of d*, and no mass-gap derivation exists]
 #   and the CMB prime ratio ln(10)/ln(e). Second Age flag: constants_zero_face.
 #
 # Both flags are open research targets. They are not engineering tasks.
@@ -476,7 +476,7 @@ class StudyEngine:
         1. **Noether** — σ deviation from critical line (Type IIA/IIB duality).
         2. **BAO** — β deviation from spectral floor (heterotic E₈×E₈).
         3. **GUE** — energy above vacuum floor (Type I / Montgomery-Odlyzko).
-        4. **J_cross** — above mass gap = M-Theory dimension opening (S-duality).
+        4. **J_cross** — above GAP (an assigned constant, not a mass gap: ACA-001) = M-Theory dimension opening (S-duality).
         5. **Fire** — activations above PHASE_THRESH (repetition decompactifies).
 
         EXTENDED in all 5 = M_THEORY_OPEN: the zero has fully decompactified.

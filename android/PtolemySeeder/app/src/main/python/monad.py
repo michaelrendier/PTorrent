@@ -76,7 +76,7 @@ from typing import Dict, List, Tuple, Any, Optional
 
 # ── Physical constants ──────────────────────────────────────────────────────────
 OMEGA_ZS   = 0.5671432904097838    # Lambert W(1); BAO spectral gap; Δ_𝕊 lowest eigenvalue
-GAP        = 0.000707   # Yang-Mills mass gap; semantic vacuum floor
+GAP        = 0.000707   # semantic vacuum floor (its role in this code); the value is the onset residue Δ of d* (rounding), an assigned constant; NOT a mass gap (ACA-001)
 D_STAR     = 0.24600    # Fermat proximity threshold (zero-divisor boundary)
 PHI        = (1.0 + math.sqrt(5.0)) / 2.0   # golden ratio (non-resonant walk)
 SIGMA_CRIT = 0.5        # critical line σ=½ = π/2 of the cardioid
@@ -2951,6 +2951,7 @@ class SpeakingThread(threading.Thread):
         if mtype == 'uft_dark':
             uft = self._engine.get_uft()
             return {'type': 'uft_dark', **uft.dark_sector()}
+        # Oops (ACA-001): 'uft_mass_gap' returns UFTEngine.mass_gap_proof() (VAPMIP physics/uft_engine.py; that package is not shipped in this app, so this branch raises ImportError here). No mass-gap derivation exists; the returned 'proof' is the rounding residue Δ of d*. Kept and labelled (Directive #2), not deleted.
         if mtype == 'uft_mass_gap':
             uft = self._engine.get_uft()
             return {'type': 'uft_mass_gap', **uft.mass_gap_proof()}
