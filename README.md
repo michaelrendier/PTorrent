@@ -15,6 +15,20 @@ copyleft is deliberate.
 
 ---
 
+## Security: attack vectors are being engineered against
+
+Seeds move between researchers' machines, so PTorrent is designed against privilege escalation, remote-access trojans,
+key and credential theft (including full-disk-encryption keys from a running machine), passive-content attacks that need
+no file to be run, supply-chain poisoning and tampering. Evaluation code is never executed on another researcher's
+machine; the chain of custody is required; every seed is scanned on arrival and opened in a sandbox. **Some of this is
+built and some is not yet**; [SECURITY.md](SECURITY.md) says exactly which. **Until the scanning and sandbox are in place,
+do not open seeds from people you do not trust.**
+
+**Report a vulnerability or an attack vector you found in your own work: _[report link to be added]_.** Please do not
+open a public issue for a vulnerability.
+
+---
+
 ## What PTorrent does
 
 A `.ptorrent` file is a declarative job written in plain JSON. Four verbs:
