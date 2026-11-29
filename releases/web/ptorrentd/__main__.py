@@ -26,7 +26,8 @@ def main(argv=None):
     token = auth.new_token()
     allowed = tuple(auth.DEFAULT_ALLOWED_ORIGINS) + tuple(a.allow_origin)
     configure_server(a.port, a.threads)
-    build_app(a.engine, a.port, token, allowed=allowed)
+    redirect = (a.public_url or "").rstrip("/")           # ORCID matches the registered redirect exactly: no trailing slash
+    build_app(a.engine, a.port, token, allowed=allowed, orcid_redirect=redirect if redirect.startswith("https://") else "")
     cherrypy.engine.start()
     url = a.public_url or f"http://127.0.0.1:{a.port}/"
     if a.token_file:

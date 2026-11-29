@@ -19,6 +19,7 @@ from ptorrent_core import sigma as _sigma
 from ptorrent_core.errors import PtError
 
 from . import auth
+from .orcid_login import OrcidError, OrcidLogin
 from .profile import Profile, ProfileError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -109,10 +110,11 @@ def _json_error_page(status, message, traceback, version):
 class Api:
     """``/api``: guarded by the session token and the Origin allowlist (see :func:`guard`)."""
 
-    def __init__(self, engine, dispatcher: Dispatcher, profile=None):
+    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None):
         self.engine = engine
         self.dispatcher = dispatcher
         self.store = profile
+        self.orcid = orcid
 
     @cherrypy.expose
     @cherrypy.tools.json_out()
@@ -222,6 +224,71 @@ class Api:
         cherrypy.response.headers["Cache-Control"] = "no-cache"
         return got[0]
 
+    # ── ORCID sign-in (authorization-code flow, the researcher's own ORCID client; see orcid_login.py) ─────────────
+    def _json_body(self):
+        try:
+            return json.loads(cherrypy.request.body.read() or b"null")
+        except ValueError as ex:
+            raise cherrypy.HTTPError(400, f"not JSON: {ex}")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def orcid_settings(self):
+        """``GET`` the client id, redirect URI and whether a secret is set (the secret is never returned); ``POST`` to save them."""
+        m = cherrypy.request.method
+        try:
+            if m == "GET":
+                return self.orcid.settings_view()
+            if m == "POST":
+                return self.orcid.save_settings(self._json_body())
+            if m == "DELETE":
+                self.orcid.forget_settings()
+                return self.orcid.settings_view()
+        except OrcidError as ex:
+            raise cherrypy.HTTPError(400, str(ex))
+        raise cherrypy.HTTPError(405, "GET, POST or DELETE")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def orcid_status(self):
+        """The verified identity (``state`` NONE or VERIFIED) and whether it matches the iD typed into the profile."""
+        return self.orcid.identity(self.store.load().get("orcid", ""))
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def orcid_begin(self):
+        """``POST``: start a sign-in; returns the ORCID authorize URL the page then navigates to."""
+        if cherrypy.request.method != "POST":
+            raise cherrypy.HTTPError(405, "POST")
+        try:
+            return self.orcid.begin()
+        except OrcidError as ex:
+            raise cherrypy.HTTPError(400, str(ex))
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def orcid_complete(self):
+        """``POST {"code", "state"}``: finish a sign-in (the page read both from the address ORCID returned the browser to)."""
+        if cherrypy.request.method != "POST":
+            raise cherrypy.HTTPError(405, "POST")
+        body = self._json_body()
+        if not isinstance(body, dict):
+            raise cherrypy.HTTPError(400, "an object {code, state} expected")
+        try:
+            ident = self.orcid.complete(body.get("code"), body.get("state"))
+        except OrcidError as ex:
+            raise cherrypy.HTTPError(400, str(ex))
+        return self.orcid.identity(self.store.load().get("orcid", "")) | {"name": ident["name"]}
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def orcid_forget(self):
+        """``POST``: drop the verified identity (the profile's typed iD is untouched)."""
+        if cherrypy.request.method != "POST":
+            raise cherrypy.HTTPError(405, "POST")
+        self.orcid.clear_identity()
+        return self.orcid.identity(self.store.load().get("orcid", ""))
+
     @cherrypy.expose
     @cherrypy.tools.json_in()
     @cherrypy.tools.json_out()
@@ -266,16 +333,18 @@ class Root:
         self.api = api
 
 
-def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, allowed=auth.DEFAULT_ALLOWED_ORIGINS):
+def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, allowed=auth.DEFAULT_ALLOWED_ORIGINS,
+              orcid_redirect: str = ""):
     """Create the Engine and mount the app on the CherryPy tree (the caller starts the engine bus).
 
     :param engine_dir: the Engine's base directory (the host injects every filesystem root)
     :param port: the TCP port on 127.0.0.1
     :param token: the session token every ``/api`` request must present
+    :param orcid_redirect: the default ORCID redirect URI (https, exactly as registered at ORCID); Settings can override it
     :returns: ``(engine, app)``
     """
     engine = Engine(os.path.expanduser(engine_dir))
-    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir))
+    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect))
     own = f"http://127.0.0.1:{port}"
     cherrypy.tools.ptorrent_guard = cherrypy.Tool("before_handler", guard(token, own, allowed), priority=20)
     conf = {

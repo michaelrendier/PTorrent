@@ -8,6 +8,7 @@ import socket
 import sys
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import cherrypy
@@ -250,3 +251,70 @@ def test_avatar_accepts_images_only(server):
     assert urllib.request.urlopen(req, timeout=10).status == 200
     st, h, raw = http(server, "/api/avatar")
     assert st == 200 and h["Content-Type"] == "image/png" and raw == PNG and h["X-Content-Type-Options"] == "nosniff"
+
+
+# ── ORCID sign-in over HTTP (a fake ORCID: orcid_login._post_form is replaced; test values only, never real credentials) ──
+O_CID, O_SECRET, O_REDIRECT, O_IID = "APP-TESTTESTTEST0001", "00000000-test-test-test-000000000000", "https://127.0.0.1/PTorrent", "0000-0002-1825-0097"
+
+
+@pytest.fixture
+def orcid(server, monkeypatch):
+    from ptorrentd import orcid_login
+    monkeypatch.delenv("ORCID_CLIENT_ID", raising=False)             # the developer's real credentials must never reach a test
+    monkeypatch.delenv("ORCID_CLIENT_SECRET", raising=False)
+    calls = []
+
+    def fake_post(url, data, timeout=15.0):
+        calls.append((url, dict(data)))
+        return {"access_token": "TOKEN-MUST-NOT-LEAK", "orcid": O_IID, "name": "Josiah Carberry"}
+    monkeypatch.setattr(orcid_login, "_post_form", fake_post)
+    http(server, "/api/orcid_settings", method="DELETE")
+    http(server, "/api/orcid_forget", {})
+    return calls
+
+
+def test_orcid_endpoints_need_the_token(server):
+    for path in ("orcid_settings", "orcid_status", "orcid_begin", "orcid_complete", "orcid_forget"):
+        assert http(server, f"/api/{path}", token=False)[0] == 401
+
+
+def test_orcid_settings_roundtrip_never_returns_the_secret(server, orcid):
+    st, _, raw = http(server, "/api/orcid_settings", {"client_id": O_CID, "client_secret": O_SECRET, "redirect_uri": O_REDIRECT})
+    assert st == 200 and O_SECRET.encode() not in raw
+    st, _, raw = http(server, "/api/orcid_settings")
+    assert json.loads(raw) == {"client_id": O_CID, "secret_set": True, "redirect_uri": O_REDIRECT, "source": "settings"}
+    assert O_SECRET.encode() not in raw
+    assert http(server, "/api/orcid_settings", {"client_id": "bad"})[0] == 400
+
+
+def test_orcid_begin_needs_settings_and_post(server, orcid):
+    assert http(server, "/api/orcid_begin", {})[0] == 400
+    assert http(server, "/api/orcid_begin", method="GET")[0] == 405
+
+
+def test_orcid_full_sign_in_over_http(server, orcid):
+    http(server, "/api/orcid_settings", {"client_id": O_CID, "client_secret": O_SECRET, "redirect_uri": O_REDIRECT})
+    st, _, raw = http(server, "/api/orcid_begin", {})
+    q = urllib.parse.parse_qs(urllib.parse.urlsplit(json.loads(raw)["authorize_url"]).query)
+    assert st == 200 and q["redirect_uri"] == [O_REDIRECT] and O_SECRET.encode() not in raw
+    state = q["state"][0]
+    assert json.loads(http(server, "/api/orcid_status")[2])["state"] == "NONE"
+    st, _, raw = http(server, "/api/orcid_complete", {"code": "ABC123", "state": state})
+    out = json.loads(raw)
+    assert st == 200 and out["state"] == "VERIFIED" and out["orcid"] == O_IID and "TOKEN-MUST-NOT-LEAK" not in raw.decode()
+    assert O_SECRET not in raw.decode() and len(orcid) == 1
+    assert json.loads(http(server, "/api/orcid_status")[2])["orcid"] == O_IID
+    assert http(server, "/api/orcid_complete", {"code": "ABC123", "state": state})[0] == 400        # replay
+    assert len(orcid) == 1                                                                           # ... never reached ORCID
+
+
+def test_orcid_forged_state_and_junk_bodies_are_400(server, orcid):
+    http(server, "/api/orcid_settings", {"client_id": O_CID, "client_secret": O_SECRET, "redirect_uri": O_REDIRECT})
+    for body in ({"code": "ABC123", "state": "x" * 43}, {"code": "ABC123"}, {}, [], "text"):
+        assert http(server, "/api/orcid_complete", body)[0] == 400
+    assert orcid == [] and json.loads(http(server, "/api/orcid_status")[2])["state"] == "NONE"
+
+
+def test_a_profile_post_cannot_make_the_identity_verified(server, orcid):
+    http(server, "/api/profile", {"name": "Mallory", "orcid": O_IID, "state": "VERIFIED", "method": "orcid_oauth"})
+    assert json.loads(http(server, "/api/orcid_status")[2])["state"] == "NONE"

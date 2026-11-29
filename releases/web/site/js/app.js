@@ -335,11 +335,27 @@ PAGES.requests = {
 
 // ═══ Users & identity (to be designed together: this is the draft's starting point) ═════════════════════════════════
 PAGES.users = {
-  mount(main) {
+  async mount(main) {
+    const oi = (await api("orcid_status").catch(() => null)) || { state: "NONE" };
+    const os = (await api("orcid_settings").catch(() => null)) || {};
+    const ready = !!(os.client_id && os.secret_set && os.redirect_uri);
+    const signin = async () => {
+      try { location.href = (await api("orcid_begin", { method: "POST", json: {} })).authorize_url; }
+      catch (e) { toast(`ORCID sign-in: ${e.message}`, true); }
+    };
     const id = Store.snap?.identity || {};
     const orcid = h("input", { placeholder: "0000-0002-1825-0097", value: id.orcid || "", size: 22 });
     main.replaceChildren(h("section", { class: "page" }, h("div", { class: "scrollbox" },
       h("h2", {}, "Users & identity"),
+      h("h3", {}, "Sign in with ORCID"),
+      h("dl", { class: "kv" }, [["Status", oi.state === "VERIFIED" ? `VERIFIED by ORCID on ${oi.verified_at}` : "not signed in"], ["ORCID iD", oi.orcid], ["Name at ORCID", oi.name],
+        ["Profile iD", oi.profile_orcid && (oi.state !== "VERIFIED" ? oi.profile_orcid : oi.matches_profile ? `${oi.profile_orcid} (matches)` : `${oi.profile_orcid}  DIFFERENT from the verified iD`)]]
+        .flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v || "–")])),
+      h("div", { style: "display:flex;gap:6px;margin:8px 0;flex-wrap:wrap" },
+        h("button", { onclick: signin, disabled: ready ? null : "disabled" }, oi.state === "VERIFIED" ? "Sign in again" : "Sign in with ORCID"),
+        oi.state === "VERIFIED" ? h("button", { onclick: async () => { await api("orcid_forget", { method: "POST", json: {} }); PF.ident = null; toast("verified identity removed from this device"); this.mount(main); } }, "Remove verified identity") : null),
+      h("div", { class: "note gap" }, ready ? "You are sent to orcid.org to sign in and approve, then returned here. Only your iD and name are read; ORCID's access token is discarded." :
+        "Not ready: Settings ▸ ORCID needs your own ORCID API client id, client secret and redirect address (free: orcid.org ▸ Developer tools)."),
       h("dl", { class: "kv" }, [["State", id.state], ["ORCID", id.orcid], ["Name", id.name], ["Verified at", id.verified_at], ["Method", id.method]]
         .flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v || "–")])),
       h("div", { style: "display:flex;gap:6px;margin:10px 0;flex-wrap:wrap" }, orcid,
@@ -349,22 +365,33 @@ PAGES.users = {
       h("div", { class: "note gap" }, "TO DISCUSS: who the users of this page are. Today the core has ONE identity per engine (ANONYMOUS → ORCID set → VERIFIED), " +
         "and the daemon has ONE session token for whoever opened the page. Open questions: several people on one daemon; roles " +
         "(owner, researcher, viewer); where the Android app's API keys (Anthropic, GitHub, NIST NVD, SMTP) live for a web user; " +
-        "ORCID OAuth (identity_begin / identity_complete exist in the core, the token exchange is stubbed)."),
+        "the core's identity_set / identity_verify (typed iD, public-record lookup) are CLAIMS; only the sign-in above proves control of the iD."),
       h("div", { class: "note" }, "Votes need a VERIFIED identity (no self-votes, a down vote needs a reason); access requests and grants are ORCID-attributed."))));
   },
 };
 
 
+// "verified" means ORCID itself confirmed this iD to the daemon at sign-in (Users & identity); a typed iD is only a claim.
+function orcidLine(typed) {
+  const i = PF.ident;
+  if (i && i.state === "VERIFIED") {
+    if (!typed || i.matches_profile) return h("span", {}, i.orcid, " ", span("✓ verified by ORCID " + i.verified_at.slice(0, 10), "tag-ok"));
+    return h("span", {}, typed, " ", span(`not verified: ORCID confirmed ${i.orcid}, a different iD`, "tag-private"));
+  }
+  return typed ? h("span", {}, typed, " ", span("typed, not verified", "tag-private")) : "";
+}
+
 // ═══ Profile (Cody 2026-11-28): lives on THIS device, shown to peers while this node is online and seeding ═══════════
 // No account and no login: ptorrentd keeps one profile file (and an avatar) beside the engine. Each field has a "share"
 // switch; /api/profile_public returns only the shared fields, which is what a seeding node will serve to peers.
-const PF = { doc: null, avatarUrl: null, editing: false };
+const PF = { doc: null, avatarUrl: null, editing: false, ident: null };
 const initials = (n) => (n || "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
 function paintAvatar(el) {
   el.replaceChildren(PF.avatarUrl ? h("img", { src: PF.avatarUrl, alt: "" }) : initials(PF.doc?.name));
 }
 async function loadProfile() {
   try { PF.doc = await api("profile"); } catch (e) { PF.doc = null; return; }
+  PF.ident = await api("orcid_status").catch(() => null);
   if (PF.avatarUrl) { URL.revokeObjectURL(PF.avatarUrl); PF.avatarUrl = null; }
   if (PF.doc.avatar) { try { PF.avatarUrl = URL.createObjectURL(await api("avatar", { blob: true })); } catch {} }
   paintAvatar($("#avatar-top")); $("#um-name").textContent = PF.doc.name || "Your profile";
@@ -399,10 +426,10 @@ PAGES.profile = {
           h("div", { style: "margin-top:8px" }, h("button", { onclick: () => { PF.editing = true; this.mount(main); } }, "Edit profile")))),
         h("dl", { class: "kv pf-view" },
           row("discipline", "Discipline(s)", d.discipline.length ? h("span", { class: "chips" }, d.discipline.map((x) => span(x))) : ""),
-          row("institution", "Institution", d.institution), row("orcid", "ORCID", d.orcid),
+          row("institution", "Institution", d.institution), row("orcid", "ORCID", orcidLine(d.orcid)),
           row("emails", "Email(s)", d.emails.join(", ")),
           row("social", "Social / links", d.social.length ? h("span", {}, d.social.map((u) => h("div", {}, h("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, u)))) : ""),
-          row("bio", "About", d.bio)).flat(),
+          row("bio", "About", d.bio)),                                  // h() flattens its children: no .flat() here (it threw on a DOM element)
         h("div", { class: "note gap" }, "This profile is stored only on this device (", span("~/.ptorrent/profile/", "mono"), "). Peers see the shared fields while this node is online and seeding; there is no account and no password. Public preview: ",
           h("a", { href: "#", onclick: async (e) => { e.preventDefault(); toast(JSON.stringify(await api("profile_public"))); } }, "what peers see")),
         h("div", { class: "note" }, d.updated ? `Last saved ${d.updated}` : "Not saved yet."))));
@@ -452,10 +479,28 @@ PAGES.settings = {
   async mount(main) {
     const cfg = await rpc("config").catch(() => ({}));
     const ta = h("textarea", { style: "width:100%;min-height:180px" }, JSON.stringify(cfg, null, 2));
+    const os = (await api("orcid_settings").catch(() => null)) || {};
+    const oc = { id: h("input", { type: "text", value: os.client_id || "", placeholder: "APP-XXXXXXXXXXXXXXXX", size: 26, autocomplete: "off" }),
+      secret: h("input", { type: "password", value: "", placeholder: os.secret_set ? "set (leave blank to keep)" : "client secret", size: 40, autocomplete: "new-password" }),
+      red: h("input", { type: "text", value: os.redirect_uri || "", placeholder: "https://127.0.0.1/PTorrent", size: 40, autocomplete: "off" }) };
+    const saveOrcid = async () => {
+      try {
+        await api("orcid_settings", { method: "POST", json: { client_id: oc.id.value.trim(), client_secret: oc.secret.value.trim(), redirect_uri: oc.red.value.trim() } });
+        oc.secret.value = ""; toast("ORCID settings saved on this device"); this.mount(main);
+      } catch (e) { toast(`ORCID settings: ${e.message}`, true); }
+    };
     const theme = h("select", { onchange: (e) => setTheme(e.target.value) }, ["bios-blue", "light"].map((t) => h("option", { selected: localTheme() === t ? "" : null }, t)));
     main.replaceChildren(h("section", { class: "page" }, h("div", { class: "scrollbox" },
       h("h2", {}, "Settings"),
       h("h3", {}, "Display (this browser only)"), h("div", { class: "field" }, h("label", {}, "Theme"), theme),
+      h("h3", {}, "ORCID (your own ORCID API client)"),
+      h("div", { class: "field" }, h("label", {}, "Client id"), oc.id),
+      h("div", { class: "field" }, h("label", {}, "Client secret"), oc.secret),
+      h("div", { class: "field" }, h("label", {}, "Redirect address"), oc.red),
+      h("div", { style: "margin:6px 0" }, h("button", { onclick: saveOrcid }, "Save ORCID settings"),
+        os.source && os.source !== "none" ? h("span", { class: "note", style: "margin-left:8px" }, `values come from: ${os.source}; the secret is never shown again`) : null),
+      h("div", { class: "note gap" }, "Register a free Public API client at orcid.org ▸ Developer tools, with the redirect address typed exactly as above. " +
+        "The secret is stored only on this device (mode 600, beside the profile), never shown again, never sent to peers, never written to the custody chain. Your iD is the ORCID field of your Profile; sign in under Users & identity."),
       h("h3", {}, "Engine config (config / config_set)"), ta,
       h("div", { style: "margin:6px 0" }, h("button", { onclick: () => { let p; try { p = JSON.parse(ta.value); } catch (e) { return toast("not JSON: " + e.message, true); } act("config_set", { patch: p }, "config saved"); } }, "Save config")),
       h("h3", {}, "Curses preferences not yet mapped here"),
@@ -670,6 +715,18 @@ async function runSelftest() {
 }
 window.ptorrentSelftest = runSelftest;
 
+// ORCID returns the browser to <redirect>/?code=..&state=.. (or ?error=..). The code leaves the address bar at once and the
+// daemon does the rest: it checks state, exchanges the code with the client secret, and keeps only the verified iD.
+async function orcidReturn() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has("state") && !q.has("error") && !q.has("code")) return null;
+  const code = q.get("code"), state = q.get("state"), err = q.get("error"), why = (q.get("error_description") || "").slice(0, 120);
+  history.replaceState(null, "", location.pathname + "#users");
+  if (err) return { ok: false, msg: `ORCID: ${err}${why ? ": " + why : ""}` };
+  try { return { ok: true, r: await api("orcid_complete", { method: "POST", json: { code, state } }) }; }
+  catch (e) { return { ok: false, msg: e.message }; }
+}
+
 // ── boot ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 (async () => {
   setTheme(localTheme());
@@ -686,7 +743,9 @@ window.ptorrentSelftest = runSelftest;
     if (why === "snapshot") { renderSidebar(); PAGES[UI.page].refresh?.(); }
     if (why === "event" && UI.page === "log") PAGES.log.refresh?.();
   });
+  const back = await orcidReturn();
   loadProfile(); Store.connect();
+  if (back) setTimeout(() => toast(back.ok ? `ORCID verified: ${back.r.orcid}${back.r.name ? " (" + back.r.name + ")" : ""}` : `ORCID sign-in failed: ${back.msg}`, !back.ok), 400);
   const [p, f] = (location.hash.slice(1) || "jobs").split("/");
   go(PAGES[p] ? p : "jobs", f || "all"); renderStatus();
   if (new URLSearchParams(location.search).get("selftest") === "1") runSelftest();

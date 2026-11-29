@@ -154,3 +154,5 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .pf-row .share { color: var(--mut); font-size: 12px; white-space: nowrap; }
 .pf-view dt { color: var(--mut); } .chips span { display: inline-block; border: 1px solid var(--line); border-radius: 10px;
   padding: 0 8px; margin: 0 4px 4px 0; } .tag-private { color: var(--mut); font-size: 11px; margin-left: 6px; }
+
+.tag-ok { color: var(--ok); font-size: 11px; margin-left: 6px; }
