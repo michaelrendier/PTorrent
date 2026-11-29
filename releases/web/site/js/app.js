@@ -853,6 +853,8 @@ async function orcidReturn() {
 // ── boot ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 (async () => {
   setTheme(localTheme());
+  // A new token pasted into a tab that is already open only changes the #fragment, which does not reload the page: take it and reload.
+  addEventListener("hashchange", () => { if (new URLSearchParams(location.hash.slice(1)).get("token")) { Session.init(); location.reload(); } });
   if (!Session.init()) {
     $("#main").replaceChildren(h("div", { class: "scrollbox" }, h("h2", {}, "No session token"),
       h("p", {}, "Open this page as …/PTorrent/#token=<token>. The token is in ~/.config/ptorrent/ptorrentd.token on the machine running ptorrentd.")));

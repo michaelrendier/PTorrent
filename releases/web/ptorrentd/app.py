@@ -405,7 +405,8 @@ def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, 
     cherrypy.tools.ptorrent_guard = cherrypy.Tool("before_handler", guard(token, own, allowed), priority=20)
     conf = {
         "/": {"tools.staticdir.on": os.path.isdir(site_dir), "tools.staticdir.dir": site_dir,
-              "tools.staticdir.index": "index.html", "error_page.default": _json_error_page},
+              "tools.staticdir.index": "index.html", "error_page.default": _json_error_page,
+              "tools.response_headers.on": True, "tools.response_headers.headers": [("Cache-Control", "no-cache")]},   # the browser revalidates the page and scripts: a changed site is seen at once
         "/api": {"tools.staticdir.on": False, "tools.ptorrent_guard.on": True},
     }
     app = cherrypy.tree.mount(Root(api), "/", conf)
