@@ -180,7 +180,8 @@
         "job_id": { "type": "string" }, "labels_hash": { "type": "string" },
         "tlp": { "$ref": "#/$defs/TLP" },
         "votes": { "$ref": "#/$defs/VoteTally" },
-        "seeders": { "type": "array", "items": { "type": "string" } }
+        "seeders": { "type": "array", "items": { "type": "string" } },
+        "disclosure": { "type": "object", "properties": { "status": { "type": "string" }, "cve_id": { "type": "string" }, "held": { "type": "boolean" }, "released_at": { "type": "string" }, "match": { "type": "string" } } }
       }
     },
 
@@ -301,6 +302,7 @@
     "resume_all":       { "kind": "command", "params": {}, "returns": "null" },
     "seed":             { "kind": "command", "params": { "file_hash": "string", "list_mode": "enum(off,anon,identified)?" }, "returns": "{file_hash, listed, list_mode}" },
     "unseed":           { "kind": "command", "params": { "file_hash": "string" }, "returns": "{file_hash}" },
+    "disclosure_check": { "kind": "command", "params": { "file_hash": "string", "name": "string?" }, "returns": "{held, released, state, match, evidence, note, reason, cve_id, url, checked_at}" },
     "vote":             { "kind": "command", "params": { "target": "string", "value": "enum(up,down)", "reason": "string? (required for down)" }, "returns": "{vote_id, tally}" },
     "vote_address":     { "kind": "command", "params": { "vote_id": "string", "resolution": "string", "fixed_hash": "string?" }, "returns": "{tally, resolution_kind}" },
     "vote_dispute":     { "kind": "command", "params": { "vote_id": "string", "reason": "string" }, "returns": "{tally}" },

@@ -123,6 +123,12 @@ CREATE TABLE IF NOT EXISTS grants (
     PRIMARY KEY (target, grantee_orcid)
 );
 
+CREATE TABLE IF NOT EXISTS disclosure_releases (
+    file_hash   TEXT PRIMARY KEY,
+    cve_id      TEXT NOT NULL,
+    doc         TEXT NOT NULL,
+    released_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS config (
     k TEXT PRIMARY KEY,
     v TEXT NOT NULL
