@@ -292,7 +292,6 @@ function validate(doc) {
       if (!((s.labels || {}).tlp)) core("cybersecurity track requires an explicit security.labels.tlp");
       if (!(isObj(disc) && disc.status)) core("cybersecurity track requires security.disclosure.status");
       if (!(isObj(jur) && typeof jur.researcher_country === "string" && COUNTRY_CODES.has(jur.researcher_country) && jur.acknowledged === true)) core("cybersecurity track requires security.jurisdiction with researcher_country and acknowledged: true");
-      if (isObj(disc) && disc.status === "in_progress" && !disc.cve_id) W.push("responsible disclosure is in progress and no CVE id is recorded yet: seeding stays held until you add it and the check passes");
     }
   }
   const d = isObj(doc.distribution) ? doc.distribution : {};
@@ -508,11 +507,11 @@ function cyberCards() {
   sel.value = S.country || ""; sel.addEventListener("change", () => { S.country = sel.value; changed(); render(); });
   return [
     card("Marking", "How widely may this be shared? What you ticked above can only raise it, never lower it.", h("h3", {}, req("Choose a TLP marking")), mark),
-    card("Responsible disclosure", "This file only carries the label. The seeding engine holds the seed until the CVE record is published and matches you; you press Check CVE on the Seeding page.",
-      h("h3", {}, req("Is a responsible disclosure in progress?")), h("div", { class: "cards" }, dp("not_applicable", "Not applicable", "nothing is being reported"), dp("in_progress", "Responsible disclosure in progress", "the seed is held until the CVE is published")),
-      S.disc_status === "in_progress" ? [field("CVE id", "add it when the CVE Numbering Authority assigns one (blank until then)", text("disc_cve", { code: true, ph: "CVE-2026-12345" })),
+    card("Responsible disclosure", "This file only carries the label. The seeding engine holds the seed until a CVE is assigned: on the Seeding page you enter the assigned ID (or Check CVE once it is published). There is no date.",
+      h("h3", {}, req("Is a responsible disclosure in progress?")), h("div", { class: "cards" }, dp("not_applicable", "Not applicable", "nothing is being reported"), dp("in_progress", "Responsible disclosure in progress", "held until a CVE is assigned")),
+      S.disc_status === "in_progress" ? [field("CVE id", "leave blank until the CVE Numbering Authority assigns one; you enter it on the Seeding page", text("disc_cve", { code: true, ph: "CVE-2026-12345" })),
         field("Reported on", "the date you reported it", text("disc_reported", { type: "date" })),
-        h("div", { class: "note info" }, "Until a CVE id is here and the check passes, this seed cannot be seeded. Do not use the request (CAN) number MITRE gives you as a public id.")] : null),
+        h("div", { class: "note info" }, "This seed cannot be seeded until a CVE is assigned and you enter it on the Seeding page. Do not use the request (CAN) number MITRE gives you as a public id.")] : null),
     card("Your country", "The rules that apply to vulnerability and exploit research depend on where you are. This is filled in from your Profile when you open the page from PTorrent.", h("h3", {}, req("Where are you?")), sel,
       S.country ? h("div", { class: "note info" }, h("b", {}, `${PT.flagOf(S.country)} ${cname(S.country)}: `), PT.countryNote(S.country)) : null,
       h("label", { class: "check", style: "margin-top:12px" }, (() => { const i = h("input", { type: "checkbox" }); i.checked = S.jurisdiction_ack === true; i.addEventListener("change", () => { S.jurisdiction_ack = i.checked; changed(); }); return i; })(),

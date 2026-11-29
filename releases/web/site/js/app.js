@@ -239,15 +239,25 @@ PAGES.seeding = {
     const checkCve = async (a) => {
       try {
         const r = await rpc("disclosure_check", { file_hash: a.file_hash, name: PF.doc?.name || "" });
-        toast(`${r.released ? "Released" : "Still held"}: ${r.reason || ""}${r.note ? " (" + r.note + ")" : ""}`, !r.released);
+        const why = (r.reason || "").replace(r.held ? /$^/ : / The hold stays\.$/, "");        // do not say "the hold stays" about a seed that is already released
+        toast(`${r.released ? "Verified and released" : r.held ? "Still held" : "Not verified (the release by attestation stands)"}: ${why}${r.note ? " (" + r.note + ")" : ""}`, !r.released);
         if (r.released) PAGES.seeding.mount(main);
       } catch (e) { toast(`CVE check: ${e.message}`, true); }
     };
+    // The request being followed is to wait for ASSIGNMENT. An assigned ID is not public until published, so the engine cannot see it: you attest it.
+    const attest = async (a) => {
+      const id = (prompt("Enter the CVE ID the CVE Numbering Authority assigned to this report (for example CVE-2026-12345).\n\nThis releases the seed on your word: the engine cannot verify an assignment until the record is published.", a.disclosure?.cve_id || "") || "").trim().toUpperCase();
+      if (!id) return;
+      try { const r = await rpc("disclosure_attest", { file_hash: a.file_hash, cve_id: id }); toast(`Released on your attestation of ${id}`); PAGES.seeding.mount(main); }
+      catch (e) { toast(`Attest: ${e.message}`, true); }
+    };
     const t = table(["File", "Kind", "Size", "TLP", "Retained", "Seeders", "Votes", "Hash", ""], "seedcols", (a) => [
-      h("span", {}, a.file_name, a.disclosure?.held ? [span(" HELD · " + (a.disclosure.cve_id || "no CVE id yet"), "tag-private"), " ", h("button", { onclick: () => checkCve(a) }, "Check CVE")] : null), span(a.kind), span(`${(a.size / 1e6).toFixed(2)} MB`), span(a.tlp, `tlp tlp-${a.tlp}`),
+      h("span", {}, a.file_name,
+        a.disclosure?.held ? [span(" HELD · " + (a.disclosure.cve_id || "no CVE id yet"), "tag-private"), " ", h("button", { onclick: () => attest(a) }, "I have a CVE ID"), " ", h("button", { onclick: () => checkCve(a) }, "Check CVE")]
+          : a.disclosure?.status === "in_progress" ? [span(` released · ${a.disclosure.match}`, "tag-ok"), " ", h("button", { onclick: () => checkCve(a) }, "Verify")] : null), span(a.kind), span(`${(a.size / 1e6).toFixed(2)} MB`), span(a.tlp, `tlp tlp-${a.tlp}`),
       span(a.retained ? "yes" : "no"), span(a.seeders ?? 0), span(JSON.stringify(a.votes ?? {})), span(a.file_hash.slice(0, 16)),
       a.disclosure?.held
-        ? h("span", {}, span("seeding held until the CVE is checked", "tag-private"))
+        ? h("span", {}, span("seeding held until a CVE is assigned", "tag-private"))
         : h("span", {}, h("select", { onchange: (e) => act("seed", { file_hash: a.file_hash, list_mode: e.target.value }, "seeding") },
           h("option", {}, "seed as…"), h("option", {}, "off"), h("option", {}, "anon"), h("option", {}, "identified")), " ",
           h("button", { onclick: () => act("unseed", { file_hash: a.file_hash }, "unseeded") }, "unseed"))]);
