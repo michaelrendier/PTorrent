@@ -60,14 +60,24 @@ pre.json { background:var(--panel2); border:1px solid var(--line); border-radius
 details { margin-top:12px; } summary { cursor:pointer; font-weight:600; min-height:34px; padding:6px 0; }
 footer.bar { position:fixed; left:0; right:0; bottom:0; z-index:6; background:var(--panel); border-top:1px solid var(--line); display:flex; gap:8px;
   padding:8px 14px calc(8px + env(safe-area-inset-bottom)); } footer.bar button { flex:1; } footer.bar .status { flex:2; align-self:center; font-size:13px; color:var(--mut); }
+a.btn { display:inline-flex; align-items:center; text-decoration:none; color:var(--fg); background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:4px 10px; min-height:34px; }
+a.btn:hover { border-color:var(--acc); }
+body.framed #back-app { display:none; }
+#libmodal { position:fixed; inset:0; z-index:20; background:rgba(0,0,0,.55); display:flex; align-items:flex-start; justify-content:center; padding:calc(16px + env(safe-area-inset-top)) 12px 12px; overflow:auto; }
+#libmodal[hidden] { display:none; }
+#libmodal .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; width:min(760px,100%); padding:14px; }
+.librow { display:flex; gap:8px; align-items:center; width:100%; text-align:left; margin-top:6px; }
+.librow .nm { flex:1; min-width:0; } .librow .nm b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .librow .nm span { color:var(--mut); font-size:13px; }
+.mark-ok { color:var(--ok); } .mark-bad { color:var(--bad); }
 .toast { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(90px + env(safe-area-inset-bottom)); background:var(--sel); border:1px solid var(--acc); padding:10px 16px; border-radius:10px; z-index:9; max-width:90vw; }
 .toast.bad { border-color:var(--bad); }
 </style>
 </head>
 <body>
-<header class="top"><h1>Create a .ptorrent</h1><button class="small" id="theme" title="theme">◐</button></header>
+<header class="top"><a id="back-app" class="btn small" href="./" title="Back to PTorrent">‹ PTorrent</a><h1 id="ttl">Create a .ptorrent</h1><button class="small" id="libbtn" title="Open a .ptorrent that already exists, to look at or change it">Library</button><button class="small" id="theme" title="theme">◐</button></header>
 <nav class="steps" id="steps" aria-label="steps"></nav>
 <main><div id="view"></div><aside id="side"></aside></main>
+<div id="libmodal" hidden role="dialog" aria-label="Library"><div class="panel"><div class="row" style="align-items:center"><h2 style="margin:0">Library</h2><button class="small fix" type="button" onclick="document.getElementById('libmodal').hidden=true">Close ×</button></div><div id="libbody"></div></div></div>
 <footer class="bar"><button id="back">‹ Back</button><div class="status" id="status"></div><button class="primary" id="next">Next ›</button></footer>
 
 <script id="pt-logic">
@@ -435,8 +445,17 @@ const clist = () => [...PT.COUNTRY_CODES].map((code) => ({ code, name: cname(cod
 const fresh = () => ({ type: "corpus", name: "", description: "", color: "gold", primary_tags: [], bin: "", requires_bin: "", seeds: [], source: {}, data_model: {}, evaluation: { method: "j_expr" },
   phonebook: {}, hazards: [], level3_test: null, atlas_offensive: true, atlas_techniques: ["AML.T0019", "AML.T0020"], atlas_mitigations: [], atlas_note: "", embargo_until: "", contact_orcid: "",
   cwe: [], cvss: {}, cve_id: "", lawful_basis: "", seed_listing: "off", trackers: [], resources: {}, crawl: {}, securityKeep: null, keepSecurity: false, raw: null,
-  cyber: false, cyber_tlp: "", disc_status: "", disc_cve: "", disc_reported: "", country: "", jurisdiction_ack: false });
+  cyber: false, cyber_tlp: "", disc_status: "", disc_cve: "", disc_reported: "", country: "", jurisdiction_ack: false, libName: "" });
 let S = fresh(), step = 0, loadedName = "";
+const params = new URLSearchParams(location.search);
+const framed = params.get("framed") === "1" || (() => { try { return window.self !== window.top; } catch { return true; } })();       // inside PTorrent's own window: its menu bar is above us
+if (framed) document.body.classList.add("framed");
+const tokenNow = () => { try { return sessionStorage.getItem("ptorrent.token"); } catch { return null; } };
+async function lib(path, json) {                        // the daemon's library (only when opened from ptorrentd: same origin, session token in this tab)
+  const t = tokenNow(); if (!t) throw new Error("open this page from PTorrent to use the library");
+  const r = await fetch("api/" + path, { method: json ? "POST" : "GET", headers: { "X-PTorrent-Token": t, ...(json ? { "Content-Type": "application/json" } : {}) }, body: json ? JSON.stringify(json) : undefined });
+  const b = await r.json().catch(() => ({})); if (!r.ok) throw new Error(b.detail || `HTTP ${r.status}`); return b;
+}
 const store = { get() { try { return localStorage.getItem(DRAFT); } catch { return null; } }, set(v) { try { localStorage.setItem(DRAFT, v); } catch {} }, del() { try { localStorage.removeItem(DRAFT); } catch {} } };
 
 function toast(msg, bad = false) { const t = h("div", { class: "toast" + (bad ? " bad" : ""), role: "status" }, msg); document.body.append(t); setTimeout(() => t.remove(), bad ? 6500 : 3000); }
@@ -688,9 +707,53 @@ const VIEWS = {
       tok ? h("div", { style: "margin-top:10px" }, h("button", { type: "button", onclick: askCore }, "Check with the core"), core) : h("div", { class: "help" }, "Open this page from ptorrentd to check with the core itself.")),
       h("section", { class: "card" }, h("h2", {}, "The file"), h("pre", { class: "json", id: "json" }, JSON.stringify(r.doc, null, 2)),
         h("div", { class: "row", style: "margin-top:10px;flex-wrap:wrap" }, h("button", { class: "primary", type: "button", onclick: save }, "Save .ptorrent"), h("button", { type: "button", onclick: share }, "Share…"), h("button", { type: "button", onclick: copy }, "Copy JSON"))),
-      card("Other", null, h("div", { class: "row", style: "flex-wrap:wrap" }, h("button", { type: "button", onclick: () => $("#open").click() }, "Open a .ptorrent to edit…"), h("button", { type: "button", onclick: startOver }, "Start over")))];
+      libraryCard(),
+      card("Other", null, h("div", { class: "row", style: "flex-wrap:wrap" }, h("button", { type: "button", onclick: () => openLibrary() }, "Library…"), h("button", { type: "button", onclick: () => $("#open").click() }, "Open a file from this device…"), h("button", { type: "button", onclick: startOver }, "Start over")))];
   },
 };
+
+// ── the library: files that already exist, to open, change and save back ──────────────────────────────────────────────────────────
+function libraryCard() {
+  if (!tokenNow()) return card("Save to the library", "Open this page from PTorrent (File ▸ New or Open) to save into, and open from, its library of .ptorrent files.");
+  const name = h("input", { type: "text", class: "code", value: S.libName || fileName(), autocapitalize: "off", spellcheck: "false" });
+  const save = async () => {
+    if (blocked()) return;
+    const nm = name.value.trim(), replacing = nm === S.libName;
+    if (replacing && !confirm(`Replace ${nm} in the library with these changes?\n\nThe previous version is kept in history.`)) return;
+    try { const r = await lib("library_file", { name: nm, doc: PT.build(S).doc, overwrite: replacing }); S.libName = nm; changed(); toast(`Saved ${r.name}${r.replaced ? " (previous version kept)" : ""}`); render(); }
+    catch (e) { toast(`Library: ${e.message}`, true); }
+  };
+  return card("Save to the library", S.libName ? `Open from the library: ${S.libName}. Saving under the same name replaces it and keeps the previous version.` : "Saves a new file into PTorrent's library. An existing name is never overwritten unless you opened that file.",
+    field("File name", "ends in .ptorrent", name), h("div", { style: "margin-top:10px" }, h("button", { class: "primary", type: "button", onclick: save }, S.libName && name.value === S.libName ? "Save changes" : "Save to library")));
+}
+async function loadFromLibrary(name, job) {
+  try {
+    const r = await lib(name ? `library_file?name=${encodeURIComponent(name)}` : `library_file?job=${encodeURIComponent(job)}`);
+    S = fromDoc(r.doc); S.libName = name || ""; step = 0; store.set(JSON.stringify(S)); render();
+    toast(name ? `Opened ${name}${r.valid === false ? ": the core does not accept it as it is. Fix what the Review step lists." : ""}` : `Opened the file of job ${job}: saving writes a NEW file`, name && r.valid === false);
+    return true;
+  } catch (e) { toast(`Library: ${e.message}`, true); return false; }
+}
+async function openLibrary() {
+  const modal = $("#libmodal"); modal.hidden = false;
+  const box = $("#libbody"); box.replaceChildren(h("p", { class: "help" }, "Loading…"));
+  let data; try { data = await lib("library_list"); } catch (e) { box.replaceChildren(h("div", { class: "note bad" }, e.message)); return; }
+  const q = h("input", { type: "text", placeholder: "search by name, title or type…", autocapitalize: "off", spellcheck: "false" }), list = h("div", {});
+  const mark = (r) => r.valid ? h("span", { class: "mark-ok", title: "the core accepts it" }, "✓") : h("span", { class: "mark-bad", title: r.error }, "✗");
+  const draw = () => {
+    const f = q.value.trim().toLowerCase(), hit = (r) => !f || [r.name, r.title, r.type].some((x) => String(x || "").toLowerCase().includes(f));
+    const row = (r, open, label) => h("button", { type: "button", class: "librow", onclick: async () => { if (await open()) modal.hidden = true; } }, mark(r),
+      h("span", { class: "nm" }, h("b", {}, label), h("span", {}, [r.title, r.type, r.cybersecurity ? "cybersecurity" : "", r.held ? "disclosure in progress" : "", r.valid ? "" : r.error].filter(Boolean).join(" · "))));
+    list.replaceChildren(...[h("h3", {}, `Files in the library (${data.files.filter(hit).length})`), ...data.files.filter(hit).map((r) => row(r, () => loadFromLibrary(r.name), r.name)),
+      data.files.length ? null : h("p", { class: "help" }, `No .ptorrent files in ${data.directory} yet.`),
+      h("h3", {}, `Files behind jobs (${data.jobs.filter(hit).length})`), h("p", { class: "help" }, "Opening one starts a new file; the job itself is not changed."),
+      ...data.jobs.filter(hit).map((r) => row(r, () => loadFromLibrary(null, r.job), r.title || r.job))].filter(Boolean));     // replaceChildren turns a null into the text "null"
+  };
+  q.addEventListener("input", draw); draw(); box.replaceChildren(h("p", { class: "help" }, data.directory), q, list);
+}
+$("#libbtn").addEventListener("click", openLibrary);
+$("#libmodal").addEventListener("click", (e) => { if (e.target.id === "libmodal") $("#libmodal").hidden = true; });
+addEventListener("keydown", (e) => { if (e.key === "Escape") $("#libmodal").hidden = true; });
 
 // ── files ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 const fileName = () => `${PT.slug(S.name, 48)}.ptorrent`;
@@ -746,7 +809,11 @@ async function prefillCountry() {                        // opened from ptorrent
   if (!tok || S.country) return;
   try { const r = await fetch("api/profile", { headers: { "X-PTorrent-Token": tok } }); if (r.ok) { const c = (await r.json()).country; if (c && PT.COUNTRY_CODES.has(c) && !S.country) { S.country = c; changed(); } } } catch {}
 }
-(function boot() {
+(async function boot() {
+  if (params.get("theme") === "light" || params.get("theme") === "dark") document.documentElement.dataset.theme = params.get("theme");
+  if (params.get("open") || params.get("job")) { render(); await loadFromLibrary(params.get("open"), params.get("job")); prefillCountry(); return; }        // File > Open: a file that already exists
+  if (params.get("new") === "1") { S = fresh(); store.del(); render(); prefillCountry(); return; }                                                     // File > New: a blank file
+  if (params.get("library") === "1") { render(); openLibrary(); prefillCountry(); return; }
   const d = store.get(); let prev = null; try { prev = d && JSON.parse(d); } catch {}
   if (prev && (prev.name || prev.seeds?.length || prev.description)) { S = Object.assign(fresh(), prev);
     $("#view").replaceChildren(card("Continue where you left off?", `A draft called “${S.name || "untitled"}” is saved on this device.`, h("div", { class: "row" }, h("button", { class: "primary", type: "button", onclick: () => render() }, "Continue the draft"), h("button", { type: "button", onclick: () => { S = fresh(); store.del(); render(); } }, "Start fresh"))));

@@ -360,3 +360,51 @@ def test_the_page_country_list_is_the_cores_list():
     js = open(os.path.join(os.path.dirname(__file__), "..", "site", "js", "countries.js"), encoding="utf-8").read()
     codes = __import__("re").search(r'CODES = "([A-Z ]+)"\.split', js).group(1).split(" ")
     assert sorted(codes) == sorted(COUNTRIES) and len(codes) == 249
+
+
+# ── the .ptorrent library over HTTP ────────────────────────────────────────────────────────────────────────────────────────────────
+LIB_DOC = {"ptorrent_version": "1.2", "type": "dataset", "name": "Library test", "description": "d", "color": "gold", "primary_tags": ["X"]}
+
+
+def test_library_endpoints_need_the_token(server):
+    for path in ("library_list", "library_file?name=x.ptorrent"):
+        assert http(server, f"/api/{path}", token=False)[0] == 401
+    assert http(server, "/api/library_file", {"name": "x.ptorrent", "doc": LIB_DOC}, token=False)[0] == 401
+
+
+def test_library_save_open_modify_save_keeps_history(server):
+    st, _, raw = http(server, "/api/library_file", {"name": "http-test.ptorrent", "doc": LIB_DOC})
+    assert st == 200 and json.loads(raw)["saved"] is True
+    rows = json.loads(http(server, "/api/library_list")[2])
+    assert "http-test.ptorrent" in [r["name"] for r in rows["files"]] and rows["directory"].endswith("ptorrents")
+    got = json.loads(http(server, "/api/library_file?name=http-test.ptorrent")[2])
+    assert got["doc"] == LIB_DOC and got["valid"] is True
+    assert http(server, "/api/library_file", {"name": "http-test.ptorrent", "doc": {**LIB_DOC, "name": "edited"}})[0] == 409        # no silent overwrite
+    st, _, raw = http(server, "/api/library_file", {"name": "http-test.ptorrent", "doc": {**LIB_DOC, "name": "edited"}, "overwrite": True})
+    out = json.loads(raw)
+    assert st == 200 and out["replaced"] and os.path.exists(os.path.join(server["engine"].roots.base, "ptorrent-history", out["previous_version"]))
+    assert json.loads(http(server, "/api/library_file?name=http-test.ptorrent")[2])["doc"]["name"] == "edited"
+
+
+@pytest.mark.parametrize("name", ["..%2Fescape.ptorrent", "a%2Fb.ptorrent", "%2Fetc%2Fpasswd", ".hidden.ptorrent", "nodot", "x.json"])
+def test_library_refuses_unsafe_names_over_http(server, name):
+    assert http(server, f"/api/library_file?name={name}")[0] == 400
+    decoded = urllib.parse.unquote(name)
+    assert http(server, "/api/library_file", {"name": decoded, "doc": LIB_DOC})[0] == 400
+
+
+def test_library_refuses_what_the_core_refuses_and_junk_bodies(server):
+    assert http(server, "/api/library_file", {"name": "bad.ptorrent", "doc": {"type": "corpus", "name": "no bin"}})[0] == 400
+    for body in ([], "text", {"name": "x.ptorrent"}, {"doc": LIB_DOC}):
+        assert http(server, "/api/library_file", body)[0] == 400
+    assert http(server, "/api/library_file?name=missing.ptorrent")[0] == 404
+    assert http(server, "/api/library_file?job=nope")[0] == 404
+    assert http(server, "/api/library_file", method="DELETE")[0] == 405
+
+
+def test_library_lists_job_files(server):
+    r = json.loads(http(server, "/api/rpc", {"jsonrpc": "2.0", "id": 1, "method": "add", "params": {"ptorrent": {**LIB_DOC, "name": "From a job"}}})[2])
+    job_id = r["result"]["job_id"]
+    rows = json.loads(http(server, "/api/library_list")[2])
+    assert job_id in [j["job"] for j in rows["jobs"]]
+    assert json.loads(http(server, f"/api/library_file?job={job_id}")[2])["doc"]["name"] == "From a job"

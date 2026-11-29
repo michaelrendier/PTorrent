@@ -78,6 +78,7 @@ function renderSidebar() {
     link("jobs", "Error / blocked", by(["ERROR", "BLOCKED"]), "error", true),
     link("seeding", "Seeding", ""),
     h("h3", {}, "LIBRARY"),
+    link("edit", "Create / edit .ptorrent", ""),
     link("phonebook", "Phonebook", s.phonebook.count ?? ""),
     link("custody", "Custody chain", s.chain.height ?? ""),
     h("h3", {}, "PEOPLE"),
@@ -245,6 +246,25 @@ PAGES.seeding = {
       } catch (e) { toast(`CVE check: ${e.message}`, true); }
     };
     // The request being followed is to wait for ASSIGNMENT. An assigned ID is not public until published, so the engine cannot see it: you attest it.
+    const rejected = async (a) => {
+      if (!confirm("Release this seed because the CVE request was REJECTED or REFUSED?\n\nThere is then nothing left to wait for. This is recorded on your word (not verified).")) return;
+      const note = (prompt("Optional: a request or reference number, or a note (kept with the record).", "") || "").trim();
+      try { await rpc("disclosure_attest", { file_hash: a.file_hash, outcome: "rejected", note }); toast("Released: the request was rejected or refused"); PAGES.seeding.mount(main); }
+      catch (e) { toast(`Release: ${e.message}`, true); }
+    };
+    // One small dialog with the three ways a held seed is released (the first column is too narrow for three buttons, and a phone needs big targets).
+    const releaseDialog = (a) => {
+      const close = () => dlg.remove();
+      const go2 = (fn) => () => { close(); fn(a); };
+      const dlg = h("div", { class: "dlg-back", role: "dialog", "aria-label": "Release this seed", onclick: (e) => { if (e.target === dlg) close(); } }, h("div", { class: "dlg" },
+        h("h2", {}, "Release this seed"),
+        h("p", { class: "note" }, `Held: a responsible disclosure is in progress${a.disclosure?.cve_id ? " (" + a.disclosure.cve_id + ")" : ""}. The request you are following is to wait until a CVE is assigned. There is no date.`),
+        h("button", { class: "dlg-b", onclick: go2(attest) }, h("b", {}, "A CVE ID was assigned…"), h("span", {}, "Enter the ID. Released on your word: an assignment is not public until published.")),
+        h("button", { class: "dlg-b", onclick: go2(rejected) }, h("b", {}, "The request was rejected or refused…"), h("span", {}, "Nothing is left to wait for. Released on your word.")),
+        h("button", { class: "dlg-b", onclick: go2(checkCve) }, h("b", {}, "Check the public CVE record"), h("span", {}, "Verifies against cve.org once the record is published (or rejected).")),
+        h("button", { onclick: close, style: "margin-top:8px" }, "Cancel")));
+      document.body.append(dlg);
+    };
     const attest = async (a) => {
       const id = (prompt("Enter the CVE ID the CVE Numbering Authority assigned to this report (for example CVE-2026-12345).\n\nThis releases the seed on your word: the engine cannot verify an assignment until the record is published.", a.disclosure?.cve_id || "") || "").trim().toUpperCase();
       if (!id) return;
@@ -253,11 +273,11 @@ PAGES.seeding = {
     };
     const t = table(["File", "Kind", "Size", "TLP", "Retained", "Seeders", "Votes", "Hash", ""], "seedcols", (a) => [
       h("span", {}, a.file_name,
-        a.disclosure?.held ? [span(" HELD · " + (a.disclosure.cve_id || "no CVE id yet"), "tag-private"), " ", h("button", { onclick: () => attest(a) }, "I have a CVE ID"), " ", h("button", { onclick: () => checkCve(a) }, "Check CVE")]
-          : a.disclosure?.status === "in_progress" ? [span(` released · ${a.disclosure.match}`, "tag-ok"), " ", h("button", { onclick: () => checkCve(a) }, "Verify")] : null), span(a.kind), span(`${(a.size / 1e6).toFixed(2)} MB`), span(a.tlp, `tlp tlp-${a.tlp}`),
+        a.disclosure?.held ? [span(" HELD · " + (a.disclosure.cve_id || "no CVE id yet"), "tag-private"), " ", h("button", { onclick: () => releaseDialog(a) }, "Release…")]
+          : a.disclosure?.status === "in_progress" ? [span(` released · ${a.disclosure.outcome === "rejected" ? "rejected or refused · " : ""}${a.disclosure.match}`, "tag-ok"), " ", h("button", { onclick: () => checkCve(a) }, "Verify")] : null), span(a.kind), span(`${(a.size / 1e6).toFixed(2)} MB`), span(a.tlp, `tlp tlp-${a.tlp}`),
       span(a.retained ? "yes" : "no"), span(a.seeders ?? 0), span(JSON.stringify(a.votes ?? {})), span(a.file_hash.slice(0, 16)),
       a.disclosure?.held
-        ? h("span", {}, span("seeding held until a CVE is assigned", "tag-private"))
+        ? h("span", {}, span("held until a CVE is assigned, or the request is rejected or refused", "tag-private"))
         : h("span", {}, h("select", { onchange: (e) => act("seed", { file_hash: a.file_hash, list_mode: e.target.value }, "seeding") },
           h("option", {}, "seed as…"), h("option", {}, "off"), h("option", {}, "anon"), h("option", {}, "identified")), " ",
           h("button", { onclick: () => act("unseed", { file_hash: a.file_hash }, "unseeded") }, "unseed"))]);
@@ -400,6 +420,31 @@ function orcidLine(typed) {
     return h("span", {}, typed, " ", span(`not verified: ORCID confirmed ${i.orcid}, a different iD`, "tag-private"));
   }
   return typed ? h("span", {}, typed, " ", span("typed, not verified", "tag-private")) : "";
+}
+
+// ═══ Create / edit .ptorrent (Cody 2026-11-29): create.html inside the app window, so the menu bar and sidebar stay around it ═══
+// File ▸ New and File ▸ Open land here. The editor is one self-contained page (it also works alone, e.g. on a phone); inside this window it hides its own
+// "back" link because this window's menu is above it. Same origin and same tab: it finds the session token in sessionStorage and talks to api/library_*.
+const EDIT = { frame: null };
+const editSrc = (mode) => {
+  const q = new URLSearchParams({ framed: "1", theme: localTheme() === "light" ? "light" : "dark" });
+  if (mode === "new") q.set("new", "1"); else if (mode === "library") q.set("library", "1");
+  else if (mode?.startsWith("open:")) q.set("open", mode.slice(5)); else if (mode?.startsWith("job:")) q.set("job", mode.slice(4));
+  return `create.html?${q}`;
+};
+PAGES.edit = {
+  mount(main) {
+    const mode = UI.filter && UI.filter !== "all" ? UI.filter : "";
+    EDIT.frame = h("iframe", { src: editSrc(mode), title: "Create / edit .ptorrent", style: "flex:1;width:100%;min-height:0;border:0;background:var(--bg)" });
+    main.replaceChildren(EDIT.frame);
+    if (mode) { UI.filter = "all"; history.replaceState(null, "", "#edit"); }       // a reload must not repeat "new" and clear the draft
+  },
+};
+function openEditor(mode) {
+  const live = UI.page === "edit" && EDIT.frame && EDIT.frame.isConnected && EDIT.frame.contentWindow;
+  if (live && mode === "library" && typeof EDIT.frame.contentWindow.openLibrary === "function") return EDIT.frame.contentWindow.openLibrary();
+  if (live && mode === "new" && typeof EDIT.frame.contentWindow.startOver === "function") return EDIT.frame.contentWindow.startOver();     // asks before clearing
+  go("edit", mode);
 }
 
 // ═══ Profile (Cody 2026-11-28): lives on THIS device, shown to peers while this node is online and seeding ═══════════
@@ -656,8 +701,9 @@ async function doAct(a) {
   const j = selectedJob();
   const need = () => { if (!j) toast("select a job first", true); return j; };
   switch (a) {
-    case "new": return openWizard();
-    case "open": return $("#openfile").click();
+    case "new": return openEditor("new");                          // the Create page (the old quick wizard, openWizard(), is kept in the code, unlinked)
+    case "open": return openEditor("library");                    // look at, change and save .ptorrent files that already exist
+    case "add_job": return $("#openfile").click();               // what Open used to do: add a file from this device as a job (not started)
     case "start": return need() && act("start", { job_id: j.id }, "started");
     case "pause": return need() && act(j.status === "PAUSED" ? "resume" : "pause", { job_id: j.id }, j.status === "PAUSED" ? "resumed" : "paused");
     case "abort": return need() && act("abort", { job_id: j.id }, "aborted");

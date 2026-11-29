@@ -20,7 +20,8 @@
 <div id="app">
   <nav id="menubar" aria-label="menu">
     <div class="m"><button>File</button><div class="drop">
-      <button data-act="new">New .ptorrent… <kbd>n</kbd></button><button data-act="open">Open .ptorrent… <kbd>o</kbd></button>
+      <button data-act="new">New .ptorrent… <kbd>n</kbd></button><button data-act="open">Open .ptorrent to edit… <kbd>o</kbd></button>
+      <button data-act="add_job">Add .ptorrent as a job…</button>
       <button data-act="export">Export custody chain…</button></div></div>
     <div class="m"><button>Job</button><div class="drop">
       <button data-act="start">Start <kbd>s</kbd></button><button data-act="pause">Pause / resume <kbd>Space</kbd></button>
@@ -37,8 +38,9 @@
       <button data-act="identity">ORCID &amp; identity</button><button data-act="settings">Settings</button></div></div>
   </nav>
   <div id="toolbar">
-    <button data-act="new" title="New .ptorrent (wizard)">＋ New</button>
-    <button data-act="open" title="Open a .ptorrent file">Open</button>
+    <button data-act="new" title="New .ptorrent (opens the editor)">＋ New</button>
+    <button data-act="open" title="Open a .ptorrent that already exists, to look at or change it">Open</button>
+    <button data-act="add_job" title="Add a .ptorrent from this device as a job (it is not started)">＋ Job</button>
     <span class="sep"></span>
     <button data-act="start" title="Start">▶ Start</button>
     <button data-act="pause" title="Pause or resume">⏸ Pause</button>

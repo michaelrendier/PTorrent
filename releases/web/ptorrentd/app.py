@@ -19,6 +19,7 @@ from ptorrent_core import sigma as _sigma
 from ptorrent_core.errors import PtError
 
 from . import auth
+from .library import Library, LibraryError
 from .orcid_login import OrcidError, OrcidLogin
 from .profile import Profile, ProfileError
 
@@ -110,8 +111,9 @@ def _json_error_page(status, message, traceback, version):
 class Api:
     """``/api``: guarded by the session token and the Origin allowlist (see :func:`guard`)."""
 
-    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None):
+    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None):
         self.engine = engine
+        self.library = library
         self.dispatcher = dispatcher
         self.store = profile
         self.orcid = orcid
@@ -289,6 +291,30 @@ class Api:
         self.orcid.clear_identity()
         return self.orcid.identity(self.store.load().get("orcid", ""))
 
+    # ── the .ptorrent library: open, modify and save files that already exist (library.py) ──────────────────────────────────────
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def library_list(self):
+        """The files in the library directory and the files behind the engine's jobs, each with what the core says about it (valid or not)."""
+        return {"directory": self.library.dir, "files": self.library.files(), "jobs": self.library.jobs()}
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def library_file(self, name=None, job=None, **_):
+        """``GET ?name=`` or ``?job=`` one document; ``POST {name, doc, overwrite}`` save it (the core must accept it; the previous version is kept)."""
+        m = cherrypy.request.method
+        try:
+            if m == "GET":
+                return self.library.read(name=name, job=job)
+            if m == "POST":
+                b = self._json_body()
+                if not isinstance(b, dict):
+                    raise LibraryError("an object {name, doc, overwrite} is required")
+                return self.library.save(b.get("name"), b.get("doc"), overwrite=b.get("overwrite") is True)
+        except LibraryError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+        raise cherrypy.HTTPError(405, "GET or POST")
+
     @cherrypy.expose
     @cherrypy.tools.json_in()
     @cherrypy.tools.json_out()
@@ -334,17 +360,19 @@ class Root:
 
 
 def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, allowed=auth.DEFAULT_ALLOWED_ORIGINS,
-              orcid_redirect: str = ""):
+              orcid_redirect: str = "", ptorrent_dir: str = ""):
     """Create the Engine and mount the app on the CherryPy tree (the caller starts the engine bus).
 
     :param engine_dir: the Engine's base directory (the host injects every filesystem root)
     :param port: the TCP port on 127.0.0.1
     :param token: the session token every ``/api`` request must present
+    :param ptorrent_dir: the .ptorrent library directory (default ``<engine>/ptorrents``); overwritten files are kept in ``<engine>/ptorrent-history``
     :param orcid_redirect: the default ORCID redirect URI (https, exactly as registered at ORCID); Settings can override it
     :returns: ``(engine, app)``
     """
     engine = Engine(os.path.expanduser(engine_dir))
-    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect))
+    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect),
+              Library(ptorrent_dir or os.path.join(os.path.expanduser(engine_dir), "ptorrents"), os.path.join(os.path.expanduser(engine_dir), "ptorrent-history"), engine))
     own = f"http://127.0.0.1:{port}"
     cherrypy.tools.ptorrent_guard = cherrypy.Tool("before_handler", guard(token, own, allowed), priority=20)
     conf = {

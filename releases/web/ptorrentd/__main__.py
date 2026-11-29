@@ -21,13 +21,14 @@ def main(argv=None):
     ap.add_argument("--allow-origin", action="append", default=[],
                     help="another origin that may call /api (repeatable), e.g. http://localhost behind Apache")
     ap.add_argument("--token-file", help="write the session token here (mode 600) instead of printing it")
+    ap.add_argument("--ptorrent-dir", default="", help="the .ptorrent library directory the page can list, open and save into (default <engine>/ptorrents)")
     ap.add_argument("--public-url", help="the URL the page is reached at, if not http://127.0.0.1:PORT/ (e.g. http://localhost/PTorrent/)")
     a = ap.parse_args(argv)
     token = auth.new_token()
     allowed = tuple(auth.DEFAULT_ALLOWED_ORIGINS) + tuple(a.allow_origin)
     configure_server(a.port, a.threads)
     redirect = (a.public_url or "").rstrip("/")           # ORCID matches the registered redirect exactly: no trailing slash
-    build_app(a.engine, a.port, token, allowed=allowed, orcid_redirect=redirect if redirect.startswith("https://") else "")
+    build_app(a.engine, a.port, token, allowed=allowed, orcid_redirect=redirect if redirect.startswith("https://") else "", ptorrent_dir=a.ptorrent_dir)
     cherrypy.engine.start()
     url = a.public_url or f"http://127.0.0.1:{a.port}/"
     if a.token_file:
