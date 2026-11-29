@@ -13,8 +13,10 @@ import re
 import tempfile
 import time
 
-FIELDS = ("name", "discipline", "institution", "orcid", "emails", "social", "bio")
-DEFAULT_PUBLIC = {"name": True, "discipline": True, "institution": True, "orcid": True, "emails": False, "social": True,
+from ptorrent_core import countries
+
+FIELDS = ("name", "discipline", "institution", "country", "orcid", "emails", "social", "bio")
+DEFAULT_PUBLIC = {"name": True, "discipline": True, "institution": True, "country": True, "orcid": True, "emails": False, "social": True,
                   "bio": True}
 MAX_TEXT, MAX_BIO, MAX_LIST, MAX_AVATAR = 200, 1000, 12, 1_000_000
 _EMAIL = re.compile(r"^[^@\s,;<>]{1,64}@[^@\s,;<>]{1,255}\.[^@\s,;<>]{2,}$")
@@ -90,9 +92,13 @@ def clean(doc: dict) -> dict:
     orcid = _text(doc.get("orcid"), "orcid").upper()
     if orcid and not orcid_ok(orcid):
         raise ProfileError("orcid: fails the ISO 7064 checksum (format 0000-0002-1825-0097)")
+    country = _text(doc.get("country"), "country")
+    if country and not countries.valid(country):
+        raise ProfileError("country: not an ISO 3166-1 alpha-2 code (two capital letters, e.g. DE)")
     pub = doc.get("public") or {}
     return {
         "name": _text(doc.get("name"), "name"),
+        "country": country,
         "discipline": _list(doc.get("discipline"), "discipline", lambda s: None),
         "institution": _text(doc.get("institution"), "institution"),
         "orcid": orcid,
@@ -121,11 +127,17 @@ class Profile:
                 d = json.load(f)
             out = clean(d)
             out.update(updated=d.get("updated"), avatar=d.get("avatar"))
-            return out
+            return self._with_flag(out)
         except (OSError, ValueError):
-            return self._empty()
+            return self._with_flag(self._empty())
+
+    @staticmethod
+    def _with_flag(d: dict) -> dict:
+        """The Unicode flag is DERIVED from the country code each time it is shown and never stored, so it cannot disagree with the code."""
+        return {**d, "country_flag": countries.flag(d.get("country", ""))}
 
     def _write(self, d: dict):
+        d = {k: v for k, v in d.items() if k != "country_flag"}
         os.makedirs(self.dir, mode=0o700, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=self.dir, prefix=".tmp-")
         with os.fdopen(fd, "wb") as f:
@@ -138,7 +150,7 @@ class Profile:
         d = clean(doc)
         d.update(updated=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), avatar=cur.get("avatar"))
         self._write(d)
-        return d
+        return self._with_flag(d)
 
     def set_avatar(self, data: bytes) -> dict:
         if not data or len(data) > MAX_AVATAR:
@@ -176,6 +188,8 @@ class Profile:
         """What a peer may see: only the fields the owner marked public."""
         d = self.load()
         out = {k: d[k] for k in FIELDS if d["public"].get(k)}
+        if "country" in out:
+            out["country_flag"] = d["country_flag"]
         out["has_avatar"] = bool(d.get("avatar"))
         out["updated"] = d.get("updated")
         return out

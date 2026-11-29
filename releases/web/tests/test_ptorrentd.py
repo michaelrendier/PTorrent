@@ -318,3 +318,45 @@ def test_orcid_forged_state_and_junk_bodies_are_400(server, orcid):
 def test_a_profile_post_cannot_make_the_identity_verified(server, orcid):
     http(server, "/api/profile", {"name": "Mallory", "orcid": O_IID, "state": "VERIFIED", "method": "orcid_oauth"})
     assert json.loads(http(server, "/api/orcid_status")[2])["state"] == "NONE"
+
+
+# ── profile country (Cody 2026-11-29): an ISO 3166-1 drop-down; the Unicode flag is derived, never stored ─────────────────────────
+def test_profile_country_gets_its_unicode_flag_which_is_never_stored(server):
+    st, _, raw = http(server, "/api/profile", {"name": "Ada", "country": "DE"})
+    got = json.loads(raw)
+    assert st == 200 and got["country"] == "DE" and got["country_flag"] == "\U0001F1E9\U0001F1EA"
+    stored = json.load(open(os.path.join(server["engine"].roots.base, "profile", "profile.json"), encoding="utf-8"))
+    assert stored["country"] == "DE" and "country_flag" not in stored                           # derived each time, so it can never disagree with the code
+    st, _, raw = http(server, "/api/profile")
+    assert json.loads(raw)["country_flag"] == "\U0001F1E9\U0001F1EA"
+    http(server, "/api/profile", {"name": "Ada", "country": "JP"})
+    assert json.loads(http(server, "/api/profile")[2])["country_flag"] == "\U0001F1EF\U0001F1F5"       # change the country, the flag follows
+
+
+@pytest.mark.parametrize("bad", ["de", "XX", "USA", "Germany", "D", "1A"])
+def test_profile_rejects_a_country_that_is_not_an_iso_code(server, bad):
+    assert http(server, "/api/profile", {"name": "Ada", "country": bad})[0] == 400
+
+
+def test_profile_country_is_shared_with_peers_by_default_and_can_be_hidden(server):
+    http(server, "/api/profile", {"name": "Ada", "country": "NL"})
+    pub = json.loads(http(server, "/api/profile_public")[2])
+    assert pub["country"] == "NL" and pub["country_flag"] == "\U0001F1F3\U0001F1F1"
+    http(server, "/api/profile", {"name": "Ada", "country": "NL", "public": {"country": False}})
+    pub = json.loads(http(server, "/api/profile_public")[2])
+    assert "country" not in pub and "country_flag" not in pub
+
+
+def test_a_profile_saved_before_the_country_field_still_loads(server):
+    p = os.path.join(server["engine"].roots.base, "profile", "profile.json")
+    old = json.load(open(p, encoding="utf-8")); old.pop("country", None)
+    json.dump(old, open(p, "w", encoding="utf-8"))
+    got = json.loads(http(server, "/api/profile")[2])
+    assert got["country"] == "" and got["country_flag"] == ""
+
+
+def test_the_page_country_list_is_the_cores_list():
+    from ptorrent_core.countries import COUNTRIES
+    js = open(os.path.join(os.path.dirname(__file__), "..", "site", "js", "countries.js"), encoding="utf-8").read()
+    codes = __import__("re").search(r'CODES = "([A-Z ]+)"\.split', js).group(1).split(" ")
+    assert sorted(codes) == sorted(COUNTRIES) and len(codes) == 249

@@ -7,6 +7,7 @@
 "use strict";
 import { Session, rpc, api, Store, RpcError } from "./rpc.js";
 import { VirtualList, assertPaneSound } from "./viewport.js";
+import { flagOf, countryName, countryList } from "./countries.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -234,12 +235,22 @@ PAGES.seeding = {
   async mount(main) {
     const hashes = [...new Set((Store.snap?.jobs || []).map((j) => j.progress?.artifact).filter(Boolean))];
     const arts = (await Promise.all(hashes.map((x) => rpc("artifact", { file_hash: x }).catch(() => null)))).filter(Boolean);
+    // A seed whose file says "responsible disclosure in progress" is HELD by the seeding engine until the CVE record is published and matches you.
+    const checkCve = async (a) => {
+      try {
+        const r = await rpc("disclosure_check", { file_hash: a.file_hash, name: PF.doc?.name || "" });
+        toast(`${r.released ? "Released" : "Still held"}: ${r.reason || ""}${r.note ? " (" + r.note + ")" : ""}`, !r.released);
+        if (r.released) PAGES.seeding.mount(main);
+      } catch (e) { toast(`CVE check: ${e.message}`, true); }
+    };
     const t = table(["File", "Kind", "Size", "TLP", "Retained", "Seeders", "Votes", "Hash", ""], "seedcols", (a) => [
-      span(a.file_name), span(a.kind), span(`${(a.size / 1e6).toFixed(2)} MB`), span(a.tlp, `tlp tlp-${a.tlp}`),
+      h("span", {}, a.file_name, a.disclosure?.held ? [span(" HELD · " + (a.disclosure.cve_id || "no CVE id yet"), "tag-private"), " ", h("button", { onclick: () => checkCve(a) }, "Check CVE")] : null), span(a.kind), span(`${(a.size / 1e6).toFixed(2)} MB`), span(a.tlp, `tlp tlp-${a.tlp}`),
       span(a.retained ? "yes" : "no"), span(a.seeders ?? 0), span(JSON.stringify(a.votes ?? {})), span(a.file_hash.slice(0, 16)),
-      h("span", {}, h("select", { onchange: (e) => act("seed", { file_hash: a.file_hash, list_mode: e.target.value }, "seeding") },
-        h("option", {}, "seed as…"), h("option", {}, "off"), h("option", {}, "anon"), h("option", {}, "identified")), " ",
-        h("button", { onclick: () => act("unseed", { file_hash: a.file_hash }, "unseeded") }, "unseed"))]);
+      a.disclosure?.held
+        ? h("span", {}, span("seeding held until the CVE is checked", "tag-private"))
+        : h("span", {}, h("select", { onchange: (e) => act("seed", { file_hash: a.file_hash, list_mode: e.target.value }, "seeding") },
+          h("option", {}, "seed as…"), h("option", {}, "off"), h("option", {}, "anon"), h("option", {}, "identified")), " ",
+          h("button", { onclick: () => act("unseed", { file_hash: a.file_hash }, "unseeded") }, "unseed"))]);
     t.head.querySelector(".cols").style.gridTemplateColumns = "minmax(220px,2fr) 90px 90px 90px 70px 70px 120px 140px 230px";
     const cols = "minmax(220px,2fr) 90px 90px 90px 70px 70px 120px 140px 230px";
     t.vl.renderRow = ((o) => (a, i) => { const r = o(a, i); r.style.gridTemplateColumns = cols; return r; })(t.vl.renderRow);
@@ -394,7 +405,7 @@ async function loadProfile() {
   PF.ident = await api("orcid_status").catch(() => null);
   if (PF.avatarUrl) { URL.revokeObjectURL(PF.avatarUrl); PF.avatarUrl = null; }
   if (PF.doc.avatar) { try { PF.avatarUrl = URL.createObjectURL(await api("avatar", { blob: true })); } catch {} }
-  paintAvatar($("#avatar-top")); $("#um-name").textContent = PF.doc.name || "Your profile";
+  paintAvatar($("#avatar-top")); $("#um-name").textContent = [flagOf(PF.doc.country), PF.doc.name || "Your profile"].filter(Boolean).join(" ");
 }
 // shrink + centre-crop to a 256 px square in the browser: the upload is small, and re-encoding drops any metadata
 function squareImage(file) {
@@ -422,11 +433,11 @@ PAGES.profile = {
       const row = (k, label, val) => [h("dt", {}, label, priv(k)), h("dd", {}, val || "–")];
       main.replaceChildren(h("section", { class: "page" }, h("div", { class: "scrollbox" },
         h("div", { class: "profile-head" }, av, h("div", {}, h("h2", {}, d.name || "No name yet"),
-          h("div", { class: "sub" }, [d.institution, d.orcid && `ORCID ${d.orcid}`].filter(Boolean).join(" · ") || "Your profile stays on this device."),
+          h("div", { class: "sub" }, [d.institution, d.country && `${flagOf(d.country)} ${countryName(d.country)}`, d.orcid && `ORCID ${d.orcid}`].filter(Boolean).join(" · ") || "Your profile stays on this device."),
           h("div", { style: "margin-top:8px" }, h("button", { onclick: () => { PF.editing = true; this.mount(main); } }, "Edit profile")))),
         h("dl", { class: "kv pf-view" },
           row("discipline", "Discipline(s)", d.discipline.length ? h("span", { class: "chips" }, d.discipline.map((x) => span(x))) : ""),
-          row("institution", "Institution", d.institution), row("orcid", "ORCID", orcidLine(d.orcid)),
+          row("institution", "Institution", d.institution), row("country", "Country", d.country ? `${flagOf(d.country)} ${countryName(d.country)}` : ""), row("orcid", "ORCID", orcidLine(d.orcid)),
           row("emails", "Email(s)", d.emails.join(", ")),
           row("social", "Social / links", d.social.length ? h("span", {}, d.social.map((u) => h("div", {}, h("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, u)))) : ""),
           row("bio", "About", d.bio)),                                  // h() flattens its children: no .flat() here (it threw on a DOM element)
@@ -438,6 +449,7 @@ PAGES.profile = {
     const f = {
       name: h("input", { type: "text", value: d.name, maxlength: 200 }), institution: h("input", { type: "text", value: d.institution, maxlength: 200 }),
       discipline: h("textarea", { rows: 2, placeholder: "one per line, or comma separated" }, d.discipline.join("\n")),
+      country: (() => { const s = h("select", {}, h("option", { value: "" }, "— not set —"), countryList().map((c) => h("option", { value: c.code }, `${flagOf(c.code)}  ${c.name}`))); s.value = d.country || ""; return s; })(),
       orcid: h("input", { type: "text", value: d.orcid, placeholder: "0000-0002-1825-0097", size: 22 }),
       emails: h("textarea", { rows: 2, placeholder: "one per line" }, d.emails.join("\n")),
       social: h("textarea", { rows: 3, placeholder: "https://github.com/you  (one link per line)" }, d.social.join("\n")),
@@ -451,7 +463,7 @@ PAGES.profile = {
       try { newImage = await squareImage(pick.files[0]); if (PF.avatarUrl) URL.revokeObjectURL(PF.avatarUrl); PF.avatarUrl = URL.createObjectURL(newImage); paintAvatar(av); }
       catch (e) { toast(e.message, true); }
     });
-    const collect = () => ({ name: f.name.value, institution: f.institution.value, discipline: lines(f.discipline.value), orcid: f.orcid.value.trim(),
+    const collect = () => ({ name: f.name.value, institution: f.institution.value, country: f.country.value, discipline: lines(f.discipline.value), orcid: f.orcid.value.trim(),
       emails: lines(f.emails.value), social: lines(f.social.value), bio: f.bio.value,
       public: Object.fromEntries(Object.keys(share).map((k) => [k, share[k].checked])) });
     const save = async () => {
@@ -465,7 +477,7 @@ PAGES.profile = {
       h("h2", {}, "Edit profile"),
       h("div", { class: "profile-head" }, av, h("div", {}, pick, h("button", { onclick: () => pick.click() }, "Upload image…"),
         h("div", { class: "note" }, "Shown as a circle. The page crops it to a centred 256 px square before it is saved."))),
-      row("name", "Name"), row("discipline", "Discipline(s)"), row("institution", "Institution"), row("orcid", "ORCID"),
+      row("name", "Name"), row("discipline", "Discipline(s)"), row("institution", "Institution"), row("country", "Country (the rules of your country apply to cybersecurity seeds)"), row("orcid", "ORCID"),
       row("emails", "Email(s)"), row("social", "Social media / links"), row("bio", "About"),
       h("div", { class: "note" }, "“share” = peers may see this field while you are online and seeding. Email addresses start unshared."),
       h("div", { style: "display:flex;gap:8px;margin:12px 0" },

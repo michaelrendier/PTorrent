@@ -32,6 +32,7 @@ const num = (v) => (Number.isNaN(v) ? "NaN" : v);
 const out = cases.map((c) => { try {
   if (c.op === "expr") { const ast = PT.parseExpr(c.src); return { ok: true, v: num(PT.evalExpr(ast, c.b)), vars: PT.exprVars(ast) }; }
   if (c.op === "face") return { ok: true, v: PT.faceOf(c.j) };
+  if (c.op === "flags") return { ok: true, v: c.codes.map((x) => PT.flagOf(x)), codes: [...PT.COUNTRY_CODES].sort() };
   if (c.op === "build") { const r = PT.build(c.a); return { ok: true, doc: r.doc, warnings: r.warnings }; }
   if (c.op === "validate") { const r = PT.validate(c.doc); return { ok: true, errors: r.errors, warnings: r.warnings }; }
 } catch (e) { return { ok: false, err: String(e.message) }; } });
@@ -203,6 +204,23 @@ def _mutations(doc):
     for ev in ({"j_col": "a"}, {"j_num_col": "a"}, {"j_num_col": "a", "j_den_col": "b"}, {"j_expr": "a/b"}, {"fn": "img_entropy_ratio"}, {"methodology": "only words"}):
         m = copy.deepcopy(doc); m["evaluation"] = ev; yield f"evaluation {ev}", m
     m = copy.deepcopy(doc); m["phonebook"] = {"dataset_url": "https://example.org/d"}; yield "phonebook url", m
+    good = {"track": "cybersecurity", "labels": {"tlp": "CLEAR"}, "disclosure": {"status": "in_progress", "cve_id": "CVE-2026-1234", "reported_on": "2026-11-20"},
+            "jurisdiction": {"researcher_country": "US", "acknowledged": True}}
+    for why, edit in (("cyber ok", {}), ("cyber no tlp", {"labels": {}}), ("cyber no labels", {"labels": None}), ("cyber no disclosure", {"disclosure": None}),
+                      ("cyber empty disclosure", {"disclosure": {}}), ("cyber released", {"disclosure": {"status": "released", "cve_id": "CVE-2026-1234"}}),
+                      ("cyber bad status", {"disclosure": {"status": "done"}}), ("cyber not-applicable", {"disclosure": {"status": "not_applicable"}}),
+                      ("cyber bad cve", {"disclosure": {"status": "in_progress", "cve_id": "CVE-26-1"}}), ("cyber bad date", {"disclosure": {"status": "in_progress", "reported_on": "soon"}}),
+                      ("cyber disclosure not object", {"disclosure": "in_progress"}), ("cyber no jurisdiction", {"jurisdiction": None}),
+                      ("cyber ack missing", {"jurisdiction": {"researcher_country": "US"}}), ("cyber ack false", {"jurisdiction": {"researcher_country": "US", "acknowledged": False}}),
+                      ("cyber ack string", {"jurisdiction": {"researcher_country": "US", "acknowledged": "yes"}}), ("cyber no country", {"jurisdiction": {"acknowledged": True}}),
+                      ("cyber lowercase country", {"jurisdiction": {"researcher_country": "us", "acknowledged": True}}), ("cyber XX", {"jurisdiction": {"researcher_country": "XX", "acknowledged": True}}),
+                      ("cyber int country", {"jurisdiction": {"researcher_country": 5, "acknowledged": True}}), ("cyber bad track", {"track": "spy"}),
+                      ("general track + labels", {"track": "general", "jurisdiction": None}), ("jurisdiction not object", {"jurisdiction": "US"}),
+                      ("cyber tlp invalid", {"labels": {"tlp": "PURPLE"}})):
+        sec = copy.deepcopy(good)
+        for k, v in edit.items():
+            sec.pop(k, None) if v is None else sec.__setitem__(k, v)
+        m = copy.deepcopy(doc); m["security"] = sec; yield why, m
 
 
 def test_validate_agrees_with_ptfile_parse_on_real_files_and_mutations(run):
@@ -272,6 +290,42 @@ def test_a_loaded_security_block_is_kept_unless_the_user_rederives_it(run):
     sec = {"level": 3, "classification": "dual-use", "labels": {"tlp": "AMBER+STRICT", "iep": {"policy_id": "p"}}, "contact_orcid": "0000-0002-1825-0097", "warning": "w"}
     d = run([{"op": "build", "a": {**STATES[0], "securityKeep": sec}}])[0]["doc"]
     assert d["security"] == sec and d["distribution"]["seed_listing"] == "off"                   # kept verbatim: never silently lowered
+
+
+CYBER = {"type": "dataset", "name": "Held data", "description": "A disclosure in progress.", "color": "red", "primary_tags": ["SEC"], "cyber": True, "cyber_tlp": "GREEN",
+         "disc_status": "in_progress", "disc_cve": "CVE-2026-1234", "disc_reported": "2026-11-20", "country": "DE", "jurisdiction_ack": True}
+
+
+def test_cybersecurity_files_built_by_the_page_are_accepted_by_the_core(run):
+    states = [CYBER, {**CYBER, "disc_status": "not_applicable", "disc_cve": "", "cyber_tlp": "CLEAR"}, {**CYBER, "hazards": ["exploit_code"], "level3_test": False, "contact_orcid": "0000-0002-1825-0097", "cyber_tlp": "CLEAR"},
+              {**CYBER, "hazards": ["crypto_exploitable"], "level3_test": True, "embargo_until": "2027-06-03", "contact_orcid": "0000-0002-1825-0097"}]
+    got = run([{"op": "build", "a": a} for a in states]); checks = run([{"op": "validate", "doc": g["doc"]} for g in got])
+    for g, c in zip(got, checks):
+        pf = ptfile.parse(json.dumps(g["doc"]))                          # raises if the core refuses
+        assert c["errors"] == [], c["errors"]
+        assert pf.security["track"] == "cybersecurity" and pf.security["jurisdiction"] == {"researcher_country": "DE", "acknowledged": True}
+    assert got[1]["doc"]["security"]["disclosure"] == {"status": "not_applicable"}
+    assert got[2]["doc"]["security"]["labels"]["tlp"] == "AMBER"          # hazards raised it above the CLEAR that was chosen: only ever up
+
+
+def test_cybersecurity_required_answers_are_errors_until_given(run):
+    incomplete = [{k: v for k, v in CYBER.items() if k != drop} for drop in ("cyber_tlp", "disc_status", "country", "jurisdiction_ack")]
+    for a, c in zip(incomplete, run([{"op": "validate", "doc": g["doc"]} for g in run([{"op": "build", "a": a} for a in incomplete])])):
+        assert any(e["core"] for e in c["errors"]), a                    # the CORE would refuse each one, and the page says so
+
+
+def test_the_cybersecurity_track_never_lowers_a_loaded_marking(run):
+    keep = {"level": 3, "classification": "dual-use", "labels": {"tlp": "RED", "iep": {"policy_id": "p"}}, "contact_orcid": "0000-0002-1825-0097", "warning": "w"}
+    d = run([{"op": "build", "a": {**CYBER, "securityKeep": keep, "cyber_tlp": "GREEN"}}])[0]["doc"]["security"]
+    assert d["labels"]["tlp"] == "RED" and d["level"] == 3 and d["labels"]["iep"] == {"policy_id": "p"} and d["track"] == "cybersecurity"
+
+
+def test_the_flag_is_derived_and_matches_the_core_for_every_country(run):
+    from ptorrent_core.countries import COUNTRIES, flag
+    codes = sorted(COUNTRIES)
+    r = run([{"op": "flags", "codes": codes + ["us", "XX", "", "USA"]}])[0]
+    assert r["codes"] == codes                                           # the page's list IS the core's list
+    assert r["v"][:len(codes)] == [flag(c) for c in codes] and r["v"][len(codes):] == ["", "", "", ""]
 
 
 def test_every_type_is_covered_by_the_page():

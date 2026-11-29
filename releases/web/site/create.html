@@ -103,6 +103,22 @@ const FN_IMAGE = { img_brightness_ratio:"mean(foreground) / mean(background), Ot
   img_entropy_ratio:"Shannon entropy(histogram) / log2(bins): texture / information density, in [0,1]",
   img_edge_density_ratio:"edge px / interior px (Sobel ≥ edge_threshold): structural busyness",
   img_gradient_energy_ratio:"Σ|∇I| / Σ I: total local contrast normalised by brightness" };
+const COUNTRY_CODES = new Set("AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW".split(" "));      // ISO 3166-1 alpha-2, the same 249 as ptorrent_core/countries.py (a test compares them)
+const flagOf = (c) => (typeof c === "string" && COUNTRY_CODES.has(c) ? String.fromCodePoint(...[...c].map((ch) => 0x1F1E6 + ch.charCodeAt(0) - 65)) : "");   // derived, never stored
+const TLP_ORDER = ["CLEAR","GREEN","AMBER","AMBER+STRICT","RED"];
+const strictest = (a, b) => [a, b].filter((x) => TLP_ORDER.includes(x)).sort((x, y) => TLP_ORDER.indexOf(y) - TLP_ORDER.indexOf(x))[0];
+const EU = new Set("AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE".split(" "));
+const NOTE_END = " Not legal advice: sources and how well each was verified are in wiki/Cybersecurity-Seeds.md, section 5.";
+const COUNTRY_NOTES = {                                    // short reading notes, each from a source marked in the wiki page; they need a lawyer's review
+  US: "DOJ's 2022 CFAA policy asks federal prosecutors to decline good-faith security research; it does not bind courts, states or civil claims. DMCA §1201 and export controls (EAR 4A005/4D004, 4E001.c, with a vulnerability-disclosure carve-out) also matter.",
+  DE: "§202c StGB (the 'hacker paragraph') criminalises preparatory acts such as making or sharing suitable tools. A reform proposal is reported; its enactment is not confirmed.",
+  GB: "The Computer Misuse Act 1990 has no good-faith research defence. Reform has been announced; no confirmation that a defence has passed.",
+  BE: "Belgium has a national safe-harbour framework for ethical hackers run with the national CSIRT, conditional on notification and strict requirements.",
+  NL: "Dutch practice is prosecutorial policy (responsible disclosure within the guidelines is not prosecuted), not a statutory exemption.",
+  PT: "Portugal amended its cybercrime law in 2025 to protect good-faith security research.",
+  MT: "Researchers have been charged under Malta's Computer Misuse Act over a reported flaw: do not assume protection.",
+};
+const countryNote = (c) => !c ? "" : (COUNTRY_NOTES[c] || (EU.has(c) ? "NIS2 Article 12: each EU Member State designates a national CSIRT as coordinator for vulnerability disclosure; find out which one yours is, and whether national law protects research." : "No note for this country yet. The law differs by country: check yours.")) + NOTE_END;
 const RESOLUTION = ["declared_api","known_api","sitemap","feed","html"];
 const CRAWL_DEFAULTS = { resolution: RESOLUTION,
   scope: { allow_hosts:[], allow_paths:[], deny_paths:[], max_depth:0, max_pages:500, same_host_only:true, follow:"none" },
@@ -213,6 +229,7 @@ function orcidOk(v) {
   for (const ch of d) t = (t + Number(ch)) * 2;
   const c = (12 - (t % 11)) % 11; return (c === 10 ? "X" : String(c)) === v.slice(-1);
 }
+const DISCLOSURE_STATUSES = ["not_applicable", "in_progress"];
 const CWE = /^CWE-\d+$/, CAPEC = /^CAPEC-\d+$/, ATLAS_T = /^AML\.T\d{4}(\.\d{3})?$/, ATLAS_M = /^AML\.M\d{4}$/, CVSS = /^CVSS:[34]\.\d\//, CVE = /^CVE-\d{4}-\d{4,}$/;
 function validateLabels(l) {                              // labels.validate
   const p = []; if (!isObj(l)) return ["labels must be an object"];
@@ -256,6 +273,27 @@ function validate(doc) {
     if (truthy(s.labels)) for (const p of validateLabels(s.labels)) core(p);
     if (lvl >= 2 && !s.contact_orcid) core("security.level >= 2 requires security.contact_orcid");
     if (s.contact_orcid && !orcidOk(s.contact_orcid)) W.push(`contact_orcid ${s.contact_orcid} fails the ISO 7064 check`);
+    // the cybersecurity-track labels (ptfile._validate_cyber_labels): a FILE only labels; it can never declare itself "released"
+    const track = s.track === undefined ? "general" : s.track;
+    const disc = s.disclosure === undefined || s.disclosure === null ? null : s.disclosure, jur = s.jurisdiction === undefined || s.jurisdiction === null ? null : s.jurisdiction;
+    if (!["general", "cybersecurity"].includes(track)) core(`security.track '${track}' must be 'general' or 'cybersecurity'`);
+    if (disc !== null) {
+      if (!isObj(disc)) core("security.disclosure must be an object");
+      else { if (!DISCLOSURE_STATUSES.includes(disc.status)) core("security.disclosure.status must be 'not_applicable' or 'in_progress' (release is decided by the seeding engine, not written in a file)");
+        if (disc.cve_id && !CVE.test(String(disc.cve_id))) core(`security.disclosure.cve_id '${disc.cve_id}' is not CVE-YYYY-NNNN+`);
+        if (disc.reported_on && !ISO_RE.test(String(disc.reported_on))) core(`security.disclosure.reported_on '${disc.reported_on}' is not YYYY-MM-DD`); }
+    }
+    if (jur !== null) {
+      if (!isObj(jur)) core("security.jurisdiction must be an object");
+      else { if (jur.researcher_country && !(typeof jur.researcher_country === "string" && COUNTRY_CODES.has(jur.researcher_country))) core(`security.jurisdiction.researcher_country '${jur.researcher_country}' is not an ISO 3166-1 alpha-2 code`);
+        if ("acknowledged" in jur && typeof jur.acknowledged !== "boolean") core("security.jurisdiction.acknowledged must be true or false"); }
+    }
+    if (track === "cybersecurity") {
+      if (!((s.labels || {}).tlp)) core("cybersecurity track requires an explicit security.labels.tlp");
+      if (!(isObj(disc) && disc.status)) core("cybersecurity track requires security.disclosure.status");
+      if (!(isObj(jur) && typeof jur.researcher_country === "string" && COUNTRY_CODES.has(jur.researcher_country) && jur.acknowledged === true)) core("cybersecurity track requires security.jurisdiction with researcher_country and acknowledged: true");
+      if (isObj(disc) && disc.status === "in_progress" && !disc.cve_id) W.push("responsible disclosure is in progress and no CVE id is recorded yet: seeding stays held until you add it and the check passes");
+    }
   }
   const d = isObj(doc.distribution) ? doc.distribution : {};
   if (truthy(d) && !["off", "opt-in"].includes(d.seed_listing === undefined ? "off" : d.seed_listing)) core("distribution.seed_listing must be 'off' or 'opt-in'");
@@ -359,13 +397,22 @@ function build(a) {
     doc.evaluation = { ...ev, σ_table: SIGMA_TABLE };
   }
   const pb = clean(a.phonebook); if (t === "phonebook" && pb) doc.phonebook = pb;
-  if (a.securityKeep) doc.security = clone(a.securityKeep); else { const sec = buildSecurity(a, warnings); if (sec) doc.security = sec; }
+  let sec = a.securityKeep ? clone(a.securityKeep) : buildSecurity(a, warnings);
+  if (a.cyber) {                                           // the cybersecurity track only ADDS labels (never lowers what is there)
+    sec = sec || {}; const labels = { ...(sec.labels || {}) }; const tlp = strictest(labels.tlp, a.cyber_tlp);
+    if (tlp) labels.tlp = tlp;
+    const extra = { track: "cybersecurity" };
+    if (a.disc_status) extra.disclosure = a.disc_status === "in_progress" ? clean({ status: a.disc_status, cve_id: (a.disc_cve || "").trim(), reported_on: a.disc_reported }) : { status: a.disc_status };   // the id and date only mean something while a disclosure is in progress
+    if (a.country || a.jurisdiction_ack) extra.jurisdiction = clean({ researcher_country: a.country, acknowledged: a.jurisdiction_ack === true ? true : undefined });
+    sec = { ...extra, ...sec, ...extra, labels: truthy(labels) ? labels : undefined }; if (sec.labels === undefined) delete sec.labels;
+  }
+  if (sec) doc.security = sec;
   let listing = a.seed_listing || "off"; if (tlpOf(doc.security) !== "CLEAR") listing = "off";
   doc.distribution = { seed_listing: listing, trackers: a.trackers || [] };
   const res = clean(a.resources); if (res) doc.resources = res;
   return { doc: retain(a.raw, doc), warnings };
 }
-return { D_STAR, OMEGA_ZS, TYPES, COLORS, SOURCE_MODES, DATA_TYPES, TLPS, HAZARDS, HAZARD_CLASSES, FN_TABULAR, FN_IMAGE, RESOLUTION, CRAWL_DEFAULTS, SIGMA_TABLE, MODELLED,
+return { COUNTRY_CODES, flagOf, countryNote, DISCLOSURE_STATUSES, D_STAR, OMEGA_ZS, TYPES, COLORS, SOURCE_MODES, DATA_TYPES, TLPS, HAZARDS, HAZARD_CLASSES, FN_TABULAR, FN_IMAGE, RESOLUTION, CRAWL_DEFAULTS, SIGMA_TABLE, MODELLED,
   isObj, clone, slug, clean, parseExpr, exprVars, evalExpr, faceOf, orcidOk, validateLabels, validate, build, tlpOf, retain };
 })();
 if (typeof module !== "undefined") module.exports = PT;
@@ -383,9 +430,13 @@ const h = (tag, attrs = {}, ...kids) => {
   return e;
 };
 const DRAFT = "ptorrent.create.draft";
+const dnames = (() => { try { return new Intl.DisplayNames(["en"], { type: "region" }); } catch { return null; } })();
+const cname = (c) => { try { return (dnames && dnames.of(c)) || c; } catch { return c; } };
+const clist = () => [...PT.COUNTRY_CODES].map((code) => ({ code, name: cname(code) })).sort((a, b) => a.name.localeCompare(b.name));
 const fresh = () => ({ type: "corpus", name: "", description: "", color: "gold", primary_tags: [], bin: "", requires_bin: "", seeds: [], source: {}, data_model: {}, evaluation: { method: "j_expr" },
   phonebook: {}, hazards: [], level3_test: null, atlas_offensive: true, atlas_techniques: ["AML.T0019", "AML.T0020"], atlas_mitigations: [], atlas_note: "", embargo_until: "", contact_orcid: "",
-  cwe: [], cvss: {}, cve_id: "", lawful_basis: "", seed_listing: "off", trackers: [], resources: {}, crawl: {}, securityKeep: null, keepSecurity: false, raw: null });
+  cwe: [], cvss: {}, cve_id: "", lawful_basis: "", seed_listing: "off", trackers: [], resources: {}, crawl: {}, securityKeep: null, keepSecurity: false, raw: null,
+  cyber: false, cyber_tlp: "", disc_status: "", disc_cve: "", disc_reported: "", country: "", jurisdiction_ack: false });
 let S = fresh(), step = 0, loadedName = "";
 const store = { get() { try { return localStorage.getItem(DRAFT); } catch { return null; } }, set(v) { try { localStorage.setItem(DRAFT, v); } catch {} }, del() { try { localStorage.removeItem(DRAFT); } catch {} } };
 
@@ -447,12 +498,35 @@ function stepList() {
   L.push({ id: "review", t: "Review & save" });
   return L;
 }
+// ── cybersecurity track: three REQUIRED answers. The file only LABELS; the seeding engine holds and releases (wiki/Cybersecurity-Seeds.md). ──
+function cyberCards() {
+  const req = (t) => [t, " ", h("span", { class: "msg err", style: "font-weight:400" }, "required")];
+  const tl = [["CLEAR", "public"], ["GREEN", "verified peers"], ["AMBER", "verified and granted"], ["AMBER+STRICT", "granted, per request"], ["RED", "never seeded"]];
+  const mark = h("div", { class: "cards" }, tl.map(([k, d]) => h("button", { type: "button", class: "pick", "aria-pressed": String(S.cyber_tlp === k), onclick: () => { S.cyber_tlp = k; changed(); render(); } }, h("b", {}, "TLP:" + k), h("span", {}, d))));
+  const dp = (v, nm, d) => h("button", { type: "button", class: "pick", "aria-pressed": String(S.disc_status === v), onclick: () => { S.disc_status = v; changed(); render(); } }, h("b", {}, nm), h("span", {}, d));
+  const sel = h("select", {}, h("option", { value: "" }, "— choose your country —"), clist().map((c) => h("option", { value: c.code }, `${PT.flagOf(c.code)}  ${c.name}`)));
+  sel.value = S.country || ""; sel.addEventListener("change", () => { S.country = sel.value; changed(); render(); });
+  return [
+    card("Marking", "How widely may this be shared? What you ticked above can only raise it, never lower it.", h("h3", {}, req("Choose a TLP marking")), mark),
+    card("Responsible disclosure", "This file only carries the label. The seeding engine holds the seed until the CVE record is published and matches you; you press Check CVE on the Seeding page.",
+      h("h3", {}, req("Is a responsible disclosure in progress?")), h("div", { class: "cards" }, dp("not_applicable", "Not applicable", "nothing is being reported"), dp("in_progress", "Responsible disclosure in progress", "the seed is held until the CVE is published")),
+      S.disc_status === "in_progress" ? [field("CVE id", "add it when the CVE Numbering Authority assigns one (blank until then)", text("disc_cve", { code: true, ph: "CVE-2026-12345" })),
+        field("Reported on", "the date you reported it", text("disc_reported", { type: "date" })),
+        h("div", { class: "note info" }, "Until a CVE id is here and the check passes, this seed cannot be seeded. Do not use the request (CAN) number MITRE gives you as a public id.")] : null),
+    card("Your country", "The rules that apply to vulnerability and exploit research depend on where you are. This is filled in from your Profile when you open the page from PTorrent.", h("h3", {}, req("Where are you?")), sel,
+      S.country ? h("div", { class: "note info" }, h("b", {}, `${PT.flagOf(S.country)} ${cname(S.country)}: `), PT.countryNote(S.country)) : null,
+      h("label", { class: "check", style: "margin-top:12px" }, (() => { const i = h("input", { type: "checkbox" }); i.checked = S.jurisdiction_ack === true; i.addEventListener("change", () => { S.jurisdiction_ack = i.checked; changed(); }); return i; })(),
+        h("span", {}, "I have considered the law that applies where I am and where this may be shared.", h("div", { class: "help" }, "A record that you did, not legal clearance. PTorrent cannot clear a seed for another country.")))),
+  ];
+}
 const VIEWS = {
   basics() {
     const cards = Object.entries(PT.TYPES).map(([k, [nm, d]]) => h("button", { type: "button", class: "pick", "aria-pressed": String(S.type === k), onclick: () => { S.type = k; step = Math.min(step, stepList().length - 1); changed(); render(); } }, h("b", {}, nm), h("span", {}, d)));
     const sw = Object.entries(PT.COLORS).map(([k, c]) => h("button", { type: "button", class: "sw", title: k, "aria-label": k, "aria-pressed": String(S.color === k), style: `background:${c}`, onclick: () => { S.color = k; changed(); render(); } }));
     const auto = `monad_${PT.slug(S.name, 32)}.bin`;
     return [card("What are you making?", "Pick the kind of file. You can change it later; fields that do not apply are simply left out.", h("div", { class: "cards" }, cards)),
+      card("Is this cybersecurity work?", "Vulnerability or exploit research, malware, breach or credential data, adversarial or poisoned data.",
+        toggle("cyber", "Cybersecurity", "The Safety questions become required: the file cannot be created until they are answered (marking, responsible-disclosure status, and your country).", () => { changed(); render(); })),
       card("Name it", null, field("Name", "shown on the card", text("name", { ph: "e.g. Wave mechanics corpus" })),
         field("One sentence", "what this file does or describes", area("description", { ph: "e.g. Wikipedia pages on wave equations, studied for the physics bin." })),
         h("label", { class: "f" }, "Colour", h("small", {}, " — the card accent")), h("div", { class: "swatches" }, sw),
@@ -550,7 +624,7 @@ const VIEWS = {
     if (kept) out.push(h("div", { class: "note" }, h("b", {}, "This file already carries a security block "), `(level ${S.securityKeep.level ?? 0}, TLP ${PT.tlpOf(S.securityKeep)}). `,
       S.keepSecurity ? "It is kept exactly as it is." : "You chose to work it out again from the questions below: the old block will be replaced.", h("div", { style: "margin-top:8px" },
         h("button", { type: "button", onclick: () => { S.keepSecurity = !S.keepSecurity; changed(); render(); } }, S.keepSecurity ? "Re-derive from the questions" : "Keep the existing block"))));
-    if (kept && S.keepSecurity) return out;
+    if (kept && S.keepSecurity) return [...out, ...(S.cyber ? cyberCards() : [])];
     const hz = new Set(S.hazards); const boxes = Object.entries(PT.HAZARDS).map(([k, d]) => { const i = h("input", { type: "checkbox" }); i.checked = hz.has(k);
       i.addEventListener("change", () => { i.checked ? hz.add(k) : hz.delete(k); S.hazards = [...hz]; changed(); render(); }); return h("label", { class: "check" }, i, h("span", {}, d)); });
     out.push(card("Does this dataset, or its evaluation output, do any of these?", "Tick what applies. Nothing ticked means public (level 0, TLP:CLEAR) and no security block is written.", ...boxes));
@@ -570,6 +644,7 @@ const VIEWS = {
       field("ATLAS techniques", "AML.Txxxx", chips(getArr("atlas_techniques"), setArr("atlas_techniques"), "AML.T0019", (s) => (/^AML\.T\d{4}(\.\d{3})?$/.test(s) ? null : "AML.Txxxx"))),
       field("Mitigations applied", "AML.Mxxxx", chips(getArr("atlas_mitigations"), setArr("atlas_mitigations"), "AML.M0007", (s) => (/^AML\.M\d{4}$/.test(s) ? null : "AML.Mxxxx"))), field("Note", null, text("atlas_note"))));
     if (hz.has("credentials")) out.push(card("Credentials or breach data", "A lawful basis should be stated.", field("Lawful basis", null, text("lawful_basis"))));
+    if (S.cyber) out.push(...cyberCards());
     const r = PT.build(S); const sec = r.doc.security;
     out.push(h("div", { class: "note " + (sec ? "" : "ok") }, h("b", {}, "Result: "), sec ? `level ${sec.level ?? 0} · ${sec.classification || "public"} · TLP:${PT.tlpOf(sec)}` : "public · level 0 · TLP:CLEAR (no security block)",
       ...r.warnings.map((w) => h("div", { class: "msg warn" }, "⚠ " + w))));
@@ -634,7 +709,11 @@ function fromDoc(doc) {                                   // a loaded file -> fo
   n.crawl = PT.clone(doc.crawl || {}); delete n.crawl.seeds; n.source = PT.clone(doc.source || {}); n.data_model = PT.clone(doc.data_model || {}); n.phonebook = PT.clone(doc.phonebook || {});
   const ev = PT.clone(doc.evaluation || {}); delete ev.j_expr_cols; delete ev["σ_table"]; ev.method = ev.j_expr ? "j_expr" : ev.j_col ? "j_col" : ev.j_num_col ? "j_num_col" : ev.fn ? "fn" : "j_expr"; n.evaluation = ev;
   n.resources = PT.clone(doc.resources || {}); n.seed_listing = (doc.distribution || {}).seed_listing || "off"; n.trackers = [...((doc.distribution || {}).trackers || [])];
-  if (PT.isObj(doc.security) && Object.keys(doc.security).length) { n.securityKeep = PT.clone(doc.security); n.keepSecurity = true; }
+  if (PT.isObj(doc.security) && Object.keys(doc.security).length) {
+    n.securityKeep = PT.clone(doc.security); n.keepSecurity = true; const sc = doc.security;
+    if (sc.track === "cybersecurity") { n.cyber = true; n.cyber_tlp = (sc.labels || {}).tlp || ""; n.disc_status = (sc.disclosure || {}).status || ""; n.disc_cve = (sc.disclosure || {}).cve_id || "";
+      n.disc_reported = (sc.disclosure || {}).reported_on || ""; n.country = (sc.jurisdiction || {}).researcher_country || ""; n.jurisdiction_ack = (sc.jurisdiction || {}).acknowledged === true; }
+  }
   return n;
 }
 function openText(t, why) { try { S = fromDoc(JSON.parse(t)); step = 0; store.set(JSON.stringify(S)); render(); toast(`Opened ${why}${S.raw.ptorrent_version && S.raw.ptorrent_version !== "1.2" ? ` (version ${S.raw.ptorrent_version}: it will be saved as 1.2)` : ""}`); }
@@ -644,7 +723,8 @@ function startOver() { if (!confirm("Start a new file? The current draft will be
 // ── frame ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 function render() {
   const L = stepList(); step = Math.max(0, Math.min(step, L.length - 1));
-  $("#steps").replaceChildren(...L.map((s, i) => h("button", { type: "button", class: "small", "aria-current": i === step ? "step" : null, onclick: () => { step = i; render(); window.scrollTo(0, 0); } }, h("span", { class: "n" }, i + 1), s.t)));
+  const bad = S.cyber && PT.validate(PT.build(S).doc).errors.some((e) => /security|cybersecurity|disclosure|jurisdiction|tlp/i.test(e.msg));
+  $("#steps").replaceChildren(...L.map((s, i) => h("button", { type: "button", class: "small" + (s.id === "safety" && bad ? " bad" : ""), "aria-current": i === step ? "step" : null, onclick: () => { step = i; render(); window.scrollTo(0, 0); } }, h("span", { class: "n" }, i + 1), s.t)));
   $("#view").replaceChildren(...VIEWS[L[step].id]());
   $("#back").disabled = step === 0; const last = step === L.length - 1; $("#next").textContent = last ? "Save .ptorrent" : "Next ›"; refresh();
 }
@@ -662,12 +742,17 @@ try { const t = localStorage.getItem("ptorrent.theme"); if (t) document.document
 document.body.append(Object.assign(h("input", { type: "file", id: "open", accept: ".ptorrent,.peval,.json,application/json", hidden: true }), {}));
 $("#open").addEventListener("change", async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) openText(await f.text(), f.name); });
 window.addEventListener("beforeunload", () => store.set(JSON.stringify(S)));
+async function prefillCountry() {                        // opened from ptorrentd: the profile's country fills the question in (never overwrites an answer)
+  let tok = null; try { tok = sessionStorage.getItem("ptorrent.token"); } catch {}
+  if (!tok || S.country) return;
+  try { const r = await fetch("api/profile", { headers: { "X-PTorrent-Token": tok } }); if (r.ok) { const c = (await r.json()).country; if (c && PT.COUNTRY_CODES.has(c) && !S.country) { S.country = c; changed(); } } } catch {}
+}
 (function boot() {
   const d = store.get(); let prev = null; try { prev = d && JSON.parse(d); } catch {}
   if (prev && (prev.name || prev.seeds?.length || prev.description)) { S = Object.assign(fresh(), prev);
     $("#view").replaceChildren(card("Continue where you left off?", `A draft called “${S.name || "untitled"}” is saved on this device.`, h("div", { class: "row" }, h("button", { class: "primary", type: "button", onclick: () => render() }, "Continue the draft"), h("button", { type: "button", onclick: () => { S = fresh(); store.del(); render(); } }, "Start fresh"))));
-    $("#steps").replaceChildren(); $("#status").textContent = ""; return; }
-  render();
+    $("#steps").replaceChildren(); $("#status").textContent = ""; prefillCountry(); return; }
+  render(); prefillCountry().then(() => { if (stepList()[step] && stepList()[step].id === "safety") render(); });
 })();
 </script>
 </body>
