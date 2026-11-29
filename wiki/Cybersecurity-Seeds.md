@@ -1,6 +1,6 @@
 # Cybersecurity Seeds: disclosure hold, CVE check, and the law
 
-**Status: DESIGN agreed with Cody 2026-11-29 (Yoga Claude); the core fields, the check and the create page are being built from this page.**
+**Status: BUILT 2026-11-29 (Yoga Claude) in the core (main), the web daemon and the Create/Profile/Seeding pages (branch web-api, not pushed); the design is Cody's, section 3 is what was built.**
 Amends [Responsible-Disclosure-Protocol.md](Responsible-Disclosure-Protocol.md) (RDOP v1.0) and [Security-Classification.md](Security-Classification.md); it does not replace them.
 **Nothing here is legal advice.** It records what the cited sources say, how well each was verified, and what PTorrent does about it. Check the
 law that applies to you, in the country you are in, with counsel.
@@ -50,57 +50,71 @@ the CVE User Registry). **There is no ORCID or other external identifier field.*
 `{"error":"CVE_RECORD_DNE"}`. **A reserved, unpublished ID was not available to test**, so PTorrent cannot tell "reserved, awaiting disclosure" from "never
 assigned": both read as "not published yet".
 
-## 3. What PTorrent does
+## 3. What PTorrent does (as built, 2026-11-29)
 
-### 3.1 Two new fields in `security` (additions to spec v1.2; old files stay valid)
+**The split (Cody's decision):** creating a `.ptorrent` only **assigns labels**. The **seeding engine** holds the seed and releases it. Nothing is tracked
+over time: there is no polling and no disclosure state machine in the file; the engine confirms once, when the researcher asks to seed.
+
+### 3.1 Labels in `security` (additions to spec v1.2; old files stay valid)
 
 ```json
 "security": {
   "track": "cybersecurity",
-  "disclosure": { "status": "in_progress", "cve_id": "", "reported_on": "2026-11-20",
-                  "checked": { "at": "...", "state": "PUBLISHED", "match": "orcid" } },
-  "jurisdiction": { "researcher_country": "US", "acknowledged": true },
-  "level": 3, "classification": "dual-use", "labels": { "tlp": "AMBER+STRICT" }, "contact_orcid": "0000-0002-1825-0097"
+  "disclosure": { "status": "in_progress", "cve_id": "CVE-2026-12345", "reported_on": "2026-11-20" },
+  "jurisdiction": { "researcher_country": "DE", "acknowledged": true },
+  "labels": { "tlp": "GREEN" }
 }
 ```
 
-* `track`: `general` (default) or `cybersecurity`. Chosen on the Basics page.
-* `disclosure.status`: `not_applicable`, `in_progress` (responsible disclosure under way: **the file is held**), or `released`.
-* `jurisdiction`: the researcher's country (ISO 3166-1 alpha-2) and an explicit acknowledgement that applicable law was considered. A recorded acknowledgement, not legal clearance.
+* `track`: `general` (default) or `cybersecurity`, chosen on the Create page's Basics step.
+* `disclosure.status`: `not_applicable` or `in_progress`. **A file can never say `released`**: the parser refuses it, because release is the engine's decision.
+  `cve_id` and `reported_on` are written only while a disclosure is in progress; the CVE id is added when the CVE Numbering Authority assigns one.
+* `jurisdiction`: the researcher's country (ISO 3166-1 alpha-2) and an acknowledgement that applicable law was considered. A record that the researcher did so, not legal clearance.
 
-### 3.2 Rules (enforced by the core at parse, mirrored by the create page)
+### 3.2 Rules
 
-1. `track: cybersecurity` **requires** an explicit `security.labels.tlp`, a `disclosure.status`, and `jurisdiction` with a country and `acknowledged: true`. The page makes these questions mandatory.
-2. `disclosure.status: in_progress` **blocks** pre-flight (job start) and `seed()` with `E_EMBARGO`. `embargo_until` keeps working unchanged as a date backstop.
-3. `disclosure.status: released` requires a `cve_id` and a recorded check whose `state` is `PUBLISHED`.
-4. `cve_id` must match `CVE-YYYY-NNNN+` (already checked in `labels`; `security.disclosure.cve_id` is checked the same way).
+1. **At creation and at parse** (`ptfile`, mirrored by the Create page): `track: cybersecurity` **requires** an explicit `security.labels.tlp`, a `disclosure.status`, and a
+   `jurisdiction` with a valid country and `acknowledged: true`. The page makes these answers mandatory and will not save without them. The cybersecurity track can
+   only **raise** a marking (the strictest of the chosen TLP and what the hazard questions derive), and never lowers a loaded file's block.
+2. **At seeding** (`Engine.seed`): a seed whose job's file says `in_progress` is refused with `E_EMBARGO` until released. **Pre-flight and `add` are not affected**:
+   the researcher can still add the file and run their own evaluation. The existing date embargo (`embargo_until`) is unchanged.
+3. **Release** (`Engine.disclosure_check(file_hash, name)`): the engine runs the check below; on success it records the release in its **own table**
+   (`disclosure_releases`), deliberately not in the user-editable `config` store (a `config_set` could otherwise forge one), and emits `DISCLOSURE_RELEASED`.
+   The release survives a restart. A failed check keeps the hold and says why.
 
-### 3.3 The check (Check CVE)
+### 3.3 The check (the Check CVE button on the Seeding page)
 
-Shown when "responsible disclosure in progress" is ticked and a CVE id is entered. It does exactly this, with a Mozilla user agent, 15 s timeout, 2 MB cap, and only
-two fixed hosts (the id and the iD are validated before any request, so a user cannot steer it elsewhere):
+Mozilla user agent, 15 s timeout, 2 MB cap, two fixed hosts only (the CVE id and the ORCID iD are validated against strict patterns **before** they are placed in a URL):
 
-1. `GET https://cveawg.mitre.org/api/cve/<id>`. **404 or not PUBLISHED: still waiting, the hold stays.** PUBLISHED: continue.
-2. Match the researcher to the record, strongest first:
-   * **orcid**: a DOI or URL in the record's `references` also appears in the ORCID public **works** list of the profile's iD (`https://pub.orcid.org/v3.0/<iD>/works`).
-     Two independent public statements agree; this is the only match that uses ORCID, because the CVE record has no ORCID field.
-   * **name**: the profile name appears in `credits[].value`. Weak (free text), recorded as such.
-   * **none**: no match: the hold stays, with the reason shown.
-3. On `orcid` or `name`: `disclosure.checked = {at, state, match}` and `status` becomes `released`; the seed is allowed. The match level is recorded so a stricter profile (Legal) can require `orcid`.
+1. `GET https://cveawg.mitre.org/api/cve/<id>`. 404 or not `PUBLISHED`: **still held**, with the reason (reserved-awaiting-disclosure and never-assigned cannot be told apart).
+2. Match the researcher, strongest first:
+   * **orcid**: a DOI or URL in the record's `references` also appears in the public **ORCID works** of the engine's identity (the CVE record has no ORCID field).
+   * **name**: the profile name (family name plus given name or initial) appears in one `credits[].value`. Weak; recorded as `name`. If the ORCID list cannot be read the check says so and still tries the name.
+   * **none**: the hold stays: "nothing links it to you".
+3. `orcid` or `name` on a `PUBLISHED` record releases the seed.
 
-**Limits, stated plainly.** The file is JSON: a determined author can edit `status` by hand, exactly as a date embargo can be edited. The hold is a declared, checkable
-safety state, not a lock; a receiving node re-runs the check. It protects against accidental early release and gives an auditable trail (the release is a signed
-`DISCLOSE` once the custody chain v2 exists). The name match can be fooled by a common name.
+**Tested 2026-11-29 against the real public service:** an id that does not exist stays held; a real published record with no link to the researcher stays held; a
+name that appears in the record's credits releases (match `name`). The ORCID-works path is covered by tests with recorded shapes, not yet by a real researcher's record.
 
-### 3.4 Relation to RDOP v1.0 (to review with Cody; RDOP not edited here)
+**Limits, stated plainly.** The file is JSON and the engine is local software: a determined owner can edit either, exactly as a date embargo can be bypassed. The hold is a
+declared, checkable safety state with an audit trail (a signed `DISCLOSE` on the custody chain once v2 exists), not a lock. The name match can be fooled by a common name.
 
-* RDOP's state machine (CLASSIFIED, NOTIFIED, embargo, DISCLOSED, PUBLIC) stays. This page changes what **ends** the embargo: CVE publication plus a match, instead of a calendar date.
-* RDOP §5.1 lists `cve@mitre.org`, `vuln@cisa.dhs.gov`, `nvd@nist.gov`, `vulnreport@cert.org` as submission addresses. MITRE's current CNA-LR page directs requests to
-  its **web form**, so that row needs re-checking against each agency's current page before anyone relies on it.
-* RDOP Appendix A cites "NIST IR 8388" as a vulnerability disclosure guide. That number was **not checked** here; the NIST disclosure guideline actually read for this page is **SP 800-216** (below). Confirm the citation.
+### 3.4 Country
+
+* The **Profile** has a country drop-down (ISO 3166-1). Choosing one **assigns its Unicode flag**: the flag is derived from the code (each letter becomes the matching
+  regional-indicator letter) and is **never stored**, so it cannot disagree with the code. The country is shared with peers by default and can be hidden.
+* The Create page prefills the researcher's country from the Profile and shows a short reading note for it (section 5) beside the acknowledgement.
+* **"Officially confirmed, depending on the country of origin" (Cody, last instruction):** the check today confirms against the CVE Program's public record, which every
+  country's CNAs publish to, and MITRE is the CNA of last resort for all. It states in its result that whether a *national* body must also confirm is not decided and is not
+  checked. Which authority counts as official for which country is an open decision (section 6).
+
+### 3.5 Relation to RDOP v1.0 (to review with Cody; RDOP not edited here)
+
+* RDOP's state machine (CLASSIFIED, NOTIFIED, embargo, DISCLOSED, PUBLIC) stays as the long-form protocol. What is built here is narrower: labels in the file, one confirmation at seeding.
+* RDOP §5.1 lists `cve@mitre.org`, `vuln@cisa.dhs.gov`, `nvd@nist.gov`, `vulnreport@cert.org` as submission addresses. MITRE's current CNA-LR page directs requests to its **web form**, so that row needs re-checking against each agency's current page before anyone relies on it.
+* RDOP Appendix A cites "NIST IR 8388" as a vulnerability disclosure guide. That number was **not checked** here; the NIST disclosure guideline actually read for this page is **SP 800-216** (section 4). Confirm the citation.
 * RDOP §5.2 says MITRE "holds in RESERVED state during embargo". That matches 4.2.4/4.5.1.4 only in outline: an assigned ID obliges disclosure, and publication follows disclosure.
-* **One-click CVE submission (next task):** an individual researcher has no API to *request* an ID from MITRE; the route is the web form. A one-click function can
-  prepare and pre-fill the submission and keep the evidence, not submit as a CNA. To be confirmed when it is designed.
+* **One-click CVE submission (next task):** an individual researcher has no API to *request* an ID from MITRE; the route is the web form. A one-click function can prepare and pre-fill the submission and keep the evidence, not submit as a CNA. To be confirmed when it is designed.
 
 ## 4. NIST and the standards
 
@@ -135,10 +149,12 @@ Export-control review is explicitly outside PTorrent (RDOP §1.2; Security-Class
 
 ## 6. Open points
 
-1. Does "waiting for CVE posted" mean the **hold status in the file** (what is built) or also a **public notice** in the phonebook with the researcher's ORCID? The second needs the phonebook to carry a hold marker.
-2. Name-only match: allow release, or require `orcid`? Built as: allow, recorded; the Legal profile requires `orcid`.
-3. A reserved-but-unpublished ID cannot be seen through the public API: confirm with a real reserved ID, ideally the one Cody is waiting on.
-4. The country table: lawyer review; add Canada, Australia, Japan, India and others once sourced.
-5. The RDOP corrections in 3.4.
+1. **What counts as "officially confirmed" for each country** (Cody): the CVE record only, or also a national CSIRT / coordinator confirmation (NIS2 Art. 12 states) that is not public and so cannot be checked online? If the latter, a confirmation reference the researcher holds can only be an attestation, not a verification.
+2. Does "waiting for CVE posted" also mean a **public notice** in the phonebook (with the researcher's ORCID)? Built: the hold label in the file and in the artifact view only.
+3. Name-only match: allow release (built, recorded as `name`) or require `orcid`? The Legal profile should require `orcid`.
+4. A reserved-but-unpublished ID cannot be seen through the public API: confirm with the real reserved ID being waited on.
+5. The country table (section 5): lawyer review; more countries once sourced; a seeder's own country is not covered.
+6. The RDOP corrections in 3.5.
+7. The engine verb exists in the core; curses and Android faces do not call it yet.
 
 *Sources fetched or read 2026-11-29:* CNA Rules v4.2.1 PDF; RBP Policy v2.0.0 PDF; NIST SP 800-216 PDF; cveawg.mitre.org API responses; CVE Record Format JSON; MITRE CNA-LR pages (via fetch agent). Search-result sources are marked [SEARCH] above and are listed by name there.
