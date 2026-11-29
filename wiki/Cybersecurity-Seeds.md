@@ -97,10 +97,12 @@ Mozilla user agent, 15 s timeout, 2 MB cap, two fixed hosts only (the CVE id and
 **Tested 2026-11-29 against the real public service:** an id that does not exist stays held; a real published record with no link to the researcher stays held; a
 name that appears in the record's credits releases (match `name`). The ORCID-works path is covered by tests with recorded shapes, not yet by a real researcher's record.
 
-**Assignment versus publication (known mismatch, to be fixed).** The request is to wait for *assignment*. An assigned-but-unpublished ID has no public record, so the check
-above, which needs a PUBLISHED record, is **stricter than the request** and could hold a seed after the researcher is entitled to share. Proposed: the researcher can
-also release on *assignment*, as an **attestation** (the assigned CVE id, entered from MITRE's notice, recorded as `match: attested`), kept distinct from a verified release.
-The engine cannot verify assignment itself: the portal that shows it needs the researcher's own login.
+**Assignment versus publication (built 2026-11-29).** The request being followed is to wait for *assignment*, not publication. An assigned-but-unpublished ID has no public record,
+so the verified check above is stricter than the request. The researcher can therefore also release on *assignment* as an **attestation**:
+`Engine.disclosure_attest(file_hash, cve_id)` (the **I have a CVE ID** button on the Seeding page). It takes the assigned id from MITRE's notice, makes **no network call**, validates
+the id, requires it to equal the file's id if the file records one, and records `match: attested`: not verified, because the portal that shows an assignment needs the researcher's own login.
+An attestation **never replaces a verified release**; a later successful Check CVE **replaces an attested one** with a verified one; a failed check (the usual case just after assignment:
+not published yet) leaves the attested release in place. A file that predates the assignment can be verified later with the attested id.
 
 **Limits, stated plainly.** The file is JSON and the engine is local software: a determined owner can edit either, exactly as a date embargo can be bypassed. The hold is a
 declared, checkable safety state with an audit trail (a signed `DISCLOSE` on the custody chain once v2 exists), not a lock. The name match can be fooled by a common name.
@@ -155,7 +157,7 @@ Export-control review is explicitly outside PTorrent (RDOP §1.2; Security-Class
 
 ## 6. Open points
 
-0. **Assignment, not publication (Cody):** accept an attested assignment as a release, recorded as such? (See 3.3.)
+0. ~~Assignment, not publication~~ **Settled and built:** an attested assignment releases, recorded as `attested` (see 3.3). Still open: whether the Legal profile should refuse `attested`.
 1. **What counts as "officially confirmed" for each country** (Cody): the CVE record only, or also a national CSIRT / coordinator confirmation (NIS2 Art. 12 states) that is not public and so cannot be checked online? If the latter, a confirmation reference the researcher holds can only be an attestation, not a verification.
 2. Does "waiting for CVE posted" also mean a **public notice** in the phonebook (with the researcher's ORCID)? Built: the hold label in the file and in the artifact view only.
 3. Name-only match: allow release (built, recorded as `name`) or require `orcid`? The Legal profile should require `orcid`.
