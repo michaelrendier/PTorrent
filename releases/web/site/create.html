@@ -1,0 +1,908 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Create a .ptorrent</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<!-- Create a .ptorrent (Cody 2026-11-29): one self-contained page, no network calls, phone first. It builds a v1.2 file from
+     forms and checks it with the SAME rules the core applies at parse (ptfile._validate, labels.validate, jexpr), plus advice.
+     The logic block below is pure (no DOM) so tests/test_create_page.py can run it against ptorrent_core and compare.
+     When opened from ptorrentd (a session token in this tab) "Check with the core" asks the core itself: the core is authoritative. -->
+<style>
+:root { /* Red & Blue: blue backgrounds, red borders, red as an accent (matches the app) */
+  --bg:#06063f; --panel:#0b0b66; --panel2:#12127f; --fg:#f4f4ff; --mut:#c0c0f5; --line:#ff0000; --acc:#ff5252; --sel:#1010ff;
+  --ok:#7ad37a; --warn:#f2c14e; --bad:#ff8f8f; color-scheme:dark; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --bg:#eef2f8; --panel:#fff; --panel2:#f4f7fc; --fg:#0b1d3a; --mut:#4d6180;
+  --line:#c9d5e8; --acc:#0a6fb3; --sel:#cfe3ff; --ok:#2e7d32; --warn:#8a5a00; --bad:#b3261e; color-scheme:light; } }
+:root[data-theme="darker-blue"] { --bg:#00001a; --panel:#030333; --panel2:#07074d; --fg:#e8e8ff; --mut:#a9a9f0; --line:#4d4dff; --acc:#7a8cff; --sel:#0a0a8c;
+  --ok:#7ad37a; --warn:#f2c14e; --bad:#ff9a9a; color-scheme:dark; }
+:root[data-theme="darker-red"] { --bg:#1a0000; --panel:#330303; --panel2:#4d0707; --fg:#ffe8e8; --mut:#f0a9a9; --line:#ff3a3a; --acc:#ff8a8a; --sel:#8c0a0a;
+  --ok:#7ad37a; --warn:#f2c14e; --bad:#ffb0b0; color-scheme:dark; }
+:root[data-theme="light"] { --bg:#eef2f8; --panel:#fff; --panel2:#f4f7fc; --fg:#0b1d3a; --mut:#4d6180; --line:#c9d5e8; --acc:#0a6fb3; --sel:#cfe3ff;
+  --ok:#2e7d32; --warn:#8a5a00; --bad:#b3261e; color-scheme:light; }
+* { box-sizing:border-box; }
+html, body { margin:0; background:var(--bg); color:var(--fg); }
+body { font:16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding-bottom:calc(76px + env(safe-area-inset-bottom)); }
+.mono, pre, code, .tag { font-family:ui-monospace, "DejaVu Sans Mono", Menlo, monospace; }
+header.top { position:sticky; top:0; z-index:5; background:var(--panel); border-bottom:1px solid var(--line); padding:8px 14px;
+  padding-top:calc(8px + env(safe-area-inset-top)); display:flex; align-items:center; gap:10px; }
+header.top h1 { font-size:17px; margin:0; flex:1; }
+nav.steps { display:flex; gap:6px; overflow-x:auto; padding:10px 14px 4px; scrollbar-width:thin; }
+nav.steps button { white-space:nowrap; flex:0 0 auto; }
+nav.steps button[aria-current="step"] { background:var(--sel); border-color:var(--acc); }
+nav.steps .n { color:var(--mut); font-size:12px; margin-right:4px; }
+nav.steps .bad::after { content:" ●"; color:var(--bad); } nav.steps .done::after { content:" ✓"; color:var(--ok); }
+main { max-width:1100px; margin:0 auto; padding:0 14px; display:grid; gap:16px; grid-template-columns:1fr; }
+@media (min-width: 960px) { main { grid-template-columns: minmax(0,1.1fr) minmax(0,.9fr); align-items:start; } aside#side { position:sticky; top:64px; } }
+section.card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; margin-top:12px; }
+h2 { font-size:18px; margin:0 0 4px; } h3 { font-size:15px; margin:18px 0 6px; color:var(--acc); }
+p.help, .help { color:var(--mut); font-size:14px; margin:4px 0 10px; }
+label.f { display:block; margin:12px 0 0; font-weight:600; } label.f small { font-weight:400; color:var(--mut); }
+input, select, textarea, button { font:inherit; color:var(--fg); }
+input[type=text], input[type=url], input[type=number], input[type=date], select, textarea { width:100%; min-height:44px; margin-top:4px;
+  background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+textarea { min-height:96px; resize:vertical; } textarea.code, input.code { font-family:ui-monospace, "DejaVu Sans Mono", monospace; font-size:15px; }
+input:focus, select:focus, textarea:focus, button:focus-visible { outline:2px solid var(--acc); outline-offset:1px; }
+button { min-height:44px; padding:8px 14px; background:var(--panel2); border:1px solid var(--line); border-radius:8px; cursor:pointer; }
+button:hover { border-color:var(--acc); } button:disabled { opacity:.45; cursor:default; }
+button.primary { background:var(--sel); border-color:var(--acc); font-weight:600; } button.small { min-height:34px; padding:4px 10px; font-size:14px; }
+.row { display:flex; gap:8px; align-items:flex-start; } .row > * { flex:1; } .row > .fix { flex:0 0 auto; }
+.cards { display:grid; gap:8px; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); margin-top:6px; }
+.pick { text-align:left; padding:10px; border-radius:10px; } .pick b { display:block; } .pick span { color:var(--mut); font-size:13px; }
+.pick[aria-pressed="true"] { background:var(--sel); border-color:var(--acc); }
+.swatches { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+.sw { width:44px; height:44px; border-radius:50%; border:3px solid transparent; padding:0; } .sw[aria-pressed="true"] { border-color:var(--fg); }
+.chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; } .chip { background:var(--panel2); border:1px solid var(--line); border-radius:99px; padding:4px 6px 4px 12px; font-size:14px; }
+.chip button { min-height:26px; padding:0 8px; border:0; background:none; }
+.check { display:flex; gap:10px; align-items:flex-start; margin:10px 0; } .check input { width:24px; height:24px; margin-top:2px; flex:0 0 auto; }
+.note { border-left:4px solid var(--warn); background:var(--panel2); padding:8px 12px; border-radius:0 8px 8px 0; margin:12px 0; font-size:14px; }
+.note.info { border-color:var(--acc); } .note.bad { border-color:var(--bad); } .note.ok { border-color:var(--ok); }
+.msg { margin:4px 0; font-size:14px; } .msg.err { color:var(--bad); } .msg.warn { color:var(--warn); } .msg.ok { color:var(--ok); }
+pre.json { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:10px; overflow:auto; max-height:70vh; font-size:13px; margin:0; white-space:pre-wrap; word-break:break-word; }
+.try { background:var(--panel2); border:1px dashed var(--line); border-radius:10px; padding:10px; margin-top:12px; }
+.face { display:inline-block; min-width:2em; text-align:center; background:var(--sel); border-radius:6px; padding:2px 10px; font-size:20px; font-weight:700; }
+details { margin-top:12px; } summary { cursor:pointer; font-weight:600; min-height:34px; padding:6px 0; }
+footer.bar { position:fixed; left:0; right:0; bottom:0; z-index:6; background:var(--panel); border-top:1px solid var(--line); display:flex; gap:8px;
+  padding:8px 14px calc(8px + env(safe-area-inset-bottom)); } footer.bar button { flex:1; } footer.bar .status { flex:2; align-self:center; font-size:13px; color:var(--mut); }
+a.btn { display:inline-flex; align-items:center; text-decoration:none; color:var(--fg); background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:4px 10px; min-height:34px; }
+a.btn:hover { border-color:var(--acc); }
+body.framed #back-app { display:none; }
+#libmodal { position:fixed; inset:0; z-index:20; background:rgba(0,0,0,.55); display:flex; align-items:flex-start; justify-content:center; padding:calc(16px + env(safe-area-inset-top)) 12px 12px; overflow:auto; }
+#libmodal[hidden] { display:none; }
+#libmodal .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; width:min(760px,100%); padding:14px; }
+.librow { display:flex; gap:8px; align-items:center; width:100%; text-align:left; margin-top:6px; }
+.librow .nm { flex:1; min-width:0; } .librow .nm b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .librow .nm span { color:var(--mut); font-size:13px; }
+.mark-ok { color:var(--ok); } .mark-bad { color:var(--bad); }
+.toast { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(90px + env(safe-area-inset-bottom)); background:var(--sel); border:1px solid var(--acc); padding:10px 16px; border-radius:10px; z-index:9; max-width:90vw; }
+.toast.bad { border-color:var(--bad); }
+</style>
+</head>
+<body>
+<header class="top"><a id="back-app" class="btn small" href="./" title="Back to PTorrent">‹ PTorrent</a><h1 id="ttl">Create a .ptorrent</h1><button class="small" id="libbtn" title="Open a .ptorrent that already exists, to look at or change it">Library</button><button class="small" id="theme" title="theme">◐</button></header>
+<nav class="steps" id="steps" aria-label="steps"></nav>
+<main><div id="view"></div><aside id="side"></aside></main>
+<div id="libmodal" hidden role="dialog" aria-label="Library"><div class="panel"><div class="row" style="align-items:center"><h2 style="margin:0">Library</h2><button class="small fix" type="button" onclick="document.getElementById('libmodal').hidden=true">Close ×</button></div><div id="libbody"></div></div></div>
+<footer class="bar"><button id="back">‹ Back</button><div class="status" id="status"></div><button class="primary" id="next">Next ›</button></footer>
+
+<script id="pt-logic">
+// ════ LOGIC (pure: no DOM). Mirrors ptorrent_core: ptfile._validate, labels.validate, jexpr, wizard.build, sigma.classify. ════
+const PT = (() => {
+"use strict";
+// CITED: spec/ptorrent-format-v1.2.md §6.4 and ptorrent_core/sigma.py ("fixed constants — do not tune"). Nothing here is chosen.
+const D_STAR = 0.246, OMEGA_ZS = 0.5671432904097838;
+const TYPES = {
+  corpus:     ["Corpus", "A list of web pages to read and study into a bin (a checkpoint file)."],
+  dataset:    ["Dataset", "Structured data pulled from an API or archive."],
+  transfer:   ["Transfer", "Carry on learning from an earlier bin (transfer-learning chain)."],
+  evaluation: ["Evaluation", "How to measure a dataset: your J-ratio and σ-face method, run where the data lives."],
+  phonebook:  ["Phonebook entry", "A catalogue entry that points to a dataset."],
+};
+const COLORS = { gold:"#d4af37", blue:"#4a86e8", red:"#e05252", green:"#4caf70", purple:"#9b6bdb", cyan:"#3cc4e0", orange:"#f0902f", silver:"#aab4c0" };
+const SOURCE_MODES = ["rest","tap_adql","file_list","zip","stream","s3_fits","fits","fits_table","hdf5","votable","mrt","github_repo"];
+const DATA_TYPES = ["catalog","spectral_cube","image_2d","spectral_1d","multiband_catalog","time_series","rotation_curve","simulation_snapshot"];
+const TLPS = ["CLEAR","GREEN","AMBER","AMBER+STRICT","RED"];
+const HAZARD_CLASSES = ["crypto-attack-vector","exploit-code","malware-sample","credential-dump","poisoned-dataset","adversarial-benchmark",
+  "side-channel-measurement","pre-publication-vuln","pii","phi","financial-records"];
+const HAZARDS = {                                         // verbatim from wizard.HAZARDS
+  crypto_exploitable: "reveals exploitable structure in a deployed crypto system",
+  exploit_code: "contains exploit code / malware / attack tooling",
+  credentials: "contains credentials, keys, or breach data",
+  poisonable: "poisonable training/eval set, or a known-poisoned / adversarial dataset",
+  side_channel: "side-channel / HSM / hardware-attack measurements",
+  prepub_vuln: "pre-publication vulnerability research",
+};
+const FN_TABULAR = ["σ_face_bao_residual","σ_face_rotation_curve","σ_face_spectral","σ_face_cmb_residual","σ_face_photometric","σ_face_multiband","σ_face_cmb_peaks"];
+const FN_IMAGE = { img_brightness_ratio:"mean(foreground) / mean(background), Otsu split: bright subject on dark field ⇒ large J",
+  img_foreground_area_ratio:"foreground px / background px: how much of the frame the subject fills",
+  img_entropy_ratio:"Shannon entropy(histogram) / log2(bins): texture / information density, in [0,1]",
+  img_edge_density_ratio:"edge px / interior px (Sobel ≥ edge_threshold): structural busyness",
+  img_gradient_energy_ratio:"Σ|∇I| / Σ I: total local contrast normalised by brightness" };
+const COUNTRY_CODES = new Set("AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW".split(" "));      // ISO 3166-1 alpha-2, the same 249 as ptorrent_core/countries.py (a test compares them)
+const flagOf = (c) => (typeof c === "string" && COUNTRY_CODES.has(c) ? String.fromCodePoint(...[...c].map((ch) => 0x1F1E6 + ch.charCodeAt(0) - 65)) : "");   // derived, never stored
+const TLP_ORDER = ["CLEAR","GREEN","AMBER","AMBER+STRICT","RED"];
+const strictest = (a, b) => [a, b].filter((x) => TLP_ORDER.includes(x)).sort((x, y) => TLP_ORDER.indexOf(y) - TLP_ORDER.indexOf(x))[0];
+const EU = new Set("AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE".split(" "));
+const NOTE_END = " Not legal advice: sources and how well each was verified are in wiki/Cybersecurity-Seeds.md, section 5.";
+const COUNTRY_NOTES = {                                    // short reading notes, each from a source marked in the wiki page; they need a lawyer's review
+  US: "DOJ's 2022 CFAA policy asks federal prosecutors to decline good-faith security research; it does not bind courts, states or civil claims. DMCA §1201 and export controls (EAR 4A005/4D004, 4E001.c, with a vulnerability-disclosure carve-out) also matter.",
+  DE: "§202c StGB (the 'hacker paragraph') criminalises preparatory acts such as making or sharing suitable tools. A reform proposal is reported; its enactment is not confirmed.",
+  GB: "The Computer Misuse Act 1990 has no good-faith research defence. Reform has been announced; no confirmation that a defence has passed.",
+  BE: "Belgium has a national safe-harbour framework for ethical hackers run with the national CSIRT, conditional on notification and strict requirements.",
+  NL: "Dutch practice is prosecutorial policy (responsible disclosure within the guidelines is not prosecuted), not a statutory exemption.",
+  PT: "Portugal amended its cybercrime law in 2025 to protect good-faith security research.",
+  MT: "Researchers have been charged under Malta's Computer Misuse Act over a reported flaw: do not assume protection.",
+};
+const countryNote = (c) => !c ? "" : (COUNTRY_NOTES[c] || (EU.has(c) ? "NIS2 Article 12: each EU Member State designates a national CSIRT as coordinator for vulnerability disclosure; find out which one yours is, and whether national law protects research." : "No note for this country yet. The law differs by country: check yours.")) + NOTE_END;
+const RESOLUTION = ["declared_api","known_api","sitemap","feed","html"];
+const CRAWL_DEFAULTS = { resolution: RESOLUTION,
+  scope: { allow_hosts:[], allow_paths:[], deny_paths:[], max_depth:0, max_pages:500, same_host_only:true, follow:"none" },
+  politeness: { respect_robots:true, on_robots_unreachable:"allow", default_delay_s:1.0, max_delay_s:30.0, max_concurrent_per_host:1,
+    global_concurrency:8, jitter:true, obey_retry_after:true, accept_language:"en", send_from_header:true },
+  http: { timeout_s:15, max_bytes_per_page:2000000, range_resume:true, conditional:true, cache:"etag" } };
+const SIGMA_TABLE = { "½":"causality", "1":"Yang-Mills", "2":"gravity", "∞":"BH interior" };
+
+const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const slug = (t, n = 48) => (String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")).slice(0, n) || "untitled";
+const setdefault = (o, k, v) => { if (!(k in o)) o[k] = v; return o[k]; };
+const truthy = (v) => Array.isArray(v) ? v.length > 0 : isObj(v) ? Object.keys(v).length > 0 : !!v;
+function clean(v) {                                       // drop empty text, null, NaN, empty lists and objects; keep false and 0
+  if (Array.isArray(v)) return v.map(clean).filter((x) => x !== undefined);
+  if (isObj(v)) { const o = {}; for (const [k, x] of Object.entries(v)) { const c = clean(x); if (c !== undefined) o[k] = c; } return Object.keys(o).length ? o : undefined; }
+  if (v === "" || v === null || v === undefined || (typeof v === "number" && Number.isNaN(v))) return undefined;
+  return v;
+}
+
+// ── j_expr: the same grammar, the same NaN discipline, the same refusals as ptorrent_core/jexpr.py ───────────────────────────
+// History: the core's tokenizer used to refuse exponent notation ("1e-3"); found by this page's cross-check on 2026-11-29 and fixed in the
+// core the same day (jexpr.py, as libptorrent's parse_number always did). The test suite compares the two on exponent literals.
+const FUNCS1 = { sqrt:(x)=>x>=0?Math.sqrt(x):NaN, abs:Math.abs, log:(x)=>x>0?Math.log(x):NaN, log10:(x)=>x>0?Math.log10(x):NaN, exp:Math.exp };
+const FUNCS2 = { max:Math.max, min:Math.min };
+const CONSTS = { pi: Math.PI, e: Math.E };
+function tokenize(src) {
+  const re = /(\d+\.\d+|\.\d+|\d+\.?)([eE][+-]?\d+)?|(\*\*)|([+\-*\/(),])|([A-Za-z_][A-Za-z0-9_]*)|(\s+)/y;
+  const out = []; let pos = 0;
+  while (pos < src.length) {
+    re.lastIndex = pos; const m = re.exec(src);
+    if (!m) throw new Error(`col ${pos}: unexpected character '${src[pos]}'`);
+    pos = re.lastIndex;
+    if (m[1] !== undefined) out.push(["num", m[0]]);                // digits, optional fraction, optional exponent (backs off when no digits follow, as in C)
+    else if (m[3]) out.push(["pow", "**"]); else if (m[4]) out.push(["op", m[4]]); else if (m[5]) out.push(["ident", m[5]]);
+  }
+  return out;
+}
+function parseExpr(src) {
+  const t = tokenize(String(src)); let i = 0;
+  const peek = () => (i < t.length ? t[i] : [null, null]);
+  const next = () => { const x = peek(); i++; return x; };
+  const expect = (v) => { const x = next()[1]; if (x !== v) throw new Error(`expected '${v}', got '${x}'`); };
+  const expr = () => { let n = term(); while (peek()[1] === "+" || peek()[1] === "-") { const op = next()[1]; n = ["bin", op, n, term()]; } return n; };
+  const term = () => { let n = unary(); while (peek()[1] === "*" || peek()[1] === "/") { const op = next()[1]; n = ["bin", op, n, unary()]; } return n; };
+  const unary = () => { if (peek()[1] === "+" || peek()[1] === "-") { const op = next()[1]; return ["un", op, unary()]; } return power(); };
+  const power = () => { const b = primary(); if (peek()[0] === "pow") { next(); return ["bin", "**", b, unary()]; } return b; };
+  const primary = () => {
+    const [k, v] = next();
+    if (k === "num") return ["num", parseFloat(v)];
+    if (v === "(") { const n = expr(); expect(")"); return n; }
+    if (k === "ident") {
+      if (peek()[1] === "(") {
+        next(); const args = [];
+        if (peek()[1] !== ")") { args.push(expr()); while (peek()[1] === ",") { next(); args.push(expr()); } }
+        expect(")");
+        if (v in FUNCS1) { if (args.length !== 1) throw new Error(`${v}() takes 1 argument, got ${args.length}`); }
+        else if (v in FUNCS2) { if (args.length !== 2) throw new Error(`${v}() takes 2 arguments, got ${args.length}`); }
+        else throw new Error(`unknown function '${v}'`);
+        return ["call", v, args];
+      }
+      return ["var", v];
+    }
+    throw new Error(`unexpected token '${v}'`);
+  };
+  const ast = expr();
+  if (i !== t.length) throw new Error(`trailing tokens from '${peek()[1]}'`);
+  return ast;
+}
+function exprVars(ast, acc = new Set()) {
+  if (ast[0] === "var") { if (!(ast[1] in CONSTS)) acc.add(ast[1]); }
+  else if (ast[0] === "un") exprVars(ast[2], acc);
+  else if (ast[0] === "bin") { exprVars(ast[2], acc); exprVars(ast[3], acc); }
+  else if (ast[0] === "call") ast[2].forEach((a) => exprVars(a, acc));
+  return [...acc].sort();
+}
+const fin = (v) => (Number.isFinite(v) ? v : NaN);
+function evalExpr(ast, b) {
+  switch (ast[0]) {
+    case "num": return ast[1];
+    case "var": { const n = ast[1]; if (n in CONSTS) return CONSTS[n]; if (!(n in b)) throw new Error(`variable '${n}' was never bound`);
+      const v = b[n]; if (v === null || v === undefined || v === "") return NaN; const f = Number(v); return Number.isNaN(f) ? NaN : f; }
+    case "un": { const v = evalExpr(ast[2], b); return ast[1] === "-" ? -v : +v; }
+    case "bin": { const x = evalExpr(ast[2], b), y = evalExpr(ast[3], b);
+      switch (ast[1]) { case "+": return fin(x + y); case "-": return fin(x - y); case "*": return fin(x * y);
+        case "/": return y === 0 ? NaN : fin(x / y); case "**": return fin(x === 1 && Number.isNaN(y) ? 1 : Math.pow(x, y)); } break; }     // Python/C99: 1 ** NaN is 1; JavaScript says NaN. The core is the reference.
+    case "call": { const vals = ast[2].map((a) => evalExpr(a, b)); if (vals.some((v) => !Number.isFinite(v))) return NaN;
+      return fin((FUNCS1[ast[1]] || FUNCS2[ast[1]])(...vals)); }
+  }
+  throw new Error("corrupt AST");
+}
+function faceOf(j) {                                      // sigma.classify: total function, non-finite -> undefined
+  j = Number(j);
+  if (!Number.isFinite(j)) return "undefined";
+  if (j < D_STAR) return "∞";
+  if (j < 1.0) return "½";
+  if (j < 1.0 / D_STAR) return "1";
+  if (j < 1.0 / D_STAR + OMEGA_ZS) return "2";
+  return "∞";
+}
+
+// ── identifiers ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;                    // the core checks the SHAPE only; the page also warns on an impossible date
+function realDate(s) { const d = new Date(s + "T00:00:00Z"); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s; }
+function orcidOk(v) {
+  const m = /^(\d{4})-(\d{4})-(\d{4})-(\d{3}[0-9X])$/.exec(v || ""); if (!m) return false;
+  const d = (m[1] + m[2] + m[3] + m[4]).slice(0, 15); let t = 0;
+  for (const ch of d) t = (t + Number(ch)) * 2;
+  const c = (12 - (t % 11)) % 11; return (c === 10 ? "X" : String(c)) === v.slice(-1);
+}
+const DISCLOSURE_STATUSES = ["not_applicable", "in_progress"];
+const CWE = /^CWE-\d+$/, CAPEC = /^CAPEC-\d+$/, ATLAS_T = /^AML\.T\d{4}(\.\d{3})?$/, ATLAS_M = /^AML\.M\d{4}$/, CVSS = /^CVSS:[34]\.\d\//, CVE = /^CVE-\d{4}-\d{4,}$/;
+function validateLabels(l) {                              // labels.validate
+  const p = []; if (!isObj(l)) return ["labels must be an object"];
+  if (l.tlp !== undefined && l.tlp !== null && !TLPS.includes(l.tlp)) p.push(`tlp '${l.tlp}' not one of ${TLPS.join(", ")}`);
+  for (const [k, rx, nm] of [["cwe", CWE, "CWE-<n>"], ["capec", CAPEC, "CAPEC-<n>"]]) for (const v of l[k] || []) if (!rx.test(String(v))) p.push(`${k} entry '${v}' is not ${nm}`);
+  const a = l.atlas || {};
+  for (const v of a.techniques || []) if (!ATLAS_T.test(String(v))) p.push(`atlas technique '${v}' is not AML.Txxxx`);
+  for (const v of a.mitigations_applied || []) if (!ATLAS_M.test(String(v))) p.push(`atlas mitigation '${v}' is not AML.Mxxxx`);
+  for (const v of l.hazard_class || []) if (!HAZARD_CLASSES.includes(v)) p.push(`hazard_class '${v}' not in controlled vocab`);
+  const c = l.cvss || {};
+  if (truthy(c)) { if (c.vector && !CVSS.test(c.vector)) p.push(`cvss.vector '${c.vector}' does not start CVSS:3.x/ or CVSS:4.0/`);
+    if (c.score !== undefined && c.score !== null && !(Number(c.score) >= 0 && Number(c.score) <= 10)) p.push(`cvss.score ${c.score} out of range 0..10`); }
+  const cve = l.cve_id || (l.advisory || {}).cve_id; if (cve && !CVE.test(cve)) p.push(`cve_id '${cve}' is not CVE-YYYY-NNNN+`);
+  if (l.epss !== undefined && l.epss !== null && !(Number(l.epss) >= 0 && Number(l.epss) <= 1)) p.push(`epss ${l.epss} out of range 0..1`);
+  return p;
+}
+const tlpOf = (sec) => (!sec || !truthy(sec)) ? "CLEAR" : ((sec.labels || {}).tlp || ((sec.classification || "public") === "public" ? "CLEAR" : "AMBER"));
+
+// ── validate: errors flagged core:true are the core's own parse rules; core:false are the spec's "required" fields / sanity ────
+// evaluation.modules / evaluation.auto: the same rules as ptorrent_core/modules.py parse_module and ptfile._validate
+const MOD_NAME = /^[A-Za-z0-9_][A-Za-z0-9_ .\-]{0,79}$/, MOD_FILE = /^[A-Za-z0-9_][A-Za-z0-9_.\-]{0,63}$/;
+function moduleErrors(ev) {
+  const bad = []; const b = (m) => bad.push("evaluation.modules: " + m);
+  if ("auto" in ev && typeof ev.auto !== "boolean") bad.push("evaluation.auto must be true or false (run the evaluation automatically when the data has arrived)");
+  if (!("modules" in ev) || ev.modules === null || ev.modules === undefined) return bad;
+  if (!Array.isArray(ev.modules) || ev.modules.length > 32) { b("a list of up to 32 modules"); return bad; }
+  const names = [];
+  for (const d of ev.modules) {
+    if (!isObj(d)) { b("each module is an object"); continue; }
+    if (typeof d.name !== "string" || !MOD_NAME.test(d.name)) b("`name` is 1 to 80 characters: letters, digits, space . _ -");
+    names.push(d.name);
+    const lang = d.language === undefined ? "python" : d.language;
+    if (!["python", "shim", "external"].includes(lang)) b("`language` is python, shim or external");
+    if (lang === "external") {
+      for (const [k, req] of [["build", false], ["run", true]]) { const v = d[k] === undefined ? [] : d[k];
+        if (!Array.isArray(v) || v.length > 32 || !v.every((a) => typeof a === "string" && a.length > 0 && a.length <= 500 && !a.includes("\u0000")) || (req && !v.length)) b(`\`${k}\` is a command: a list of up to 32 short strings${req ? " (required)" : ""}`); }
+      if (d.parse !== undefined && !["json", "lines", "raw"].includes(d.parse)) b("`parse` is json, lines or raw");
+      if (d.source !== undefined && d.source !== null && d.source !== "") b("an `external` module has no `source`");
+    } else if (typeof d.source !== "string" || !d.source.trim() || d.source.length > 1000000 || d.source.includes("\u0000")) b("`source` is the Python 3 code (up to 1 MB)");
+    if (d.mode !== undefined && !["stream", "file"].includes(d.mode)) b("`mode` is stream or file");
+    const files = d.files === undefined ? {} : d.files;
+    if (!isObj(files) || Object.keys(files).length > 16) b("`files` is an object of at most 16 files");
+    else { let total = 0; for (const [k, v] of Object.entries(files)) { if (!MOD_FILE.test(k) || k === "module.py") b(`file name ${k} is not allowed (one plain name, no directory)`); if (typeof v !== "string" || v.includes("\u0000")) b(`file ${k} must be text`); else total += v.length; } if (total > 5000000) b("`files` are larger than 5 MB in total"); }
+    const a = d.args === undefined ? [] : d.args;
+    if (!Array.isArray(a) || a.length > 32 || !a.every((x) => typeof x === "string" && x.length <= 500 && !x.includes("\u0000"))) b("`args` is a list of up to 32 short strings");
+    const t = d.timeout_s === undefined ? 600 : d.timeout_s, m = d.memory_mb === undefined ? 2048 : d.memory_mb;
+    if (!Number.isInteger(t) || t < 1 || t > 86400) b("`timeout_s` is an integer from 1 to 86400");
+    if (!Number.isInteger(m) || m < 64 || m > 262144) b("`memory_mb` is an integer from 64 to 262144");
+    if (d.network !== undefined && typeof d.network !== "boolean") b("`network` is true or false");
+  }
+  if (new Set(names).size !== names.length) b("names must be unique");
+  return bad;
+}
+function validate(doc) {
+  const E = [], W = []; const core = (m) => E.push({ msg: m, core: true }), extra = (m) => E.push({ msg: m, core: false });
+  if (!isObj(doc)) { core("top-level value must be an object"); return { errors: E, warnings: W }; }
+  const t = doc.type;
+  if (typeof t !== "string") core("missing required field 'type'"); else if (!(t in TYPES)) core(`unknown type '${t}'`);
+  if (typeof doc.name !== "string") core("missing required field 'name'"); else if (!doc.name.trim()) extra("a name is required");
+  const urls = (Array.isArray(doc.urls) ? doc.urls : []).filter((u) => isObj(u) && u.url);
+  const seeds = isObj(doc.crawl) && Array.isArray(doc.crawl.seeds) ? doc.crawl.seeds : [];
+  if (t === "corpus" || t === "transfer") if (!doc.bin && !doc.requires_bin) core("corpus/transfer job needs `bin` (or `requires_bin`)");
+  if (t === "corpus" && !doc.txt && !urls.length && !seeds.length) core("corpus job has neither `txt`, `urls`, nor `crawl.seeds`");
+  const ev = isObj(doc.evaluation) ? doc.evaluation : {};
+  if (t === "evaluation") moduleErrors(ev).forEach((m) => core(m));
+  if (t === "evaluation" && !(ev.j_col || (ev.j_num_col && ev.j_den_col) || ev.j_expr || ev.fn || (Array.isArray(ev.modules) && ev.modules.length))) core("evaluation job declares no J method (j_col / j_num_col+j_den_col / j_expr / fn)");
+  if (t === "phonebook" && !(isObj(doc.phonebook) && doc.phonebook.dataset_url)) core("phonebook entry needs phonebook.dataset_url");
+  const s = isObj(doc.security) ? doc.security : {};
+  if (truthy(s)) {
+    const lvl = parseInt(s.level === undefined ? 0 : s.level, 10);
+    if (![0, 1, 2, 3].includes(lvl)) core(`security.level ${s.level} not in 0..3`);
+    if (lvl >= 1 && !truthy(s.labels)) core("security.level >= 1 requires a `security.labels` block");
+    if ((s.classification || "public") !== "public" && !((s.labels || {}).tlp)) core("non-public classification requires security.labels.tlp");
+    const e = s.embargo_until || "";
+    if (e && !ISO_RE.test(e)) core(`security.embargo_until '${e}' is not YYYY-MM-DD`); else if (e && !realDate(e)) W.push(`embargo date ${e} is not a real calendar date`);
+    if (truthy(s.labels)) for (const p of validateLabels(s.labels)) core(p);
+    if (lvl >= 2 && !s.contact_orcid) core("security.level >= 2 requires security.contact_orcid");
+    if (s.contact_orcid && !orcidOk(s.contact_orcid)) W.push(`contact_orcid ${s.contact_orcid} fails the ISO 7064 check`);
+    // the cybersecurity-track labels (ptfile._validate_cyber_labels): a FILE only labels; it can never declare itself "released"
+    const track = s.track === undefined ? "general" : s.track;
+    const disc = s.disclosure === undefined || s.disclosure === null ? null : s.disclosure, jur = s.jurisdiction === undefined || s.jurisdiction === null ? null : s.jurisdiction;
+    if (!["general", "cybersecurity"].includes(track)) core(`security.track '${track}' must be 'general' or 'cybersecurity'`);
+    if (disc !== null) {
+      if (!isObj(disc)) core("security.disclosure must be an object");
+      else { if (!DISCLOSURE_STATUSES.includes(disc.status)) core("security.disclosure.status must be 'not_applicable' or 'in_progress' (release is decided by the seeding engine, not written in a file)");
+        if (disc.cve_id && !CVE.test(String(disc.cve_id))) core(`security.disclosure.cve_id '${disc.cve_id}' is not CVE-YYYY-NNNN+`);
+        if (disc.reported_on && !ISO_RE.test(String(disc.reported_on))) core(`security.disclosure.reported_on '${disc.reported_on}' is not YYYY-MM-DD`); }
+    }
+    if (jur !== null) {
+      if (!isObj(jur)) core("security.jurisdiction must be an object");
+      else { if (jur.researcher_country && !(typeof jur.researcher_country === "string" && COUNTRY_CODES.has(jur.researcher_country))) core(`security.jurisdiction.researcher_country '${jur.researcher_country}' is not an ISO 3166-1 alpha-2 code`);
+        if ("acknowledged" in jur && typeof jur.acknowledged !== "boolean") core("security.jurisdiction.acknowledged must be true or false"); }
+    }
+    if (track === "cybersecurity") {
+      if (!((s.labels || {}).tlp)) core("cybersecurity track requires an explicit security.labels.tlp");
+      if (!(isObj(disc) && disc.status)) core("cybersecurity track requires security.disclosure.status");
+      if (!(isObj(jur) && typeof jur.researcher_country === "string" && COUNTRY_CODES.has(jur.researcher_country) && jur.acknowledged === true)) core("cybersecurity track requires security.jurisdiction with researcher_country and acknowledged: true");
+    }
+  }
+  const d = isObj(doc.distribution) ? doc.distribution : {};
+  if (truthy(d) && !["off", "opt-in"].includes(d.seed_listing === undefined ? "off" : d.seed_listing)) core("distribution.seed_listing must be 'off' or 'opt-in'");
+  const crawled = (isObj(doc.crawl) && Object.keys(doc.crawl).length) || ["corpus", "dataset", "transfer"].includes(t);
+  if (crawled) { const pol = (isObj(doc.crawl) && isObj(doc.crawl.politeness)) ? doc.crawl.politeness : {};
+    const v = "on_robots_unreachable" in pol ? pol.on_robots_unreachable : "allow";
+    if (!["allow", "deny"].includes(v)) core("crawl.politeness.on_robots_unreachable must be 'allow' or 'deny'"); }
+  // — beyond the core: the spec's required fields, and advice —
+  if (!String(doc.description || "").trim()) extra("a one-sentence description is required by the spec");
+  if (!Array.isArray(doc.primary_tags) || !doc.primary_tags.length) extra("add at least one tag (primary_tags is required by the spec)");
+  if (doc.color && !(doc.color in COLORS)) W.push(`colour '${doc.color}' is not one of the spec's eight`);
+  for (const sd of seeds) if (!/^https?:\/\/[^\s]+$/i.test(sd.url || "")) extra(`seed URL '${sd.url}' must start with http:// or https://`);
+  if (t === "evaluation" && ev.j_expr) { try { const v = exprVars(parseExpr(ev.j_expr));
+      const cols = ev.j_expr_cols || []; if (cols.length && v.join() !== [...cols].sort().join()) W.push(`j_expr_cols (${cols.join(", ")}) differ from the columns the expression uses (${v.join(", ")})`); }
+    catch (x) { extra(`j_expr does not parse: ${x.message}`); } }
+  if (t === "evaluation") { if (!ev.methodology) W.push("methodology is recommended: say in plain words what you measure and why");
+    if (!ev.prediction) W.push("prediction is recommended: write down what you expect BEFORE the evaluation runs (failed predictions stay in the data)"); }
+  const r = isObj(doc.resources) ? doc.resources : {};
+  if (Number(r.storage_gb) > 1 && !r.warning) W.push("resources are required above 1 GB or 1 h: add a one-line warning");
+  if (tlpOf(s) !== "CLEAR" && d.seed_listing === "opt-in") W.push("seed_listing opt-in has no effect above TLP:CLEAR (peers are never listed)");
+  return { errors: E, warnings: W };
+}
+
+// ── build: state -> file. Step C is wizard.build, ported line for line; everything else is the spec's field list ────────────
+function defaultWarning(sec) {
+  const lvl = sec.level || 0;
+  return `This dataset is classified ${sec.classification || "sensitive"} (level ${lvl}). ` + (lvl >= 3
+    ? "A competent attacker could use it to construct a working exploit. Access is ORCID-acknowledged and recorded on the PTorrent custody chain."
+    : "Handle per its TLP marking; do not redistribute outside its scope.");
+}
+function buildSecurity(a, warnings) {
+  const hz = new Set(a.hazards || []); const labels = {}, sec = {};
+  if (hz.size) {
+    if (hz.has("poisonable")) {
+      const off = a.atlas_offensive === undefined ? true : !!a.atlas_offensive;
+      labels.atlas = { techniques: a.atlas_techniques || ["AML.T0019", "AML.T0020"], mitigations_applied: a.atlas_mitigations || [], note: a.atlas_note || "" };
+      setdefault(labels, "hazard_class", []).push(off ? "poisoned-dataset" : "adversarial-benchmark");
+      labels.tlp = off ? "AMBER" : "GREEN"; setdefault(sec, "level", 1); setdefault(sec, "classification", off ? "restricted" : "sensitive");
+    }
+    const weap = ["crypto_exploitable", "exploit_code", "credentials", "side_channel"].some((h) => hz.has(h));
+    if (weap) {
+      if (a.level3_test === true) {
+        Object.assign(sec, { classification: "dual-use", level: 3, acknowledge_required: true, chain_of_custody: true }); labels.tlp = "AMBER+STRICT";
+        sec.embargo_until = a.embargo_until || "";
+        if (!sec.embargo_until || !ISO_RE.test(sec.embargo_until)) warnings.push("Level 3 selected but no valid embargo_until date");
+        sec.contact_orcid = a.contact_orcid || "";
+        if (!sec.contact_orcid) warnings.push("Level 3 requires a VERIFIED contact_orcid before add() will accept it");
+        if (truthy(a.cwe)) labels.cwe = [...a.cwe]; if (truthy(a.cvss)) labels.cvss = a.cvss; if (a.cve_id) labels.cve_id = a.cve_id;
+        for (const [k, h] of [["crypto_exploitable", "crypto-attack-vector"], ["exploit_code", "exploit-code"], ["credentials", "credential-dump"], ["side_channel", "side-channel-measurement"]])
+          if (hz.has(k)) setdefault(labels, "hazard_class", []).push(h);
+      } else {
+        setdefault(sec, "classification", "restricted"); setdefault(sec, "level", 2); setdefault(labels, "tlp", "AMBER"); setdefault(sec, "contact_orcid", a.contact_orcid || "");
+      }
+    }
+    if (hz.has("credentials")) {
+      sec.level = Math.max(parseInt(sec.level || 0, 10), 1); setdefault(labels, "hazard_class", []).push("credential-dump");
+      if (!a.lawful_basis) warnings.push("credential/breach data selected but no lawful_basis stated");
+    }
+    if (hz.has("prepub_vuln") && parseInt(sec.level || 0, 10) < 2) {
+      setdefault(sec, "classification", "restricted"); sec.level = Math.max(parseInt(sec.level || 0, 10), 2); setdefault(labels, "tlp", "AMBER");
+      setdefault(labels, "hazard_class", []).push("pre-publication-vuln");
+    }
+  }
+  if (truthy(a.scan)) labels.scan = a.scan;
+  if (labels.hazard_class) labels.hazard_class = [...new Set(labels.hazard_class)].sort();
+  if (truthy(labels)) sec.labels = labels;
+  if (truthy(sec)) { setdefault(sec, "warning", a.warning || defaultWarning(sec)); return sec; }
+  return null;
+}
+// What the form models, per block: any OTHER key in a loaded file is kept as it was (spec §0: unknown fields are never discarded).
+const MODELLED = {
+  top: ["ptorrent_version","type","name","description","color","bin","requires_bin","primary_tags","source","crawl","distribution","security","resources","evaluation","phonebook","data_model"],
+  source: ["mode","endpoint","format","query","url","value_col","pagination","total_known"],
+  data_model: ["type","dimensions","units","native_format","access"],
+  evaluation: ["methodology","j_col","j_num_col","j_den_col","j_expr","j_expr_cols","fn","fn_params","prediction","J_ambient","max_rows","σ_table","modules","auto"],
+  phonebook: ["dataset_url","license","citation","maintainer","size_records","size_gb"],
+  resources: ["storage_gb","min_free_storage_gb","min_ram_gb","requires_wifi","requires_charging","warning"],
+  distribution: ["seed_listing","trackers"],
+};
+function retain(raw, doc) {
+  if (!isObj(raw)) return doc;
+  for (const [k, v] of Object.entries(raw)) if (!MODELLED.top.includes(k) && !(k in doc)) doc[k] = clone(v);
+  for (const blk of Object.keys(MODELLED)) { if (blk === "top" || !isObj(raw[blk]) || !isObj(doc[blk])) continue;
+    for (const [k, v] of Object.entries(raw[blk])) if (!MODELLED[blk].includes(k) && !(k in doc[blk])) doc[blk][k] = clone(v); }
+  return doc;
+}
+function build(a) {
+  const warnings = []; const t = a.type || "corpus"; const name = String(a.name || "").trim();
+  const doc = { ptorrent_version: "1.2", type: t, name, description: String(a.description || "").trim(), color: a.color || "gold", primary_tags: [...(a.primary_tags || [])] };
+  if (t === "corpus" || t === "transfer") doc.bin = (a.bin || "").trim() || `monad_${slug(name, 32)}.bin`;
+  if (a.requires_bin) doc.requires_bin = a.requires_bin.trim();
+  const seeds = (a.seeds || []).filter((s) => s && s.url).map((s) => ({ tag: s.tag || "", url: s.url.trim() }));
+  const crawl = isObj(a.crawl) ? clone(a.crawl) : {};
+  if (seeds.length) crawl.seeds = seeds; else delete crawl.seeds;
+  if (Object.keys(crawl).length) doc.crawl = crawl;
+  const src = clean(a.source); if (src) doc.source = src;
+  const dm = clean(a.data_model); if (dm) doc.data_model = dm;
+  if (t === "evaluation") {
+    const ev = clean(a.evaluation) || {};
+    if (Array.isArray(ev.modules)) ev.modules = ev.modules.map((m) => (isObj(m) && m.language !== "external" ? { ...m, language: /ptorrent_handoff/.test(m.source || "") ? "shim" : "python", mode: m.mode || "stream" } : m));
+    if (ev.j_expr) { try { ev.j_expr_cols = exprVars(parseExpr(ev.j_expr)); } catch (x) { /* reported by validate() */ } }
+    doc.evaluation = { ...ev, σ_table: SIGMA_TABLE };
+  }
+  const pb = clean(a.phonebook); if (t === "phonebook" && pb) doc.phonebook = pb;
+  let sec = a.securityKeep ? clone(a.securityKeep) : buildSecurity(a, warnings);
+  if (a.cyber) {                                           // the cybersecurity track only ADDS labels (never lowers what is there)
+    sec = sec || {}; const labels = { ...(sec.labels || {}) }; const tlp = strictest(labels.tlp, a.cyber_tlp);
+    if (tlp) labels.tlp = tlp;
+    const extra = { track: "cybersecurity" };
+    if (a.disc_status) extra.disclosure = a.disc_status === "in_progress" ? clean({ status: a.disc_status, cve_id: (a.disc_cve || "").trim(), reported_on: a.disc_reported }) : { status: a.disc_status };   // the id and date only mean something while a disclosure is in progress
+    if (a.country || a.jurisdiction_ack) extra.jurisdiction = clean({ researcher_country: a.country, acknowledged: a.jurisdiction_ack === true ? true : undefined });
+    sec = { ...extra, ...sec, ...extra, labels: truthy(labels) ? labels : undefined }; if (sec.labels === undefined) delete sec.labels;
+  }
+  if (sec) doc.security = sec;
+  let listing = a.seed_listing || "off"; if (tlpOf(doc.security) !== "CLEAR") listing = "off";
+  doc.distribution = { seed_listing: listing, trackers: a.trackers || [] };
+  const res = clean(a.resources); if (res) doc.resources = res;
+  return { doc: retain(a.raw, doc), warnings };
+}
+return { COUNTRY_CODES, flagOf, countryNote, DISCLOSURE_STATUSES, D_STAR, OMEGA_ZS, TYPES, COLORS, SOURCE_MODES, DATA_TYPES, TLPS, HAZARDS, HAZARD_CLASSES, FN_TABULAR, FN_IMAGE, RESOLUTION, CRAWL_DEFAULTS, SIGMA_TABLE, MODELLED,
+  isObj, clone, slug, clean, parseExpr, exprVars, evalExpr, faceOf, orcidOk, validateLabels, validate, build, tlpOf, retain };
+})();
+if (typeof module !== "undefined") module.exports = PT;
+</script>
+<style>@media (max-width: 959px) { aside#side { display:none; } }</style>
+<script>
+// ════ UI. State S uses the wizard's answer names where they exist, so PT.build(S) is wizard.build plus the rest of the spec. ════
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const h = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) { if (k === "class") e.className = v; else if (k === "style") e.style.cssText = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v); }
+  for (const k of kids.flat(Infinity)) if (k !== null && k !== undefined && k !== false) e.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return e;
+};
+const DRAFT = "ptorrent.create.draft";
+const dnames = (() => { try { return new Intl.DisplayNames(["en"], { type: "region" }); } catch { return null; } })();
+const cname = (c) => { try { return (dnames && dnames.of(c)) || c; } catch { return c; } };
+const clist = () => [...PT.COUNTRY_CODES].map((code) => ({ code, name: cname(code) })).sort((a, b) => a.name.localeCompare(b.name));
+const fresh = () => ({ type: "corpus", name: "", description: "", color: "gold", primary_tags: [], bin: "", requires_bin: "", seeds: [], source: {}, data_model: {}, evaluation: { method: "j_expr" },
+  phonebook: {}, hazards: [], level3_test: null, atlas_offensive: true, atlas_techniques: ["AML.T0019", "AML.T0020"], atlas_mitigations: [], atlas_note: "", embargo_until: "", contact_orcid: "",
+  cwe: [], cvss: {}, cve_id: "", lawful_basis: "", seed_listing: "off", trackers: [], resources: {}, crawl: {}, securityKeep: null, keepSecurity: false, raw: null,
+  cyber: false, cyber_tlp: "", disc_status: "", disc_cve: "", disc_reported: "", country: "", jurisdiction_ack: false, libName: "" });
+let S = fresh(), step = 0, loadedName = "";
+const params = new URLSearchParams(location.search);
+const framed = params.get("framed") === "1" || (() => { try { return window.self !== window.top; } catch { return true; } })();       // inside PTorrent's own window: its menu bar is above us
+if (framed) document.body.classList.add("framed");
+const tokenNow = () => { try { return sessionStorage.getItem("ptorrent.token"); } catch { return null; } };
+async function lib(path, json) {                        // the daemon's library (only when opened from ptorrentd: same origin, session token in this tab)
+  const t = tokenNow(); if (!t) throw new Error("open this page from PTorrent to use the library");
+  const r = await fetch("api/" + path, { method: json ? "POST" : "GET", headers: { "X-PTorrent-Token": t, ...(json ? { "Content-Type": "application/json" } : {}) }, body: json ? JSON.stringify(json) : undefined });
+  const b = await r.json().catch(() => ({})); if (!r.ok) throw new Error(b.detail || `HTTP ${r.status}`); return b;
+}
+const store = { get() { try { return localStorage.getItem(DRAFT); } catch { return null; } }, set(v) { try { localStorage.setItem(DRAFT, v); } catch {} }, del() { try { localStorage.removeItem(DRAFT); } catch {} } };
+
+// The handoff code (from the daemon when this page is opened from PTorrent; otherwise the short template only).
+const HO = { helper: "", shim: 'import ptorrent_handoff as handoff\n\nhandoff.build(["gfortran", "-O2", "-o", "mean", "mean.f90"])   # compile your program with this machine\'s own toolchain\nhandoff.run(["./mean"])                                       # hand it the data; one JSON object per line out\n', spec: "spec/ptorrent-handoff-v1.md", loaded: false };
+lib("handoff_info").then((d) => { HO.helper = d.helper_source; HO.shim = d.shim_template; HO.spec = d.spec; HO.loaded = true; if (S.type === "evaluation") render(); }).catch(() => {});
+
+function toast(msg, bad = false) { const t = h("div", { class: "toast" + (bad ? " bad" : ""), role: "status" }, msg); document.body.append(t); setTimeout(() => t.remove(), bad ? 6500 : 3000); }
+const val = (p) => p.split(".").reduce((o, k) => (o == null ? undefined : o[k]), S);
+function put(p, v) {
+  const ks = p.split("."); let o = S;
+  for (const k of ks.slice(0, -1)) { if (!PT.isObj(o[k])) o[k] = {}; o = o[k]; }
+  const last = ks[ks.length - 1]; if (v === "" || v === undefined || v === null || v === false) delete o[last]; else o[last] = v;
+  changed();
+}
+function putCrawl(path, v, def) {                         // only OVERRIDES are written: a value equal to the default is removed
+  const ks = path.split("."); const chain = [S.crawl]; let o = S.crawl;
+  for (const k of ks.slice(0, -1)) { if (!PT.isObj(o[k])) o[k] = {}; o = o[k]; chain.push(o); }
+  const last = ks[ks.length - 1];
+  if (JSON.stringify(v) === JSON.stringify(def) || v === "" || v === undefined) delete o[last]; else o[last] = v;
+  for (let i = chain.length - 1; i > 0; i--) if (!Object.keys(chain[i]).length) delete chain[i - 1][ks[i - 1]];
+  changed();
+}
+let timer = null;
+function changed() { clearTimeout(timer); timer = setTimeout(() => { refresh(); store.set(JSON.stringify(S)); }, 150); }
+
+// ── small widgets ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+const field = (label, help, control) => h("label", { class: "f" }, label, help ? h("small", {}, " — ", help) : null, control);
+function text(p, o = {}) {
+  const i = h("input", { type: o.type || "text", inputmode: o.inputmode, placeholder: o.ph || "", autocomplete: "off", autocapitalize: "off", spellcheck: "false", step: o.type === "number" ? "any" : null, class: o.code ? "code" : "" });
+  i.value = val(p) ?? ""; i.addEventListener("input", () => put(p, o.type === "number" ? (i.value === "" ? "" : Number(i.value)) : i.value)); return i;
+}
+function area(p, o = {}) { const t = h("textarea", { placeholder: o.ph || "", class: o.code ? "code" : "", spellcheck: o.code ? "false" : "true", autocapitalize: o.code ? "off" : "sentences" }); t.value = val(p) ?? ""; t.addEventListener("input", () => { put(p, t.value); o.live && o.live(); }); return t; }
+function select(p, options, blank, after) {
+  const s = h("select", {}, blank != null ? h("option", { value: "" }, blank) : null, options.map((x) => h("option", { value: Array.isArray(x) ? x[0] : x }, Array.isArray(x) ? x[1] : x)));
+  s.value = val(p) ?? ""; s.addEventListener("change", () => { put(p, s.value); after && after(); }); return s;
+}
+function toggle(p, label, help, onchange) {
+  const i = h("input", { type: "checkbox" }); i.checked = !!val(p); i.addEventListener("change", () => { put(p, i.checked ? true : ""); onchange && onchange(); });
+  return h("label", { class: "check" }, i, h("span", {}, label, help ? h("div", { class: "help" }, help) : null));
+}
+function chips(get, set, ph, check) {                     // type, press Enter or comma (or leave the box) to add; tap × to remove
+  const wrap = h("div", {}), list = h("div", { class: "chips" }), inp = h("input", { type: "text", placeholder: ph, autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "done", style: "margin-top:8px" });
+  const draw = () => list.replaceChildren(...get().map((v, i) => h("span", { class: "chip" }, v, h("button", { type: "button", "aria-label": `remove ${v}`, onclick: () => { const a = [...get()]; a.splice(i, 1); set(a); draw(); } }, "×"))));
+  const add = () => { const parts = inp.value.split(/[,\n]/).map((x) => x.trim()).filter(Boolean); if (!parts.length) return;
+    const bad = check && parts.map(check).find(Boolean); if (bad) { toast(bad, true); return; }
+    set([...get(), ...parts.filter((x) => !get().includes(x))]); inp.value = ""; draw(); };
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); } }); inp.addEventListener("blur", add);
+  draw(); wrap.append(list, inp); return wrap;
+}
+const setArr = (p) => (a) => { const ks = p.split("."); let o = S; for (const k of ks.slice(0, -1)) o = o[k]; o[ks[ks.length - 1]] = a; changed(); };
+const getArr = (p) => () => val(p) || [];
+// ── your own code: the code box (Python), the run-another-file box, the stream code (added automatically), the files shipped with it, the auto-run checkbox ──
+function modulesCards() {
+  const ev = S.evaluation; const mods = Array.isArray(ev.modules) ? ev.modules : [];
+  const out = [];
+  const autoBox = () => { const i = h("input", { type: "checkbox" }); i.checked = ev.auto === true; i.addEventListener("change", () => { ev.auto = i.checked; changed(); });
+    return h("label", { class: "check", style: "margin-top:10px" }, i, h("span", {}, "Run this evaluation automatically when the data has arrived", h("div", { class: "help" }, "Leave it off and you start it yourself with the Evaluate button. Either way you can start it by hand later."))); };
+  if (mods.length > 1 || mods.some((m) => PT.isObj(m) && m.language === "external")) {
+    out.push(card("Your own code", null, h("div", { class: "note" }, `This file has ${mods.length} module${mods.length === 1 ? "" : "s"}, some of which run other programs. They are kept exactly as they are; edit them in the file itself.`), autoBox()));
+    return out;
+  }
+  const m0 = () => { if (!Array.isArray(ev.modules) || !ev.modules.length) ev.modules = [{ name: "my evaluation", language: "python", source: "", mode: "stream", files: {} }]; return ev.modules[0]; };
+  const cur = mods[0] || {};
+  const code = h("textarea", { class: "code", rows: 12, spellcheck: "false", autocapitalize: "off", placeholder: "# Python 3. The data arrives on standard input (stream) or as a file path in sys.argv[1] (file).\n# Print one JSON object per line: print(json.dumps({\"rows\": n}))" }); code.value = cur.source || "";
+  code.addEventListener("input", () => { m0().source = code.value; changed(); });
+  const name = h("input", { type: "text", value: cur.name || "my evaluation", maxlength: 80, "aria-label": "module name" }); name.addEventListener("input", () => { m0().name = name.value; changed(); });
+  const mode = (k, label) => { const i = h("input", { type: "radio", name: "modmode" }); i.checked = (cur.mode || "stream") === k; i.addEventListener("change", () => { m0().mode = k; changed(); }); return h("label", { class: "check" }, i, h("span", {}, label)); };
+  const filesBox = h("div", {});
+  const drawFiles = () => { const m = m0(); m.files = m.files || {}; filesBox.replaceChildren(...Object.entries(m.files).map(([fn, tx]) => {
+    const n = h("input", { type: "text", value: fn, "aria-label": "file name", class: "mono" }), t = h("textarea", { class: "code", rows: 6, spellcheck: "false", "aria-label": `text of ${fn}` }); t.value = tx;
+    n.addEventListener("change", () => { const f = m0().files; const v = f[fn]; delete f[fn]; f[n.value] = v; changed(); drawFiles(); }); t.addEventListener("input", () => { m0().files[fn] = t.value; changed(); });
+    return h("div", { style: "margin:8px 0" }, n, " ", h("button", { type: "button", onclick: () => { delete m0().files[fn]; changed(); drawFiles(); } }, "Remove"), t); }),
+    h("button", { type: "button", onclick: () => { const f = m0().files; let k = "program.f90", n = 1; while (k in f) k = `file${n++}.txt`; f[k] = ""; changed(); drawFiles(); } }, "Add a file")); };
+  drawFiles();
+  const shim = h("textarea", { class: "code", rows: 6, readonly: "", "aria-label": "run another file template" }); shim.value = HO.shim;
+  out.push(card("Your own code (optional)", "Python 3 that reads the data and prints one JSON object per line. It runs on the machine that holds the data, with no network. Leave this empty to use only the J-ratio above.",
+    h("div", { class: "row" }, field("Name", null, name), field("The data arrives", null, h("div", {}, mode("stream", "as a stream on standard input"), mode("file", "as a file path (for FITS and anything you must seek in)")))),
+    field("Python code", "the top box: this is what runs", code), autoBox()));
+  out.push(card("Run another file (Python)", "Your program may be Fortran, C, Haskell, anything. Python on the machine hands it the data. This is the Python that does it: insert it into the code box, then edit the two commands. The program's source goes in the files below.",
+    shim, h("div", { style: "display:flex;gap:8px;margin:8px 0;flex-wrap:wrap" },
+      h("button", { type: "button", onclick: () => { const cur2 = m0(); if (!(cur2.source || "").includes("handoff.run(")) { cur2.source = ((cur2.source || "").trimEnd() + "\n\n" + HO.shim).trimStart(); code.value = cur2.source; changed(); toast("added to the code box"); } } }, "Insert into the code box"),
+      h("button", { type: "button", onclick: async () => { try { await navigator.clipboard.writeText(HO.shim); toast("copied"); } catch { toast("copy failed: select the text and copy it", true); } } }, "Copy")),
+    h("b", {}, "Files shipped with the code"), h("div", { class: "help" }, "Your Fortran, C or other source, as text. It travels with the output so anyone can see what was done to the data."), filesBox));
+  out.push(card("The stream code (added automatically)", "This is the Python that pipes the stream into other programs. It is added to whatever is in the code box when it runs, so write your other program to accept this stream. The full rules are in " + HO.spec + ".",
+    h("details", {}, h("summary", {}, HO.loaded ? "Show the stream code" : "Show (open this page from PTorrent to see the full code)"),
+      h("pre", { class: "code", style: "max-height:320px;overflow:auto;white-space:pre-wrap" }, HO.helper || "stream(cmd): pipes this program's standard input into cmd's standard input in 1 MiB chunks and reads its output;\nfile(cmd): runs cmd on the input file ({input} is the path);\nbuild(cmd): compiles; run(cmd): picks stream or file by the mode; emit(obj): prints one result line."))));
+  return out;
+}
+const card = (title, help, ...kids) => h("section", { class: "card" }, h("h2", {}, title), help ? h("p", { class: "help" }, help) : null, ...kids);
+
+// ── the steps ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+const crawls = () => ["corpus", "dataset", "transfer"].includes(S.type);
+function stepList() {
+  const L = [{ id: "basics", t: "Basics" }];
+  L.push({ id: "source", t: S.type === "corpus" || S.type === "transfer" ? "Pages" : S.type === "phonebook" ? "Dataset entry" : "Data source" });
+  if (S.type === "evaluation") L.push({ id: "evaluate", t: "Evaluation" });
+  L.push({ id: "safety", t: "Safety" }, { id: "share", t: "Sharing" });
+  if (crawls()) L.push({ id: "crawl", t: "Crawl policy" });
+  L.push({ id: "review", t: "Review & save" });
+  return L;
+}
+// ── cybersecurity track: three REQUIRED answers. The file only LABELS; the seeding engine holds and releases (wiki/Cybersecurity-Seeds.md). ──
+function cyberCards() {
+  const req = (t) => [t, " ", h("span", { class: "msg err", style: "font-weight:400" }, "required")];
+  const tl = [["CLEAR", "public"], ["GREEN", "verified peers"], ["AMBER", "verified and granted"], ["AMBER+STRICT", "granted, per request"], ["RED", "never seeded"]];
+  const mark = h("div", { class: "cards" }, tl.map(([k, d]) => h("button", { type: "button", class: "pick", "aria-pressed": String(S.cyber_tlp === k), onclick: () => { S.cyber_tlp = k; changed(); render(); } }, h("b", {}, "TLP:" + k), h("span", {}, d))));
+  const dp = (v, nm, d) => h("button", { type: "button", class: "pick", "aria-pressed": String(S.disc_status === v), onclick: () => { S.disc_status = v; changed(); render(); } }, h("b", {}, nm), h("span", {}, d));
+  const sel = h("select", {}, h("option", { value: "" }, "— choose your country —"), clist().map((c) => h("option", { value: c.code }, `${PT.flagOf(c.code)}  ${c.name}`)));
+  sel.value = S.country || ""; sel.addEventListener("change", () => { S.country = sel.value; changed(); render(); });
+  return [
+    card("Marking", "How widely may this be shared? What you ticked above can only raise it, never lower it.", h("h3", {}, req("Choose a TLP marking")), mark),
+    card("Responsible disclosure", "This file only carries the label. The seeding engine holds the seed until a CVE is assigned: on the Seeding page you enter the assigned ID (or Check CVE once it is published). There is no date.",
+      h("h3", {}, req("Is a responsible disclosure in progress?")), h("div", { class: "cards" }, dp("not_applicable", "Not applicable", "nothing is being reported"), dp("in_progress", "Responsible disclosure in progress", "held until a CVE is assigned")),
+      S.disc_status === "in_progress" ? [field("CVE id", "leave blank until the CVE Numbering Authority assigns one; you enter it on the Seeding page", text("disc_cve", { code: true, ph: "CVE-2026-12345" })),
+        field("Reported on", "the date you reported it", text("disc_reported", { type: "date" })),
+        h("div", { class: "note info" }, "This seed cannot be seeded until a CVE is assigned and you enter it on the Seeding page. Do not use the request (CAN) number MITRE gives you as a public id.")] : null),
+    card("Your country", "The rules that apply to vulnerability and exploit research depend on where you are. This is filled in from your Profile when you open the page from PTorrent.", h("h3", {}, req("Where are you?")), sel,
+      S.country ? h("div", { class: "note info" }, h("b", {}, `${PT.flagOf(S.country)} ${cname(S.country)}: `), PT.countryNote(S.country)) : null,
+      h("label", { class: "check", style: "margin-top:12px" }, (() => { const i = h("input", { type: "checkbox" }); i.checked = S.jurisdiction_ack === true; i.addEventListener("change", () => { S.jurisdiction_ack = i.checked; changed(); }); return i; })(),
+        h("span", {}, "I have considered the law that applies where I am and where this may be shared.", h("div", { class: "help" }, "A record that you did, not legal clearance. PTorrent cannot clear a seed for another country.")))),
+  ];
+}
+const VIEWS = {
+  basics() {
+    const cards = Object.entries(PT.TYPES).map(([k, [nm, d]]) => h("button", { type: "button", class: "pick", "aria-pressed": String(S.type === k), onclick: () => { S.type = k; step = Math.min(step, stepList().length - 1); changed(); render(); } }, h("b", {}, nm), h("span", {}, d)));
+    const sw = Object.entries(PT.COLORS).map(([k, c]) => h("button", { type: "button", class: "sw", title: k, "aria-label": k, "aria-pressed": String(S.color === k), style: `background:${c}`, onclick: () => { S.color = k; changed(); render(); } }));
+    const auto = `monad_${PT.slug(S.name, 32)}.bin`;
+    return [card("What are you making?", "Pick the kind of file. You can change it later; fields that do not apply are simply left out.", h("div", { class: "cards" }, cards)),
+      card("Is this cybersecurity work?", "Vulnerability or exploit research, malware, breach or credential data, adversarial or poisoned data.",
+        toggle("cyber", "Cybersecurity", "The Safety questions become required: the file cannot be created until they are answered (marking, responsible-disclosure status, and your country).", () => { changed(); render(); })),
+      card("Name it", null, field("Name", "shown on the card", text("name", { ph: "e.g. Wave mechanics corpus" })),
+        field("One sentence", "what this file does or describes", area("description", { ph: "e.g. Wikipedia pages on wave equations, studied for the physics bin." })),
+        h("label", { class: "f" }, "Colour", h("small", {}, " — the card accent")), h("div", { class: "swatches" }, sw),
+        field("Tags", "type and press Enter (domain words, e.g. PHYSICS, JWST)", chips(getArr("primary_tags"), setArr("primary_tags"), "add a tag…")),
+        S.type === "corpus" || S.type === "transfer" ? field("Output bin", `the checkpoint file this makes (blank = ${auto})`, text("bin", { ph: auto, code: true })) : null,
+        S.type === "evaluation" || S.type === "transfer" ? field("Requires bin", "the bin whose σ-face terms are applied, e.g. monad_physics.bin", text("requires_bin", { ph: "monad_physics.bin", code: true })) : null)];
+  },
+  source() {
+    if (S.type === "phonebook") return [card("The dataset this entry points to", "A phonebook entry is a catalogue card.", field("Dataset URL", "required", text("phonebook.dataset_url", { type: "url", ph: "https://…" })),
+      field("Licence", null, text("phonebook.license")), field("Citation", null, area("phonebook.citation")), field("Maintainer", null, text("phonebook.maintainer")),
+      h("div", { class: "row" }, field("Records", null, text("phonebook.size_records", { type: "number", inputmode: "numeric" })), field("Size (GB)", null, text("phonebook.size_gb", { type: "number", inputmode: "decimal" }))))];
+    const out = [];
+    if (S.type === "corpus" || S.type === "transfer") {
+      const list = h("div", {}), paste = h("textarea", { class: "code", placeholder: "[PHYSICS] https://en.wikipedia.org/wiki/Wave_equation\nhttps://example.org/another", spellcheck: "false", autocapitalize: "off" });
+      const draw = () => list.replaceChildren(...S.seeds.map((sd, i) => h("div", { class: "row", style: "margin-top:8px" },
+        h("input", { type: "text", value: sd.tag, placeholder: "TAG", style: "max-width:30%", autocapitalize: "characters", oninput: (e) => { sd.tag = e.target.value.toUpperCase(); changed(); } }),
+        h("input", { type: "url", value: sd.url, placeholder: "https://…", autocapitalize: "off", oninput: (e) => { sd.url = e.target.value; changed(); } }),
+        h("button", { class: "fix small", type: "button", "aria-label": "remove", onclick: () => { S.seeds.splice(i, 1); draw(); changed(); } }, "×"))));
+      draw();
+      out.push(card(S.type === "corpus" ? "Pages to read" : "Pages (optional)", S.type === "corpus" ? "Each page gets a tag. At least one is needed." : "A transfer job may add pages on top of the bin it continues from.", list,
+        h("button", { type: "button", style: "margin-top:10px", onclick: () => { S.seeds.push({ tag: S.primary_tags[0] || "", url: "" }); draw(); changed(); } }, "＋ Add a page"),
+        h("details", {}, h("summary", {}, "Paste a list"), h("p", { class: "help" }, "One per line: [TAG] URL, or just a URL (the .txt companion format)."), paste,
+          h("button", { type: "button", style: "margin-top:8px", onclick: () => { let n = 0; for (const line of paste.value.split(/\r?\n/)) { const m = /^\s*(?:\[([^\]]*)\]\s*)?(https?:\/\/\S+)\s*$/i.exec(line); if (m) { S.seeds.push({ tag: (m[1] || S.primary_tags[0] || "").toUpperCase(), url: m[2] }); n++; } }
+            paste.value = ""; draw(); changed(); toast(n ? `${n} page${n > 1 ? "s" : ""} added` : "no valid lines (each needs an http(s) address)", !n); } }, "Add these"))));
+    }
+    if (S.type === "dataset" || S.type === "evaluation") {
+      const mode = val("source.mode");
+      out.push(card("Where the data lives", "The computation travels to the data; the data is not copied. Fill in what you know.",
+        field("Access mode", "how it is reached", select("source.mode", PT.SOURCE_MODES, "choose…", render)),
+        field("Endpoint", "service address", text("source.endpoint", { type: "url", ph: "https://…" })),
+        mode === "tap_adql" ? field("ADQL query", "include only the columns you need", area("source.query", { code: true, ph: "SELECT col_a, col_b FROM schema.table WHERE …" })) : null,
+        ["fits", "fits_table", "zip", "file_list", "votable", "hdf5", "mrt"].includes(mode) ? field("File address", null, text("source.url", { type: "url", ph: "https://…" })) : null,
+        field("Format", "votable, csv, fits, json…", text("source.format")),
+        field("Fallback value column", "used directly as J if no expression is set", text("source.value_col", { code: true })),
+        mode === "rest" ? toggle("source.pagination", "Paginated", "the endpoint returns results in pages") : null,
+        mode === "rest" ? field("Records in total", "if known", text("source.total_known", { type: "number", inputmode: "numeric" })) : null));
+      const units = Object.entries(S.data_model.units || {});
+      out.push(card("Shape of the data (optional)", "Helps another researcher read your view of the data.", h("details", { open: !!Object.keys(S.data_model).length },
+        h("summary", {}, "Describe the data geometry"),
+        field("Kind of data", null, select("data_model.type", PT.DATA_TYPES, "choose…")),
+        field("Columns / axes", "type and press Enter", chips(getArr("data_model.dimensions"), setArr("data_model.dimensions"), "column name…")),
+        field("Units", "column = unit, e.g. flux = Jy (Enter to add)", chips(() => units.map(([k, v]) => `${k} = ${v}`), (a) => { const o = {}; for (const s of a) { const [k, ...r] = s.split("="); if (k.trim() && r.length) o[k.trim()] = r.join("=").trim(); } S.data_model.units = o; changed(); }, "column = unit", (s) => (s.includes("=") ? null : "write it as column = unit"))),
+        field("Native file format", "FITS, VOTable, HDF5, Parquet, CSV, MRT", text("data_model.native_format")),
+        field("Access: mode", null, select("data_model.access.mode", PT.SOURCE_MODES, "choose…")), field("Access: endpoint", null, text("data_model.access.endpoint", { type: "url" })),
+        field("Access: authentication", null, select("data_model.access.auth", ["none", "api_key", "oauth2", "institutional"], "choose…")))));
+    }
+    return out;
+  },
+  evaluate() {
+    const m = S.evaluation.method || "j_expr"; const out = [];
+    const method = (k, nm, d) => h("button", { type: "button", class: "pick", "aria-pressed": String(m === k), onclick: () => { for (const x of ["j_col", "j_num_col", "j_den_col", "j_expr", "fn"]) delete S.evaluation[x]; S.evaluation.method = k; changed(); render(); } }, h("b", {}, nm), h("span", {}, d));
+    out.push(card("What are you measuring?", "Say it in plain words so another researcher understands your view of the data without reading code.",
+      field("Methodology", "what is measured, normalised to what, and why", area("evaluation.methodology", { ph: "I am measuring [WHAT] normalised to [REFERENCE]. I am looking for [WHAT] because [WHY]." }))));
+    const jbox = h("div", {});
+    out.push(card("Your J-ratio", "J is a dimensionless number per record. Pick how you get it; the core tries the methods in this order if a file names several.",
+      h("div", { class: "cards" }, method("j_expr", "Expression", "arithmetic on column names"), method("j_col", "One column", "a column that already is J"), method("j_num_col", "Two columns", "numerator ÷ denominator"), method("fn", "Named reduction", "built-in (tables, images)")), jbox));
+    if (m === "j_col") jbox.append(field("Column", null, text("evaluation.j_col", { code: true })));
+    if (m === "j_num_col") jbox.append(h("div", { class: "row" }, field("Numerator column", null, text("evaluation.j_num_col", { code: true })), field("Denominator column", null, text("evaluation.j_den_col", { code: true }))));
+    if (m === "fn") {
+      const dl = h("datalist", { id: "fns" }, [...PT.FN_TABULAR, ...Object.keys(PT.FN_IMAGE)].map((x) => h("option", { value: x })));
+      const fnInput = text("evaluation.fn", { code: true, ph: "σ_face_spectral" }); fnInput.setAttribute("list", "fns"); fnInput.addEventListener("change", () => render());
+      const img = Object.keys(PT.FN_IMAGE).includes(val("evaluation.fn") || "");
+      jbox.append(field("Reduction", "pick or type a name", fnInput), dl, img ? h("div", { class: "note info" }, PT.FN_IMAGE[val("evaluation.fn")]) : null,
+        img ? h("div", { class: "row" }, field("Histogram bins", "entropy only (default 256)", text("evaluation.fn_params.bins", { type: "number", inputmode: "numeric" })), field("Edge threshold", "edge density only (default 48)", text("evaluation.fn_params.edge_threshold", { type: "number", inputmode: "numeric" }))) : null);
+    }
+    if (m === "j_expr") {
+      const status = h("div", { class: "msg" }), vars = h("div", { class: "chips" }), tryBox = h("div", { class: "try" });
+      const ta = area("evaluation.j_expr", { code: true, ph: "col_a / col_b", live: () => analyse() });
+      const analyse = () => {
+        const src = S.evaluation.j_expr || ""; vars.replaceChildren(); tryBox.replaceChildren(); status.className = "msg"; status.textContent = "";
+        if (!src.trim()) { status.textContent = "Allowed: + - * / ** ( ) sqrt abs log log10 exp max(a,b) min(a,b) pi e, and your column names."; return; }
+        let ast; try { ast = PT.parseExpr(src); } catch (x) { status.className = "msg err"; status.textContent = "✗ " + x.message; return; }
+        const vs = PT.exprVars(ast); status.className = "msg ok"; status.textContent = vs.length ? "✓ parses. Columns it uses:" : "✓ parses (it uses no columns)";
+        vs.forEach((v) => vars.append(h("span", { class: "chip mono", style: "padding-right:12px" }, v)));
+        const vals = {}; const out2 = h("div", { style: "margin-top:8px" });
+        const calc = () => { try { const j = PT.evalExpr(ast, vals); const f = PT.faceOf(j); out2.replaceChildren(h("div", {}, "J = ", h("b", { class: "mono" }, Number.isNaN(j) ? "NaN" : String(j)), "   σ-face ", h("span", { class: "face" }, f)),
+            h("div", { class: "help" }, f === "undefined" ? "A NaN or infinite J is counted as undefined; it never falls into a face." : "Faces come from the fixed table below.")); } catch (x) { out2.textContent = "✗ " + x.message; } };
+        tryBox.append(h("b", {}, "Try it on one record"), h("div", { class: "help" }, "Type a value for each column (blank = missing). Uses the same arithmetic as the core."));
+        vs.forEach((v) => { const i = h("input", { type: "number", step: "any", inputmode: "decimal", placeholder: v, "aria-label": v }); i.addEventListener("input", () => { vals[v] = i.value === "" ? null : Number(i.value); calc(); }); vals[v] = null; tryBox.append(h("label", { class: "f" }, h("span", { class: "mono" }, v), i)); });
+        tryBox.append(out2); calc();
+      };
+      jbox.append(field("Expression", "your methodology, written as arithmetic", ta), status, vars, tryBox);
+      queueMicrotask(analyse);
+    }
+    const D = PT.D_STAR, W = PT.OMEGA_ZS, r = (x) => x.toFixed(3);
+    out.push(card("The σ-face table", "Fixed constants cited from the format spec §6.4 (d* = " + D + ", Ω_ZS = " + W + "). They are not settings.", h("details", {}, h("summary", {}, "Show the table"), h("pre", { class: "json" },
+      `J < ${D}                    ∞  BH interior (compressible limit)\n${D} ≤ J < 1               ½  causality\n1 ≤ J < ${r(1 / D)}            1  Yang-Mills\n${r(1 / D)} ≤ J < ${r(1 / D + W)}      2  gravity\nJ ≥ ${r(1 / D + W)}                ∞  BH interior (force extreme)\nNaN / infinite             undefined (counted, in no face)`))));
+    out.push(...modulesCards());
+    out.push(card("Before you run it", null,
+      field("Prediction", "what do you expect, and what would falsify it? Write it BEFORE the evaluation runs; failed predictions stay in the data.", area("evaluation.prediction", { ph: "I expect … If instead … then the idea fails." })),
+      field("One-line description of J", "optional, for display", text("evaluation.J_ambient")), field("Most records to evaluate", "blank = 50 000", text("evaluation.max_rows", { type: "number", inputmode: "numeric" }))));
+    return out;
+  },
+  safety() {
+    const out = []; const kept = S.securityKeep && PT.isObj(S.securityKeep) && Object.keys(S.securityKeep).length;
+    if (kept) out.push(h("div", { class: "note" }, h("b", {}, "This file already carries a security block "), `(level ${S.securityKeep.level ?? 0}, TLP ${PT.tlpOf(S.securityKeep)}). `,
+      S.keepSecurity ? "It is kept exactly as it is." : "You chose to work it out again from the questions below: the old block will be replaced.", h("div", { style: "margin-top:8px" },
+        h("button", { type: "button", onclick: () => { S.keepSecurity = !S.keepSecurity; changed(); render(); } }, S.keepSecurity ? "Re-derive from the questions" : "Keep the existing block"))));
+    if (kept && S.keepSecurity) return [...out, ...(S.cyber ? cyberCards() : [])];
+    const hz = new Set(S.hazards); const boxes = Object.entries(PT.HAZARDS).map(([k, d]) => { const i = h("input", { type: "checkbox" }); i.checked = hz.has(k);
+      i.addEventListener("change", () => { i.checked ? hz.add(k) : hz.delete(k); S.hazards = [...hz]; changed(); render(); }); return h("label", { class: "check" }, i, h("span", {}, d)); });
+    out.push(card("Does this dataset, or its evaluation output, do any of these?", "Tick what applies. Nothing ticked means public (level 0, TLP:CLEAR) and no security block is written.", ...boxes));
+    const weap = ["crypto_exploitable", "exploit_code", "credentials", "side_channel"].some((k) => hz.has(k));
+    if (weap) {
+      const yn = (v, nm) => h("button", { type: "button", class: "pick", "aria-pressed": String(S.level3_test === v), onclick: () => { S.level3_test = v; changed(); render(); } }, h("b", {}, nm));
+      const c = [h("p", {}, h("b", {}, "Could a competent attacker build a working exploit from this plus public information, in a reasonable time?")), h("div", { class: "cards" }, yn(true, "Yes"), yn(false, "No / not sure"))];
+      if (S.level3_test === true) c.push(field("Embargo until", "the date it may be released", text("embargo_until", { type: "date" })), field("Contact ORCID iD", "a verified researcher who answers for it", text("contact_orcid", { ph: "0000-0002-1825-0097", code: true })),
+        field("Weakness classes", "CWE-<number>, Enter to add", chips(getArr("cwe"), setArr("cwe"), "CWE-327", (s) => (/^CWE-\d+$/.test(s) ? null : "CWE-<number>"))),
+        h("div", { class: "row" }, field("CVSS vector", null, text("cvss.vector", { code: true, ph: "CVSS:4.0/AV:N/…" })), field("CVSS score", "0–10", text("cvss.score", { type: "number", inputmode: "decimal" }))), field("CVE id", "if one exists", text("cve_id", { code: true, ph: "CVE-2027-12345" })));
+      else if (S.level3_test === false) c.push(field("Contact ORCID iD", "level 2 needs one", text("contact_orcid", { ph: "0000-0002-1825-0097", code: true })));
+      out.push(card("Weaponisable?", null, ...c));
+    }
+    if (hz.has("poisonable")) out.push(card("Poisoned or adversarial data", null, h("div", { class: "cards" },
+      h("button", { type: "button", class: "pick", "aria-pressed": String(S.atlas_offensive !== false), onclick: () => { S.atlas_offensive = true; changed(); render(); } }, h("b", {}, "Offensive sample"), h("span", {}, "TLP:AMBER")),
+      h("button", { type: "button", class: "pick", "aria-pressed": String(S.atlas_offensive === false), onclick: () => { S.atlas_offensive = false; changed(); render(); } }, h("b", {}, "Defensive benchmark"), h("span", {}, "TLP:GREEN"))),
+      field("ATLAS techniques", "AML.Txxxx", chips(getArr("atlas_techniques"), setArr("atlas_techniques"), "AML.T0019", (s) => (/^AML\.T\d{4}(\.\d{3})?$/.test(s) ? null : "AML.Txxxx"))),
+      field("Mitigations applied", "AML.Mxxxx", chips(getArr("atlas_mitigations"), setArr("atlas_mitigations"), "AML.M0007", (s) => (/^AML\.M\d{4}$/.test(s) ? null : "AML.Mxxxx"))), field("Note", null, text("atlas_note"))));
+    if (hz.has("credentials")) out.push(card("Credentials or breach data", "A lawful basis should be stated.", field("Lawful basis", null, text("lawful_basis"))));
+    if (S.cyber) out.push(...cyberCards());
+    const r = PT.build(S); const sec = r.doc.security;
+    out.push(h("div", { class: "note " + (sec ? "" : "ok") }, h("b", {}, "Result: "), sec ? `level ${sec.level ?? 0} · ${sec.classification || "public"} · TLP:${PT.tlpOf(sec)}` : "public · level 0 · TLP:CLEAR (no security block)",
+      ...r.warnings.map((w) => h("div", { class: "msg warn" }, "⚠ " + w))));
+    return out;
+  },
+  share() {
+    const tlp = PT.tlpOf(PT.build(S).doc.security);
+    return [card("Who may list themselves as a seed?", "Default off. Listing is only possible for public (TLP:CLEAR) content, and each peer opts in on their own side too.",
+      h("div", { class: "cards" }, ...[["off", "Off", "no peer advertises itself"], ["opt-in", "Opt-in", "peers may list themselves"]].map(([k, nm, d]) => h("button", { type: "button", class: "pick", disabled: k === "opt-in" && tlp !== "CLEAR", "aria-pressed": String((tlp !== "CLEAR" ? "off" : S.seed_listing) === k), onclick: () => { S.seed_listing = k; changed(); render(); } }, h("b", {}, nm), h("span", {}, d)))),
+      tlp !== "CLEAR" ? h("div", { class: "note info" }, `TLP:${tlp} content is never listed, so this is fixed at off.`) : null,
+      field("Trackers", "BitTorrent tracker addresses, Enter to add", chips(getArr("trackers"), setArr("trackers"), "udp://tracker.example:80"))),
+      card("What it needs to run", "Required above 1 GB or 1 hour. The pre-flight check refuses a job this device cannot do.",
+        h("div", { class: "row" }, field("Storage for the output (GB)", null, text("resources.storage_gb", { type: "number", inputmode: "decimal" })), field("Free space to keep (GB)", null, text("resources.min_free_storage_gb", { type: "number", inputmode: "decimal" }))),
+        field("Memory needed (GB)", null, text("resources.min_ram_gb", { type: "number", inputmode: "decimal" })), toggle("resources.requires_wifi", "Needs Wi-Fi"), toggle("resources.requires_charging", "Needs charging"),
+        field("Warning shown before it starts", "one line: data volume and time", text("resources.warning")))];
+  },
+  crawl() {
+    const D = PT.CRAWL_DEFAULTS; const cv = (p, def) => { const v = p.split(".").reduce((o, k) => (o == null ? undefined : o[k]), S.crawl); return v === undefined ? def : v; };
+    const num = (p, def, lab, help) => { const i = h("input", { type: "number", step: "any", inputmode: "decimal" }); i.value = cv(p, def); i.addEventListener("input", () => putCrawl(p, i.value === "" ? "" : Number(i.value), def)); return field(lab, help ? `${help} (default ${def})` : `default ${def}`, i); };
+    const flag = (p, def, lab, help) => { const i = h("input", { type: "checkbox" }); i.checked = !!cv(p, def); i.addEventListener("change", () => { putCrawl(p, i.checked, def); render(); }); return h("label", { class: "check" }, i, h("span", {}, lab, help ? h("div", { class: "help" }, help) : null)); };
+    const ladder = PT.RESOLUTION.map((r) => { const on = cv("resolution", D.resolution).includes(r); const i = h("input", { type: "checkbox" }); i.checked = on;
+      i.addEventListener("change", () => { const cur = cv("resolution", D.resolution); putCrawl("resolution", PT.RESOLUTION.filter((x) => (x === r ? i.checked : cur.includes(x))), D.resolution); }); return h("label", { class: "check" }, i, h("span", { class: "mono" }, r)); });
+    return [card("How politely to crawl", "Everything here has a safe default. Only what you change is written to the file.", flag("politeness.respect_robots", true, "Obey robots.txt", "Turning this off is honoured only for a job you wrote yourself; a file that arrives from a peer is always run with robots on."),
+      cv("politeness.respect_robots", true) ? null : h("div", { class: "note bad" }, "robots.txt is off. Peers who receive this file will still have it enforced."),
+      field("If robots.txt cannot be fetched", null, (() => { const s = h("select", {}, ["allow", "deny"].map((x) => h("option", { value: x }, x))); s.value = cv("politeness.on_robots_unreachable", "allow"); s.addEventListener("change", () => putCrawl("politeness.on_robots_unreachable", s.value, "allow")); return s; })()),
+      num("politeness.default_delay_s", D.politeness.default_delay_s, "Seconds between requests to one site"), num("politeness.max_concurrent_per_host", 1, "Requests at once to one site"),
+      num("scope.max_pages", 500, "Most pages to fetch"), num("scope.max_depth", 0, "How deep to follow links"), flag("scope.same_host_only", true, "Stay on the same site")),
+      card("Where to look first (\"API first\")", "Each page tries these in order and the first that works wins.", ...ladder)];
+  },
+  review() {
+    const r = PT.build(S), v = PT.validate(r.doc); const errs = v.errors, warns = [...v.warnings, ...r.warnings];
+    const core = h("div", { class: "msg" });
+    const tok = (() => { try { return sessionStorage.getItem("ptorrent.token"); } catch { return null; } })();
+    const askCore = async () => { core.className = "msg"; core.textContent = "asking the core…";
+      try { const res = await fetch("api/rpc", { method: "POST", headers: { "Content-Type": "application/json", "X-PTorrent-Token": tok }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "preflight", params: { ptorrent: PT.build(S).doc } }) });
+        const b = await res.json(); if (b.error) { core.className = "msg err"; core.textContent = "✗ the core refuses it: " + b.error.message; return; }
+        const p = b.result; core.className = p.passed ? "msg ok" : "msg warn"; core.textContent = p.passed ? "✓ the core parses it and the pre-flight check passes on this device" : "The core parses it. Pre-flight on THIS device: " + p.failures.map((f) => `[${f.field}] ${f.message}`).join("; ");
+      } catch (x) { core.className = "msg err"; core.textContent = "could not reach the core: " + x.message; } };
+    return [card("Check", errs.length ? `${errs.length} thing${errs.length > 1 ? "s" : ""} to fix before this can be saved.` : "Ready to save.",
+      ...errs.map((e) => h("div", { class: "msg err" }, "✗ " + e.msg)), ...warns.map((w) => h("div", { class: "msg warn" }, "⚠ " + w)), !errs.length && !warns.length ? h("div", { class: "msg ok" }, "✓ nothing to flag") : null,
+      h("div", { class: "help", style: "margin-top:10px" }, "These checks mirror the core's own parse rules (tested against the core). The core is the authority."),
+      tok ? h("div", { style: "margin-top:10px" }, h("button", { type: "button", onclick: askCore }, "Check with the core"), core) : h("div", { class: "help" }, "Open this page from ptorrentd to check with the core itself.")),
+      h("section", { class: "card" }, h("h2", {}, "The file"), h("pre", { class: "json", id: "json" }, JSON.stringify(r.doc, null, 2)),
+        h("div", { class: "row", style: "margin-top:10px;flex-wrap:wrap" }, h("button", { class: "primary", type: "button", onclick: save }, "Save .ptorrent"), h("button", { type: "button", onclick: share }, "Share…"), h("button", { type: "button", onclick: copy }, "Copy JSON"))),
+      libraryCard(),
+      card("Other", null, h("div", { class: "row", style: "flex-wrap:wrap" }, h("button", { type: "button", onclick: () => openLibrary() }, "Library…"), h("button", { type: "button", onclick: () => $("#open").click() }, "Open a file from this device…"), h("button", { type: "button", onclick: startOver }, "Start over")))];
+  },
+};
+
+// ── the library: files that already exist, to open, change and save back ──────────────────────────────────────────────────────────
+function libraryCard() {
+  if (!tokenNow()) return card("Save to the library", "Open this page from PTorrent (File ▸ New or Open) to save into, and open from, its library of .ptorrent files.");
+  const name = h("input", { type: "text", class: "code", value: S.libName || fileName(), autocapitalize: "off", spellcheck: "false" });
+  const save = async () => {
+    if (blocked()) return;
+    const nm = name.value.trim(), replacing = nm === S.libName;
+    if (replacing && !confirm(`Replace ${nm} in the library with these changes?\n\nThe previous version is kept in history.`)) return;
+    try { const r = await lib("library_file", { name: nm, doc: PT.build(S).doc, overwrite: replacing }); S.libName = nm; changed(); toast(`Saved ${r.name}${r.replaced ? " (previous version kept)" : ""}`); render(); }
+    catch (e) { toast(`Library: ${e.message}`, true); }
+  };
+  return card("Save to the library", S.libName ? `Open from the library: ${S.libName}. Saving under the same name replaces it and keeps the previous version.` : "Saves a new file into PTorrent's library. An existing name is never overwritten unless you opened that file.",
+    field("File name", "ends in .ptorrent", name), h("div", { style: "margin-top:10px" }, h("button", { class: "primary", type: "button", onclick: save }, S.libName && name.value === S.libName ? "Save changes" : "Save to library")));
+}
+async function loadFromLibrary(name, job) {
+  try {
+    const r = await lib(name ? `library_file?name=${encodeURIComponent(name)}` : `library_file?job=${encodeURIComponent(job)}`);
+    S = fromDoc(r.doc); S.libName = name || ""; step = 0; store.set(JSON.stringify(S)); render();
+    toast(name ? `Opened ${name}${r.valid === false ? ": the core does not accept it as it is. Fix what the Review step lists." : ""}` : `Opened the file of job ${job}: saving writes a NEW file`, name && r.valid === false);
+    return true;
+  } catch (e) { toast(`Library: ${e.message}`, true); return false; }
+}
+async function openLibrary() {
+  const modal = $("#libmodal"); modal.hidden = false;
+  const box = $("#libbody"); box.replaceChildren(h("p", { class: "help" }, "Loading…"));
+  let data; try { data = await lib("library_list"); } catch (e) { box.replaceChildren(h("div", { class: "note bad" }, e.message)); return; }
+  const q = h("input", { type: "text", placeholder: "search by name, title or type…", autocapitalize: "off", spellcheck: "false" }), list = h("div", {});
+  const mark = (r) => r.valid ? h("span", { class: "mark-ok", title: "the core accepts it" }, "✓") : h("span", { class: "mark-bad", title: r.error }, "✗");
+  const draw = () => {
+    const f = q.value.trim().toLowerCase(), hit = (r) => !f || [r.name, r.title, r.type].some((x) => String(x || "").toLowerCase().includes(f));
+    const row = (r, open, label) => h("button", { type: "button", class: "librow", onclick: async () => { if (await open()) modal.hidden = true; } }, mark(r),
+      h("span", { class: "nm" }, h("b", {}, label), h("span", {}, [r.title, r.type, r.cybersecurity ? "cybersecurity" : "", r.held ? "disclosure in progress" : "", r.valid ? "" : r.error].filter(Boolean).join(" · "))));
+    list.replaceChildren(...[h("h3", {}, `Files in the library (${data.files.filter(hit).length})`), ...data.files.filter(hit).map((r) => row(r, () => loadFromLibrary(r.name), r.name)),
+      data.files.length ? null : h("p", { class: "help" }, `No .ptorrent files in ${data.directory} yet.`),
+      h("h3", {}, `Files behind jobs (${data.jobs.filter(hit).length})`), h("p", { class: "help" }, "Opening one starts a new file; the job itself is not changed."),
+      ...data.jobs.filter(hit).map((r) => row(r, () => loadFromLibrary(null, r.job), r.title || r.job))].filter(Boolean));     // replaceChildren turns a null into the text "null"
+  };
+  q.addEventListener("input", draw); draw(); box.replaceChildren(h("p", { class: "help" }, data.directory), q, list);
+}
+$("#libbtn").addEventListener("click", openLibrary);
+$("#libmodal").addEventListener("click", (e) => { if (e.target.id === "libmodal") $("#libmodal").hidden = true; });
+addEventListener("keydown", (e) => { if (e.key === "Escape") $("#libmodal").hidden = true; });
+
+// ── files ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+const fileName = () => `${PT.slug(S.name, 48)}.ptorrent`;
+const asText = () => JSON.stringify(PT.build(S).doc, null, 2) + "\n";
+function blocked() { const e = PT.validate(PT.build(S).doc).errors; if (e.length) { toast(`Fix first: ${e[0].msg}`, true); step = stepList().length - 1; render(); return true; } return false; }
+function save() { if (blocked()) return; const a = h("a", { href: URL.createObjectURL(new Blob([asText()], { type: "application/x-ptorrent" })), download: fileName() }); document.body.append(a); a.click(); a.remove(); toast(`Saved ${fileName()}`); }
+async function share() { if (blocked()) return; const f = new File([asText()], fileName(), { type: "application/json" });
+  if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: S.name }); } catch {} } else toast("Sharing a file is not available here: use Save", true); }
+async function copy() { try { await navigator.clipboard.writeText(asText()); toast("JSON copied"); } catch { const r = document.createRange(); r.selectNodeContents($("#json")); getSelection().removeAllRanges(); getSelection().addRange(r); toast("Selected: copy it yourself", true); } }
+function fromDoc(doc) {                                   // a loaded file -> form state (the inverse of PT.build); the original stays in S.raw
+  if (!PT.isObj(doc) || typeof doc.type !== "string" || !(doc.type in PT.TYPES)) throw new Error("this is not a .ptorrent file (no valid type)");
+  const n = fresh(); n.raw = PT.clone(doc); n.type = doc.type; n.name = doc.name || ""; n.description = doc.description || ""; n.color = doc.color || "gold"; n.primary_tags = [...(doc.primary_tags || [])];
+  n.bin = doc.bin || ""; n.requires_bin = doc.requires_bin || "";
+  const seeds = (doc.crawl && doc.crawl.seeds) || doc.urls || []; n.seeds = seeds.filter((s) => s && s.url).map((s) => ({ tag: s.tag || "", url: s.url }));
+  n.crawl = PT.clone(doc.crawl || {}); delete n.crawl.seeds; n.source = PT.clone(doc.source || {}); n.data_model = PT.clone(doc.data_model || {}); n.phonebook = PT.clone(doc.phonebook || {});
+  const ev = PT.clone(doc.evaluation || {}); delete ev.j_expr_cols; delete ev["σ_table"]; ev.method = ev.j_expr ? "j_expr" : ev.j_col ? "j_col" : ev.j_num_col ? "j_num_col" : ev.fn ? "fn" : "j_expr"; n.evaluation = ev;
+  n.resources = PT.clone(doc.resources || {}); n.seed_listing = (doc.distribution || {}).seed_listing || "off"; n.trackers = [...((doc.distribution || {}).trackers || [])];
+  if (PT.isObj(doc.security) && Object.keys(doc.security).length) {
+    n.securityKeep = PT.clone(doc.security); n.keepSecurity = true; const sc = doc.security;
+    if (sc.track === "cybersecurity") { n.cyber = true; n.cyber_tlp = (sc.labels || {}).tlp || ""; n.disc_status = (sc.disclosure || {}).status || ""; n.disc_cve = (sc.disclosure || {}).cve_id || "";
+      n.disc_reported = (sc.disclosure || {}).reported_on || ""; n.country = (sc.jurisdiction || {}).researcher_country || ""; n.jurisdiction_ack = (sc.jurisdiction || {}).acknowledged === true; }
+  }
+  return n;
+}
+function openText(t, why) { try { S = fromDoc(JSON.parse(t)); step = 0; store.set(JSON.stringify(S)); render(); toast(`Opened ${why}${S.raw.ptorrent_version && S.raw.ptorrent_version !== "1.2" ? ` (version ${S.raw.ptorrent_version}: it will be saved as 1.2)` : ""}`); }
+  catch (x) { toast("Could not open it: " + x.message, true); } }
+function startOver() { if (!confirm("Start a new file? The current draft will be cleared.")) return; S = fresh(); step = 0; store.del(); render(); }
+
+// ── frame ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+function render() {
+  const L = stepList(); step = Math.max(0, Math.min(step, L.length - 1));
+  const bad = S.cyber && PT.validate(PT.build(S).doc).errors.some((e) => /security|cybersecurity|disclosure|jurisdiction|tlp/i.test(e.msg));
+  $("#steps").replaceChildren(...L.map((s, i) => h("button", { type: "button", class: "small" + (s.id === "safety" && bad ? " bad" : ""), "aria-current": i === step ? "step" : null, onclick: () => { step = i; render(); window.scrollTo(0, 0); } }, h("span", { class: "n" }, i + 1), s.t)));
+  $("#view").replaceChildren(...VIEWS[L[step].id]());
+  $("#back").disabled = step === 0; const last = step === L.length - 1; $("#next").textContent = last ? "Save .ptorrent" : "Next ›"; refresh();
+}
+function refresh() {
+  const r = PT.build(S), v = PT.validate(r.doc), n = v.errors.length;
+  $("#status").textContent = n ? `${n} to fix · ${v.warnings.length + r.warnings.length} notes` : `✓ valid${v.warnings.length + r.warnings.length ? ` · ${v.warnings.length + r.warnings.length} notes` : ""}`;
+  $("#status").style.color = n ? "var(--bad)" : "var(--ok)";
+  const side = $("#side"); if (side.offsetParent !== null) side.replaceChildren(h("section", { class: "card" }, h("h2", {}, "Live preview"), h("div", { class: "help" }, fileName()), h("pre", { class: "json" }, JSON.stringify(r.doc, null, 2)),
+    ...v.errors.map((e) => h("div", { class: "msg err" }, "✗ " + e.msg)), ...v.warnings.map((w) => h("div", { class: "msg warn" }, "⚠ " + w))));
+}
+$("#back").addEventListener("click", () => { step--; render(); window.scrollTo(0, 0); });
+$("#next").addEventListener("click", () => { if (step === stepList().length - 1) { save(); return; } step++; render(); window.scrollTo(0, 0); });
+$("#theme").addEventListener("click", () => { const r = document.documentElement; const order = ["dark", "darker-blue", "darker-red", "light"]; r.dataset.theme = order[(order.indexOf(r.dataset.theme) + 1) % order.length]; try { localStorage.setItem("ptorrent.theme", r.dataset.theme); } catch {} });
+try { const t = localStorage.getItem("ptorrent.theme"); if (t) document.documentElement.dataset.theme = ["light", "darker-blue", "darker-red"].includes(t) ? t : "dark"; } catch {}
+document.body.append(Object.assign(h("input", { type: "file", id: "open", accept: ".ptorrent,.peval,.json,application/json", hidden: true }), {}));
+$("#open").addEventListener("change", async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) openText(await f.text(), f.name); });
+window.addEventListener("beforeunload", () => store.set(JSON.stringify(S)));
+async function prefillCountry() {                        // opened from ptorrentd: the profile's country fills the question in (never overwrites an answer)
+  let tok = null; try { tok = sessionStorage.getItem("ptorrent.token"); } catch {}
+  if (!tok || S.country) return;
+  try { const r = await fetch("api/profile", { headers: { "X-PTorrent-Token": tok } }); if (r.ok) { const c = (await r.json()).country; if (c && PT.COUNTRY_CODES.has(c) && !S.country) { S.country = c; changed(); } } } catch {}
+}
+(async function boot() {
+  if (["light", "dark", "darker-blue", "darker-red"].includes(params.get("theme"))) document.documentElement.dataset.theme = params.get("theme");
+  if (params.get("open") || params.get("job")) { render(); await loadFromLibrary(params.get("open"), params.get("job")); prefillCountry(); return; }        // File > Open: a file that already exists
+  if (params.get("new") === "1") { S = fresh(); store.del(); render(); prefillCountry(); return; }                                                     // File > New: a blank file
+  if (params.get("library") === "1") { render(); openLibrary(); prefillCountry(); return; }
+  const d = store.get(); let prev = null; try { prev = d && JSON.parse(d); } catch {}
+  if (prev && (prev.name || prev.seeds?.length || prev.description)) { S = Object.assign(fresh(), prev);
+    $("#view").replaceChildren(card("Continue where you left off?", `A draft called “${S.name || "untitled"}” is saved on this device.`, h("div", { class: "row" }, h("button", { class: "primary", type: "button", onclick: () => render() }, "Continue the draft"), h("button", { type: "button", onclick: () => { S = fresh(); store.del(); render(); } }, "Start fresh"))));
+    $("#steps").replaceChildren(); $("#status").textContent = ""; prefillCountry(); return; }
+  render(); prefillCountry().then(() => { if (stepList()[step] && stepList()[step].id === "safety") render(); });
+})();
+</script>
+</body>
+</html>

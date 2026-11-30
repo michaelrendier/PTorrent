@@ -1,0 +1,81 @@
+// rpc.js: the page's only door to the core. JSON-RPC 2.0 over api/rpc (RELATIVE URL: works at /PTorrent/ and :8801/),
+// server-sent events over api/events (id = engine seq, so a reconnect replays), and a Store the views render from.
+// The page never re-implements core behaviour: σ-faces, preflight, classification and j_expr all come from the core.
+"use strict";
+
+export const Session = {
+  token: null,
+  init() {
+    const frag = new URLSearchParams(location.hash.slice(1));
+    if (frag.get("token")) {                          // token arrives in the fragment (never sent to a server) ...
+      sessionStorage.setItem("ptorrent.token", frag.get("token"));
+      history.replaceState(null, "", location.pathname + location.search);   // ... and leaves the address bar at once
+    }
+    this.token = sessionStorage.getItem("ptorrent.token");
+    if (!this.token) {                                 // a device enrolled by QR keeps its own long-lived credential in this browser
+      try { const c = JSON.parse(localStorage.getItem("ptorrent.device") || "null"); if (c && typeof c.token === "string") this.token = c.token; } catch { /* no stored credential */ }
+    }
+    return !!this.token;
+  },
+};
+
+export class RpcError extends Error {
+  constructor(message, code, data) { super(message); this.code = code; this.data = data; }
+}
+
+let nextId = 1;
+export async function rpc(method, params = {}) {
+  const r = await fetch("api/rpc", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-PTorrent-Token": Session.token || "" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: nextId++, method, params }),
+  });
+  let body;
+  try { body = await r.json(); } catch { throw new RpcError(`HTTP ${r.status}: not JSON`, r.status); }
+  if (!r.ok) throw new RpcError(`HTTP ${r.status}: ${body.detail || body.error}`, r.status);
+  if (body.error) throw new RpcError(body.error.message, body.error.code, body.error.data);
+  return body.result;
+}
+
+// api(): the non-JSON-RPC endpoints (profile, avatar). Same token, same relative URL; JSON in/out unless `raw` is given.
+export async function api(path, { method = "GET", json, raw, blob } = {}) {
+  const headers = { "X-PTorrent-Token": Session.token || "" };
+  let body;
+  if (json !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(json); }
+  else if (raw !== undefined) { headers["Content-Type"] = "application/octet-stream"; body = raw; }
+  const r = await fetch("api/" + path, { method, headers, body });
+  if (!r.ok) {
+    let msg = `HTTP ${r.status}`;
+    try { const e = await r.json(); msg = e.detail || e.error || msg; } catch {}
+    throw new RpcError(msg, r.status);
+  }
+  return blob ? r.blob() : r.json();
+}
+
+// Store: one snapshot, then events folded in by seq. Views subscribe and re-render; nothing else holds state.
+export const Store = {
+  snap: null, seq: 0, events: [], listeners: new Set(), conn: "offline", maxEvents: 5000,
+  on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); },
+  emit(why) { for (const fn of this.listeners) fn(why); },
+  async refresh() {
+    this.snap = await rpc("snapshot");
+    this.emit("snapshot");
+  },
+  connect() {
+    // named=0: every kind arrives at onmessage (named SSE events only reach listeners registered by exact name).
+    const es = new EventSource(`api/events?since=${this.seq}&named=0&token=${encodeURIComponent(Session.token)}`);
+    let pending = null;                               // coalesce bursts: one snapshot refresh per 300 ms at most
+    const onEvent = (ev) => {
+      const data = JSON.parse(ev.data);
+      this.seq = data.seq;
+      this.events.push(data);
+      if (this.events.length > this.maxEvents) this.events.splice(0, this.events.length - this.maxEvents);
+      this.emit("event");
+      if (!pending) pending = setTimeout(() => { pending = null; this.refresh().catch(() => {}); }, 300);
+    };
+    es.onmessage = onEvent;
+    es.onopen = () => { this.conn = "live"; this.emit("conn"); };
+    es.onerror = () => { this.conn = "reconnecting"; this.emit("conn"); };   // EventSource retries; Last-Event-ID replays
+    return es;
+  },
+};

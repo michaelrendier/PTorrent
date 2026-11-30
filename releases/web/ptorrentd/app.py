@@ -1,0 +1,708 @@
+"""The CherryPy application: JSON-RPC over the Engine, server-sent events, artifact files, the page self-check.
+
+Conventions follow the HTML skill, section 8 (Carbon Claude's tested recipe, 2026-11-28): one app serves the pages and
+``/api`` on one port bound to 127.0.0.1, JSON in and out, JSON error pages, streamed responses for long work, and
+``cherrypy.lib.static.serve_file`` for data so ``Range`` works.
+"""
+import inspect
+import json
+import os
+import threading
+import time
+from importlib import resources
+
+import cherrypy
+from cherrypy.lib import static
+
+from ptorrent_core import Engine
+from ptorrent_core import sigma as _sigma
+from ptorrent_core.errors import PtError
+
+from . import auth
+from . import qr as _qr
+from .devices import DeviceError, Devices, detect_public_ip, lan_address
+from .totp import Totp, TotpError
+from . import wizard as _wiz
+from .downloads import Downloads, DownloadsError, EvalError, Evaluation
+from .seedcrypt import SeedCrypt, SeedCryptError
+from .settings import Settings, SettingsError
+from .introductions import IntroError, Introductions
+from .library import Library, LibraryError
+from .orcid_login import OrcidError, OrcidLogin
+from .profile import Profile, ProfileError
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SITE_DIR = os.path.join(os.path.dirname(HERE), "site")          # releases/web/site: the browser face
+SSE_POLL_S = 0.5                                                 # the core never calls back; progress is polled
+SSE_HEARTBEAT_S = 15.0
+REDACT_KEYS = {"secret"}                                         # never put a grant secret on the event stream
+
+# JSON-RPC 2.0 error codes (https://www.jsonrpc.org/specification#error_object)
+RPC_PARSE, RPC_INVALID, RPC_NO_METHOD, RPC_BAD_PARAMS, RPC_INTERNAL = -32700, -32600, -32601, -32602, -32603
+RPC_CORE = -32000                                               # a PtError from the core; data carries its E_* name and code
+
+
+def load_schema() -> dict:
+    """Return the co-equal API contract shipped with the core (``ptorrent_core/schema/v1.json``)."""
+    return json.loads(resources.files("ptorrent_core").joinpath("schema/v1.json").read_text())
+
+
+def _jsonable(x):
+    return json.loads(json.dumps(x, default=str))
+
+
+def _redact(x):
+    if isinstance(x, dict):
+        return {k: ("<redacted>" if k in REDACT_KEYS else _redact(v)) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_redact(v) for v in x]
+    return x
+
+
+class Dispatcher:
+    """Map JSON-RPC requests onto Engine verbs, using the schema's ``x-methods`` as the allowlist.
+
+    :param engine: the :class:`ptorrent_core.Engine` this daemon owns
+    :param schema: the parsed ``schema/v1.json``
+    """
+
+    def __init__(self, engine, schema: dict):
+        self.engine = engine
+        self.methods = {k: v for k, v in schema["x-methods"].items() if not k.startswith("_")}
+        self.sigs = {m: inspect.signature(getattr(engine, m)) for m in self.methods}
+
+    def call(self, req) -> dict | None:
+        """Answer one JSON-RPC request object; return ``None`` for a notification (no ``id``).
+
+        :param req: a decoded JSON-RPC request
+        :returns: a JSON-RPC response object
+        """
+        rid = req.get("id") if isinstance(req, dict) else None
+        if not isinstance(req, dict) or req.get("jsonrpc") != "2.0" or not isinstance(req.get("method"), str):
+            return self._err(rid, RPC_INVALID, "not a JSON-RPC 2.0 request")
+        m, params = req["method"], req.get("params", {})
+        if m not in self.methods:
+            return self._err(rid, RPC_NO_METHOD, f"no method {m!r} in schema v1")
+        if isinstance(params, list):
+            args, kwargs = params, {}
+        elif isinstance(params, dict):
+            args, kwargs = [], params
+        else:
+            return self._err(rid, RPC_BAD_PARAMS, "params must be an object or an array")
+        try:
+            self.sigs[m].bind(*args, **kwargs)                   # reject bad params BEFORE the core runs
+        except TypeError as ex:
+            return self._err(rid, RPC_BAD_PARAMS, str(ex))
+        try:
+            result = getattr(self.engine, m)(*args, **kwargs)
+        except PtError as ex:
+            return self._err(rid, RPC_CORE, str(ex), ex.to_dict() if hasattr(ex, "to_dict") else {"error": ex.code.name})
+        except Exception as ex:                                  # reported, not hidden: type and message go to the page
+            return self._err(rid, RPC_INTERNAL, f"{type(ex).__name__}: {ex}")
+        if "id" not in req:
+            return None
+        return {"jsonrpc": "2.0", "id": rid, "result": _jsonable(result)}
+
+    @staticmethod
+    def _err(rid, code, message, data=None):
+        e = {"code": code, "message": message}
+        if data is not None:
+            e["data"] = data
+        return {"jsonrpc": "2.0", "id": rid, "error": e}
+
+
+def _json_error_page(status, message, traceback, version):
+    cherrypy.response.headers["Content-Type"] = "application/json"
+    return json.dumps({"error": status, "detail": message})
+
+
+class Api:
+    """``/api``: guarded by the session token and the Origin allowlist (see :func:`guard`)."""
+
+    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None, downloads=None, devices=None, totp=None, wizard=None, evaluation=None, seedcrypt=None, settings=None, intros=None):
+        self.engine = engine
+        self.intros = intros
+        self.settings = settings
+        self.seedcrypt = seedcrypt
+        self.library = library
+        self.downloads = downloads
+        self.devices = devices
+        self.totp = totp
+        self.wizard = wizard
+        self.evaluation = evaluation
+        self._public = None                                  # (address, time) of the last explicit detection
+        self.dispatcher = dispatcher
+        self.store = profile
+        self.orcid = orcid
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def rpc(self):
+        """JSON-RPC 2.0 endpoint: one request object, or a batch (array)."""
+        if cherrypy.request.method != "POST":
+            raise cherrypy.HTTPError(405, "POST a JSON-RPC 2.0 request")
+        raw = cherrypy.request.body.read()
+        try:
+            req = json.loads(raw or b"null")
+        except ValueError as ex:
+            return Dispatcher._err(None, RPC_PARSE, f"parse error: {ex}")
+        if isinstance(req, list):
+            if not req:
+                return Dispatcher._err(None, RPC_INVALID, "empty batch")
+            out = [r for r in (self.dispatcher.call(x) for x in req) if r is not None]
+            return out or None
+        return self.dispatcher.call(req)
+
+    @cherrypy.expose
+    def events(self, since=None, once=None, named="1", **_):
+        """Server-sent events from the engine's event log, starting after ``since`` (or the ``Last-Event-ID`` header).
+
+        ``once=1`` sends what is already there and closes (for tests and for a page that only wants a catch-up).
+        ``named=0`` omits the ``event:`` line, so a browser ``EventSource.onmessage`` receives EVERY kind (a named event
+        reaches only a listener registered for that exact name; a page cannot know every kind in advance). The kind is
+        always inside ``data`` as well.
+        """
+        hdr = cherrypy.request.headers.get("Last-Event-ID")
+        seq = int(hdr if hdr is not None else since or 0)
+        cherrypy.response.headers["Content-Type"] = "text/event-stream"
+        cherrypy.response.headers["Cache-Control"] = "no-cache"
+        engine, single, with_name = self.engine, bool(once), named != "0"
+
+        def gen():
+            nonlocal seq
+            last_beat = time.monotonic()
+            yield "retry: 2000\n\n"
+            while True:
+                batch = engine.events(since_seq=seq, limit=500)
+                for ev in batch:
+                    seq = ev["seq"]
+                    name = f"event: {ev.get('kind', 'message')}\n" if with_name else ""
+                    yield f"id: {seq}\n{name}data: {json.dumps(_redact(_jsonable(ev)))}\n\n"
+                if single and len(batch) < 500:
+                    return
+                if time.monotonic() - last_beat > SSE_HEARTBEAT_S:
+                    last_beat = time.monotonic()
+                    yield ": heartbeat\n\n"
+                if not batch:
+                    time.sleep(SSE_POLL_S)
+        return gen()
+    events._cp_config = {"response.stream": True}
+
+    @cherrypy.expose
+    def files(self, file_hash):
+        """Serve an artifact's bytes (``Range`` answered with 206 by ``serve_file``)."""
+        art = self.engine.artifacts.get(file_hash)
+        if art is None:
+            raise cherrypy.HTTPError(404, "no such artifact")
+        ext = os.path.splitext(art.file_name)[1] or ".bin"
+        path = self.engine.artifacts._path(art.job_id, file_hash, ext)   # private; propose a public path_for() on main
+        if not os.path.exists(path):
+            raise cherrypy.HTTPError(410, "artifact not retained on this device")
+        return static.serve_file(path, "application/octet-stream", "attachment", art.file_name)
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def profile(self):
+        """``GET`` this device's profile; ``POST`` a JSON profile to save it (validated; the avatar is separate)."""
+        m = cherrypy.request.method
+        try:
+            if m == "GET":
+                return self.store.load()
+            if m == "POST":
+                try:
+                    doc = json.loads(cherrypy.request.body.read() or b"null")
+                except ValueError as ex:
+                    raise ProfileError(f"not JSON: {ex}")
+                return self.store.save(doc)
+        except ProfileError as ex:
+            raise cherrypy.HTTPError(400, str(ex))
+        raise cherrypy.HTTPError(405, "GET or POST")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def profile_public(self):
+        """The part of the profile the owner shares with peers (what a seeding node serves)."""
+        return self.store.public_view()
+
+    @cherrypy.expose
+    def avatar(self):
+        """``GET`` the avatar image; ``POST`` raw image bytes to replace it."""
+        m = cherrypy.request.method
+        if m == "POST":
+            try:
+                self.store.set_avatar(cherrypy.request.body.read())
+            except ProfileError as ex:
+                raise cherrypy.HTTPError(400, str(ex))
+            cherrypy.response.headers["Content-Type"] = "application/json"
+            return b'{"ok": true}'
+        got = self.store.avatar() if m == "GET" else None
+        if not got:
+            raise cherrypy.HTTPError(404, "no avatar")
+        cherrypy.response.headers["Content-Type"] = got[1]
+        cherrypy.response.headers["X-Content-Type-Options"] = "nosniff"
+        cherrypy.response.headers["Cache-Control"] = "no-cache"
+        return got[0]
+
+    # ── ORCID sign-in (authorization-code flow, the researcher's own ORCID client; see orcid_login.py) ─────────────
+    def _json_body(self):
+        try:
+            return json.loads(cherrypy.request.body.read() or b"null")
+        except ValueError as ex:
+            raise cherrypy.HTTPError(400, f"not JSON: {ex}")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def orcid_settings(self):
+        """``GET`` the client id, redirect URI and whether a secret is set (the secret is never returned); ``POST`` to save them."""
+        m = cherrypy.request.method
+        try:
+            if m == "GET":
+                return self.orcid.settings_view()
+            if m == "POST":
+                return self.orcid.save_settings(self._json_body())
+            if m == "DELETE":
+                self.orcid.forget_settings()
+                return self.orcid.settings_view()
+        except OrcidError as ex:
+            raise cherrypy.HTTPError(400, str(ex))
+        raise cherrypy.HTTPError(405, "GET, POST or DELETE")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def orcid_status(self):
+        """The verified identity (``state`` NONE or VERIFIED) and whether it matches the iD typed into the profile."""
+        return self.orcid.identity(self.store.load().get("orcid", ""))
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def orcid_begin(self):
+        """``POST``: start a sign-in; returns the ORCID authorize URL the page then navigates to."""
+        if cherrypy.request.method != "POST":
+            raise cherrypy.HTTPError(405, "POST")
+        try:
+            return self.orcid.begin()
+        except OrcidError as ex:
+            raise cherrypy.HTTPError(400, str(ex))
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def orcid_complete(self):
+        """``POST {"code", "state"}``: finish a sign-in (the page read both from the address ORCID returned the browser to)."""
+        if cherrypy.request.method != "POST":
+            raise cherrypy.HTTPError(405, "POST")
+        body = self._json_body()
+        if not isinstance(body, dict):
+            raise cherrypy.HTTPError(400, "an object {code, state} expected")
+        try:
+            ident = self.orcid.complete(body.get("code"), body.get("state"))
+        except OrcidError as ex:
+            raise cherrypy.HTTPError(400, str(ex))
+        return self.orcid.identity(self.store.load().get("orcid", "")) | {"name": ident["name"]}
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def orcid_forget(self):
+        """``POST``: drop the verified identity (the profile's typed iD is untouched)."""
+        if cherrypy.request.method != "POST":
+            raise cherrypy.HTTPError(405, "POST")
+        self.orcid.clear_identity()
+        return self.orcid.identity(self.store.load().get("orcid", ""))
+
+    # ── the .ptorrent library: open, modify and save files that already exist (library.py) ──────────────────────────────────────
+    # ── devices: one account, many devices (devices.py) ──
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def devices_api(self, **_):
+        """``GET``: the daemon id, the advertised address and every device. ``POST {action}``: ``invite {base, name}`` (a QR code), ``approve``/``deny``/``revoke {id}``,
+        ``rename {id, name}``, ``advertise {url}``, ``host_name {name}``. The acting device is the one whose credential made the request."""
+        m, me = cherrypy.request.method, getattr(cherrypy.request, "ptorrent_device", "host")
+        try:
+            if m == "GET":
+                return {**self.devices.listing(), "you": me}
+            if m == "POST":
+                b = self._json_body()
+                if not isinstance(b, dict):
+                    raise DeviceError("an object is required")
+                a = b.get("action")
+                if a == "invite":
+                    r = self.devices.invite(me, base=b.get("base") or "", name_hint=b.get("name") or "")
+                    r["png"] = _qr.data_uri(_qr.qr_png(r["url"]))                    # the QR with the Ptolemy mark in the middle; "svg" stays the plain one
+                    self.engine._emit("DEVICE_INVITE", {"issued_by": me}, None)
+                    return r
+                if a in ("approve", "deny", "revoke"):
+                    r = getattr(self.devices, a)(b.get("id"), me)
+                    self.engine._emit("DEVICE_" + a.upper(), {"device": b.get("id"), "by": me}, None)
+                    return {**r, "you": me}
+                if a == "primary":
+                    r = self.devices.set_primary(b.get("id") or "", me)
+                    self.engine._emit("DEVICE_PRIMARY", {"device": b.get("id") or "", "by": me}, None)
+                    return {**r, "you": me}
+                if a == "rename":
+                    return {**self.devices.rename(b.get("id"), b.get("name"), me), "you": me}
+                if a == "advertise":
+                    return {**self.devices.set_advertise(b.get("url")), "you": me}
+                if a == "host_name":
+                    return {**self.devices.set_host_name(b.get("name")), "you": me}
+                raise DeviceError("unknown action")
+        except DeviceError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+        raise cherrypy.HTTPError(405, "GET or POST")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def device_enroll(self, **_):
+        """No session token: the one-time invite code in the body is the credential for this step. ``{code, name, kind}`` -> a pending device and its credential (shown once)."""
+        if cherrypy.request.method != "POST":
+            raise cherrypy.HTTPError(405, "POST")
+        try:
+            b = self._json_body()
+            if not isinstance(b, dict):
+                raise DeviceError("an object is required")
+            if self.totp is not None and self.totp.enabled and not self.totp.verify(b.get("otp")):
+                raise DeviceError("the six-digit authenticator code is missing or not right", 403)
+            r = self.devices.enroll(b.get("code"), b.get("name"), b.get("kind") or "browser", ip=cherrypy.request.remote.ip)
+            self.engine._emit("DEVICE_ENROLL_REQUEST", {"device": r["device_id"]}, None)
+            return r
+        except DeviceError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def wizard_api(self, **_):
+        """The setup wizard. ``GET``: this machine (OS, host name), Tailscale (installed? running? this machine's tailnet address and name, the other devices), and whether the wizard was finished.
+        ``POST {action}``: ``ping {target}`` (tailscale ping), ``probe {address}`` (does a PTorrent page answer at the primary machine's address), ``listen {enable}`` (answer on this machine's Tailscale address too; takes effect when the daemon restarts), ``finish {role, primary_address, skipped}``, ``reset``."""
+        m = cherrypy.request.method
+        try:
+            if m == "GET":
+                return {"system": _wiz.system_info(), "tailscale": _wiz.tailscale_status(), "state": self.wizard.read(),
+                        "engine_dir": self.engine.roots.base, "devices": len(self.devices.listing()["devices"]) if self.devices else 0,
+                        "network": {**_wiz.NetworkSettings(self.engine.roots.base).read(), "listening": list(_wiz.LISTENING)}}
+            if m == "POST":
+                b = self._json_body()
+                if not isinstance(b, dict):
+                    raise _wiz.WizardError("an object is required")
+                a = b.get("action")
+                if a == "ping":
+                    return _wiz.tailscale_ping(b.get("target"))
+                if a == "probe":
+                    return _wiz.probe(b.get("address"))
+                if a == "finish":
+                    return self.wizard.finish(b.get("role"), b.get("primary_address") or "", skipped=b.get("skipped") is True)
+                if a == "listen":
+                    on = b.get("enable") is True
+                    r = _wiz.NetworkSettings(self.engine.roots.base).set_listen(on)
+                    return {**r, "listening": list(_wiz.LISTENING), "restart_needed": r["listen_tailscale"] != bool(_wiz.LISTENING)}
+                if a == "reset":
+                    self.wizard.reset()
+                    return self.wizard.read()
+                raise _wiz.WizardError("unknown action")
+        except _wiz.WizardError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+        raise cherrypy.HTTPError(405, "GET or POST")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def totp_api(self, **_):
+        """Six-digit authenticator codes. ``GET``: status. ``POST {action}``: ``begin`` (the secret, the otpauth link and a QR picture with the Ptolemy mark to add to Google Authenticator),
+        ``confirm {code}`` (turns it on, returns the one-time recovery codes), ``disable {code}``."""
+        m = cherrypy.request.method
+        try:
+            if m == "GET":
+                return self.totp.status()
+            if m == "POST":
+                b = self._json_body()
+                if not isinstance(b, dict):
+                    raise TotpError("an object is required")
+                a = b.get("action")
+                if a == "begin":
+                    name = (self.devices.listing()["devices"][0]["name"] if self.devices else "device")
+                    r = self.totp.begin(name)
+                    return {**r, "png": _qr.data_uri(_qr.qr_png(r["uri"]))}
+                if a == "confirm":
+                    r = self.totp.confirm(b.get("code"))
+                    self.engine._emit("TOTP_ENABLED", {}, None)
+                    return r
+                if a == "disable":
+                    r = self.totp.disable(b.get("code"))
+                    self.engine._emit("TOTP_DISABLED", {}, None)
+                    return r
+                raise TotpError("unknown action")
+        except TotpError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+        raise cherrypy.HTTPError(405, "GET or POST")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def qr_decode(self, **_):
+        """``POST`` the bytes of a picture: the text of the QR code in it (zxing-cpp). For a device with no camera: the picture came by a messenger, the network or a USB stick."""
+        if cherrypy.request.method != "POST":
+            raise cherrypy.HTTPError(405, "POST")
+        try:
+            return {"text": _qr.decode(cherrypy.request.body.read(_qr.MAX_IMAGE_BYTES + 1))}
+        except _qr.QrError as ex:
+            raise cherrypy.HTTPError(422, str(ex))
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def device_enroll_status(self, **_):
+        """No session token: the device presents its own credential to learn whether it has been approved."""
+        if cherrypy.request.method != "POST":
+            raise cherrypy.HTTPError(405, "POST")
+        try:
+            b = self._json_body()
+            if not isinstance(b, dict):
+                raise DeviceError("an object is required")
+            return self.devices.enroll_status(b.get("id"), b.get("token"))
+        except DeviceError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def network_status(self, **_):
+        """``GET``: this machine's LAN address and the last detected public address. ``POST {detect: true}``: ask a public what-is-my-address service once (explicit; never automatic)."""
+        try:
+            if cherrypy.request.method == "POST":
+                b = self._json_body()
+                if isinstance(b, dict) and b.get("detect") is True:
+                    self._public = (detect_public_ip(), time.time())
+            lan, pub = lan_address(), self._public
+            sugg = [f"https://{x}/PTorrent/" for x in ([pub[0]] if pub else []) + ([lan] if lan else [])]
+            return {"lan": lan, "public": pub[0] if pub else "", "public_checked": pub[1] if pub else 0, "suggestions": sugg}
+        except DeviceError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def handoff_info(self, **_):
+        """For the .ptorrent creation page: the Python code that pipes the stream to other programs (added to whatever the author writes), the run-another-file template, and the spec's name."""
+        from ptorrent_core import modules as _mod
+        return _mod.handoff_info()
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def evaluate_api(self, job=None, **_):
+        """The evaluator engines. ``GET ?job=``: the modules the job declares, its data state (DOWNLOADED, EVALUATING, USED, FAILED), and the module runs. ``POST {job, which}``:
+        ``local`` (over the job's files in their folder; the data is kept; USED when every run finishes) or ``in_situ`` (fetch each crawl seed, use it, discard it); both run in the background."""
+        m = cherrypy.request.method
+        try:
+            if m == "GET":
+                return self.evaluation.status(job)
+            if m == "POST":
+                b = self._json_body()
+                if not isinstance(b, dict):
+                    raise EvalError("an object is required")
+                return self.evaluation.start(b.get("job"), b.get("which"))
+        except EvalError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+        raise cherrypy.HTTPError(405, "GET or POST")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def downloads_status(self, **_):
+        """``GET``: the default download folder and, per job, where its files are expected and whether they are there. ``POST`` one of
+        ``{default, create}`` (the .ptorrent folder), ``{seeds, create}`` (the seeds folder), ``{job, location, create}`` (set one job's folder), ``{adopt: true, folder?}`` (add the folder's .ptorrents as jobs)."""
+        m = cherrypy.request.method
+        try:
+            if m == "GET":
+                return self.downloads.status()
+            if m == "POST":
+                b = self._json_body()
+                if not isinstance(b, dict):
+                    raise DownloadsError("an object is required")
+                if b.get("adopt") is True:
+                    return {**self.downloads.adopt(b.get("folder")), "status": self.downloads.status()}
+                if "job" in b:
+                    return self.downloads.set_location(b.get("job"), b.get("location"), create=b.get("create") is True)
+                if "default" in b:
+                    return self.downloads.set_default(b.get("default"), create=b.get("create") is True)
+                if "ignore" in b:
+                    return self.downloads.ignore(b.get("ignore"))
+                if "remove" in b:
+                    return self.downloads.remove_job(b.get("remove"))
+                if "seeds" in b:
+                    return self.downloads.set_seeds(b.get("seeds"), create=b.get("create") is True)
+                raise DownloadsError("nothing to do")
+        except DownloadsError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+        raise cherrypy.HTTPError(405, "GET or POST")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def introductions_api(self, **_):
+        """``GET`` the outbox: every introduction (queued, sent, skipped with the reason) and what the mailer lacks (``mail``: PHP, sendmail, From address). ``POST {send: id}`` send a queued one through PHP's mail().
+        Introductions are queued by the node when a seed is downloaded from another researcher, never by a page."""
+        m = cherrypy.request.method
+        try:
+            if m == "GET":
+                return self.intros.listing()
+            if m == "POST":
+                b = self._json_body()
+                if isinstance(b, dict) and isinstance(b.get("send"), str):
+                    return self.intros.send(b["send"])
+                raise IntroError("{send: id} is required")
+        except IntroError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+        raise cherrypy.HTTPError(405, "GET or POST")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def settings_file(self, **_):
+        """``GET`` the user's settings (``<engine>/ptorrent.settings``; a missing or damaged file is restored from ``ptorrent.settings.default``). ``POST {theme: …}`` change some;
+        ``POST {reset: true}`` go back to the default copy (the old file is kept aside)."""
+        m = cherrypy.request.method
+        try:
+            if m == "GET":
+                return {**self.settings.get(), "themes": list(__import__("ptorrentd.settings", fromlist=["THEMES"]).THEMES)}
+            if m == "POST":
+                b = self._json_body()
+                if isinstance(b, dict) and b.get("reset") is True:
+                    return self.settings.reset()
+                return self.settings.patch(b)
+        except SettingsError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+        raise cherrypy.HTTPError(405, "GET or POST")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def seed_crypt(self, job=None, **_):
+        """``GET ?job=`` which of the job's seed files are plain / encrypted. ``POST {job, action: "encrypt", passphrase, remove_plain?}`` seal each present seed file as ``<name>.ptenc``
+        (AES-256-GCM, per-seed data key wrapped by scrypt(passphrase); the plain file is removed only if ``remove_plain`` is true and the round trip matched);
+        ``POST {job, action: "decrypt", passphrase}`` restore them. The passphrase is never stored or logged."""
+        m = cherrypy.request.method
+        try:
+            if m == "GET":
+                return self.seedcrypt.status(job)
+            if m == "POST":
+                b = self._json_body()
+                if not isinstance(b, dict):
+                    raise SeedCryptError("an object is required")
+                if b.get("action") == "encrypt":
+                    return self.seedcrypt.encrypt(b.get("job"), b.get("passphrase"), remove_plain=b.get("remove_plain") is True)
+                if b.get("action") == "decrypt":
+                    return self.seedcrypt.decrypt(b.get("job"), b.get("passphrase"))
+                raise SeedCryptError("action must be encrypt or decrypt")
+        except SeedCryptError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+        raise cherrypy.HTTPError(405, "GET or POST")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def library_list(self):
+        """The files in the library directory and the files behind the engine's jobs, each with what the core says about it (valid or not)."""
+        return {"directory": self.library.dir, "files": self.library.files(), "jobs": self.library.jobs()}
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def library_file(self, name=None, job=None, **_):
+        """``GET ?name=`` or ``?job=`` one document; ``POST {name, doc, overwrite}`` save it (the core must accept it; the previous version is kept)."""
+        m = cherrypy.request.method
+        try:
+            if m == "GET":
+                return self.library.read(name=name, job=job)
+            if m == "POST":
+                b = self._json_body()
+                if not isinstance(b, dict):
+                    raise LibraryError("an object {name, doc, overwrite} is required")
+                return self.library.save(b.get("name"), b.get("doc"), overwrite=b.get("overwrite") is True)
+        except LibraryError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+        raise cherrypy.HTTPError(405, "GET or POST")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_in()
+    @cherrypy.tools.json_out()
+    def selfcheck(self):
+        """Compare a value the page computed with the core's: ``{"kind": "sigma", "j": 0.5, "face": "half"}``."""
+        body = cherrypy.request.json
+        if body.get("kind") == "sigma":
+            core = _sigma.classify(body.get("j")).value
+            return {"kind": "sigma", "j": body.get("j"), "page": body.get("face"), "core": core, "agree": body.get("face") == core}
+        raise cherrypy.HTTPError(400, "unknown selfcheck kind")
+
+
+DEVICE_OPEN = ('/device_enroll', '/device_enroll_status')          # no session token: gated by their own credential (invite code / device credential)
+
+
+def guard(token: str, own_origin: str, allowed=auth.DEFAULT_ALLOWED_ORIGINS, devices=None):
+    """Return a CherryPy before_handler that enforces Origin + token on ``/api`` and answers CORS preflights."""
+
+    def _guard():
+        req, resp = cherrypy.request, cherrypy.response
+        origin = req.headers.get("Origin")
+        if not auth.origin_ok(origin, own_origin, allowed):
+            raise cherrypy.HTTPError(403, "origin not allowed")
+        if origin and origin != own_origin:                     # a cross-origin caller from the allowlist
+            resp.headers["Access-Control-Allow-Origin"] = origin
+            resp.headers["Vary"] = "Origin"
+        if req.method == "OPTIONS":                               # preflight: no token needed, nothing executed
+            resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+            resp.headers["Access-Control-Allow-Headers"] = f"Content-Type, {auth.TOKEN_HEADER}, Last-Event-ID"
+            resp.headers["Access-Control-Allow-Private-Network"] = "true"   # Chrome Private Network Access (UNTESTED)
+            resp.status = 204
+            req.handler = None
+            return
+        given = req.headers.get(auth.TOKEN_HEADER) or req.params.get("token")   # EventSource cannot send headers
+        req.params.pop("token", None)
+        if req.path_info.rstrip("/").endswith(DEVICE_OPEN) and req.method == "POST":
+            return
+        if auth.token_ok(given, token):
+            req.ptorrent_device = "host"
+            return
+        dev = devices.verify(given, ip=req.remote.ip) if devices is not None else None
+        if not dev:
+            raise cherrypy.HTTPError(401, "missing or wrong session token")
+        req.ptorrent_device = dev["id"]
+    return _guard
+
+
+class Root:
+    """``/``: the static browser face, plus ``/api``."""
+
+    def __init__(self, api: Api):
+        self.api = api
+
+
+def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, allowed=auth.DEFAULT_ALLOWED_ORIGINS,
+              orcid_redirect: str = "", ptorrent_dir: str = "", download_dir: str = ""):
+    """Create the Engine and mount the app on the CherryPy tree (the caller starts the engine bus).
+
+    :param engine_dir: the Engine's base directory (the host injects every filesystem root)
+    :param port: the TCP port on 127.0.0.1
+    :param token: the session token every ``/api`` request must present
+    :param ptorrent_dir: the .ptorrent library directory (default ``<engine>/ptorrents``); overwritten files are kept in ``<engine>/ptorrent-history``
+    :param download_dir: the default folder for a job's files (the "save where" default); each job remembers its own
+    :param orcid_redirect: the default ORCID redirect URI (https, exactly as registered at ORCID); Settings can override it
+    :returns: ``(engine, app)``
+    """
+    engine = Engine(os.path.expanduser(engine_dir))
+    library = Library(ptorrent_dir or os.path.join(os.path.expanduser(engine_dir), "ptorrents"), os.path.join(os.path.expanduser(engine_dir), "ptorrent-history"), engine)
+    downloads = Downloads(engine_dir, engine, download_dir)
+    if downloads._read()["default"] or download_dir:                 # the .ptorrent folder is the stored setting, else --download-dir, else --ptorrent-dir
+        library._dir_fn = downloads.default_dir
+    devices = Devices(engine_dir)
+    totp = Totp(engine_dir)
+    wizard = _wiz.WizardState(engine_dir)
+    evaluation = Evaluation(engine, downloads)
+    task = cherrypy.process.plugins.BackgroundTask(30, lambda: evaluation.autorun_once())      # the automatic trigger, checked every 30 s while the daemon runs
+    cherrypy.engine.subscribe("start", task.start)
+    cherrypy.engine.subscribe("stop", task.cancel)
+    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), library, downloads, devices, totp, wizard, evaluation, SeedCrypt(downloads, engine), Settings(engine_dir), Introductions(engine_dir))
+    own = f"http://127.0.0.1:{port}"
+    cherrypy.tools.ptorrent_guard = cherrypy.Tool("before_handler", guard(token, own, allowed, devices), priority=20)
+    conf = {
+        "/": {"tools.staticdir.on": os.path.isdir(site_dir), "tools.staticdir.dir": site_dir,
+              "tools.staticdir.index": "index.html", "error_page.default": _json_error_page,
+              "tools.response_headers.on": True, "tools.response_headers.headers": [("Cache-Control", "no-cache")]},   # the browser revalidates the page and scripts: a changed site is seen at once
+        "/api": {"tools.staticdir.on": False, "tools.ptorrent_guard.on": True},
+    }
+    app = cherrypy.tree.mount(Root(api), "/", conf)
+    return engine, app
+
+
+def configure_server(port: int, threads: int = 8):
+    """Bind 127.0.0.1 only; no autoreload, no screen or access log (the token can appear in an SSE query string)."""
+    cherrypy.config.update({"server.socket_host": "127.0.0.1", "server.socket_port": port, "server.thread_pool": threads,
+                            "engine.autoreload.on": False, "log.screen": False, "log.access_file": "",
+                            "checker.on": False})
+
+
