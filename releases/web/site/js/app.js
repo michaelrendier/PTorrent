@@ -316,7 +316,7 @@ async function renderInspector() {
       ["Name", j.name], ["Id", j.id], ["Type", j.type], ["Status", span(j.status, `st-${j.status}`)],
       ["Colour", h("span", {}, h("i", { class: "chip", style: `background:${colorVar(j.color)}` }), ` ${j.color}`)],
       ["Files", (() => { const d = DL.of(j.id); if (!d) return "–";
-          return h("span", {}, span(d.state === "ok" ? "all there" : d.state === "none" ? "none expected" : d.problem ? "MISSING" : "not downloaded yet", d.problem ? "st-ERROR" : ""),
+          return h("span", {}, span(d.state === "ok" ? "all there" : d.state === "locked" ? "encrypted (locked)" : d.state === "none" ? "none expected" : d.problem ? "MISSING" : "not downloaded yet", d.problem ? "st-ERROR" : ""),
             " ", d.files.map((f) => span(`${f.present ? "✓" : "✗"} ${f.name}${f.present ? " (" + f.size.toLocaleString() + " B)" : ""}`, "", `margin-left:8px;color:${f.present ? "var(--ok)" : d.problem ? "var(--bad)" : "var(--mut)"}`))); })()],
       ["Saved in", (() => { const d = DL.of(j.id); if (!d) return "–";
           return h("span", {}, d.location, d.own ? "" : " (default)", " ", h("button", { onclick: () => locate(j) }, "Set location…")); })()],
@@ -1026,6 +1026,58 @@ async function openWizard() {
   helpBox.replaceChildren(h("h3", {}, "Item Specific Help"), h("p", {}, "Focus a field to see its help here (curses: the right-hand panel). F8 asks the core to build and preflight the .ptorrent; errors block F10, warnings do not."));
 }
 
+// ── seed encryption (at rest, per-seed key; passphrase is sent to the loopback API once and never kept) ─────────────────────────────
+async function seedCryptDialog(j, mode) {
+  let st; try { st = await api(`seed_crypt?job=${encodeURIComponent(j.id)}`); } catch (e) { toast(e.message, true); return; }
+  const enc = mode === "encrypt";
+  const n = st.files.filter((f) => (enc ? f.plain : f.encrypted)).length;
+  if (!n) { toast(enc ? "none of this job's seed files is present to encrypt" : "none of this job's seed files is encrypted", true); return; }
+  const pw = h("input", { type: "password", autocomplete: "new-password", "aria-label": "passphrase", style: "width:100%" });
+  const pw2 = h("input", { type: "password", autocomplete: "new-password", "aria-label": "repeat passphrase", style: "width:100%" });
+  const rm = h("input", { type: "checkbox" });
+  const close = () => dlg.remove();
+  const go = async () => {
+    if (enc && pw.value !== pw2.value) { toast("the two passphrases differ", true); return; }
+    try {
+      const r = await api("seed_crypt", { method: "POST", json: { job: j.id, action: mode, passphrase: pw.value, remove_plain: enc && rm.checked } });
+      toast(enc ? `encrypted ${r.encrypted.length} file(s)${rm.checked ? "; plain copies removed" : "; plain copies kept"}` : `decrypted ${r.decrypted.length} file(s)`);
+      pw.value = pw2.value = ""; close(); DL.load();
+    } catch (e) { toast(e.message, true); }
+  };
+  const dlg = h("div", { class: "dlg-back", role: "dialog", "aria-label": enc ? "Encrypt seed" : "Decrypt seed", onclick: (e) => { if (e.target === dlg) close(); } }, h("div", { class: "dlg" },
+    h("h2", {}, enc ? "Encrypt seed" : "Decrypt seed"),
+    h("p", { class: "note" }, enc
+      ? `“${j.name}”: ${n} file(s) become <name>.ptenc (AES-256-GCM, a fresh key per file, wrapped by your passphrase). Nobody can recover them without it: there is no reset. Minimum 12 characters.`
+      : `“${j.name}”: ${n} encrypted file(s) are restored beside their .ptenc. A wrong passphrase changes nothing.`),
+    h("label", {}, "Passphrase"), pw, enc ? h("label", {}, "Repeat passphrase") : null, enc ? pw2 : null,
+    enc ? h("label", {}, rm, " remove the plain files afterwards (only after the encrypted copy has been decrypted back and matched)") : null,
+    h("div", { style: "display:flex;gap:8px;justify-content:flex-end" }, h("button", { onclick: close }, "Cancel"), h("button", { onclick: go }, enc ? "Encrypt" : "Decrypt"))));
+  dlg.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); if (e.key === "Escape") close(); });
+  document.body.append(dlg); pw.focus();
+}
+
+// ── right-click menu on the queue list ──────────────────────────────────────────────────────────────────────────────
+function closeCtx() { document.querySelector(".ctxmenu")?.remove(); }
+function openCtx(x, y, j) {
+  closeCtx();
+  const d = DL.of(j.id), running = j.status === "RUNNING", paused = j.status === "PAUSED";
+  const locked = d?.files?.some((f) => f.encrypted), plain = d?.files?.some((f) => f.present);
+  const item = (label, act, off) => h("button", { disabled: off ? "disabled" : null, onclick: () => { closeCtx(); doAct(act); } }, label);
+  const m = h("div", { class: "ctxmenu", role: "menu" },
+    item("Start…", "start", running), item(paused ? "Resume" : "Pause", "pause", !running && !paused), item("Stop (abort)", "abort", !running && !paused),
+    h("hr"), item("Encrypt seed…", "encrypt", !plain), item("Decrypt seed…", "decrypt", !locked),
+    h("hr"), item("Set location…", "locate"), item("Remove from queue…", "remove"));
+  document.body.append(m);
+  m.style.left = Math.min(x, innerWidth - m.offsetWidth - 4) + "px"; m.style.top = Math.min(y, innerHeight - m.offsetHeight - 4) + "px";
+}
+document.addEventListener("click", closeCtx);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeCtx(); });
+document.addEventListener("contextmenu", (e) => {
+  const row = e.target.closest("#main .top .cols"); if (!row || UI.page !== "jobs" || row.closest(".thead")) return;
+  e.preventDefault(); row.click();                                   // the list's own click handler selects the row
+  const j = selectedJob(); if (j) openCtx(e.clientX, e.clientY, j);
+});
+
 // ── toolbar / menu actions and keys (same keys as the curses face) ──────────────────────────────────────────────────
 async function doAct(a) {
   const j = selectedJob();
@@ -1037,6 +1089,8 @@ async function doAct(a) {
     case "wizard": return go("wizard");
     case "adopt": return adoptFolder();
     case "locate": return need() && locate(j);
+    case "encrypt": return need() && seedCryptDialog(j, "encrypt");
+    case "decrypt": return need() && seedCryptDialog(j, "decrypt");
     case "start": return need() && startDialog(j);
     case "remove": return need() && removeFromQueue(j);
     case "pause": return need() && act(j.status === "PAUSED" ? "resume" : "pause", { job_id: j.id }, j.status === "PAUSED" ? "resumed" : "paused");

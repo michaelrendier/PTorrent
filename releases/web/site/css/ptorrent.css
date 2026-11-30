@@ -170,3 +170,10 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .cols.tint-done { background: color-mix(in srgb, #6db7ff 20%, transparent); }
 .cols.tint-missing { background: color-mix(in srgb, #ff3b3b 34%, transparent); }
 .cols.tint-missing.tint-ignored { background: color-mix(in srgb, #ff3b3b 18%, transparent); }
+
+/* right-click menu on the queue list */
+.ctxmenu { position: fixed; z-index: 40; min-width: 190px; background: var(--panel); border: 1px solid var(--acc); box-shadow: 0 4px 14px rgba(0,0,0,.5); padding: 3px 0; }
+.ctxmenu button { display: block; width: 100%; border: 0; background: none; text-align: left; padding: 4px 12px; color: var(--fg); }
+.ctxmenu button:hover:not([disabled]) { background: var(--sel); }
+.ctxmenu button[disabled] { color: var(--mut); }
+.ctxmenu hr { border: 0; border-top: 1px solid var(--mut); margin: 3px 0; }

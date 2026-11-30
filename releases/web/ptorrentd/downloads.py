@@ -130,12 +130,17 @@ class Downloads:
                 size = os.path.getsize(p) if present else 0
             except OSError:
                 present, size = False, 0
-            files.append({"name": name, "present": present, "size": size})
+            enc = not present and os.path.isfile(p + ".ptenc")       # sealed by seedcrypt: not missing, just locked
+            files.append({"name": name, "present": present, "size": size, "encrypted": enc})
         if not files:
             state = "none"
+        elif all(f["present"] for f in files):
+            state = "ok"
+        elif all(f["present"] or f["encrypted"] for f in files):
+            state = "locked"
         else:
-            state = "ok" if all(f["present"] for f in files) else "missing"
-        seen = any(f["present"] for f in files)
+            state = "missing"
+        seen = any(f["present"] or f["encrypted"] for f in files)
         done = str(getattr(j, "status", "")) == "DONE"
         problem = state == "missing" and (seen or done)
         return {"location": loc, "own": jid in st["jobs"], "ptorrent_file": st["files"].get(jid, ""), "state": state, "seen": seen,

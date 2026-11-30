@@ -24,6 +24,7 @@ from .devices import DeviceError, Devices, detect_public_ip, lan_address
 from .totp import Totp, TotpError
 from . import wizard as _wiz
 from .downloads import Downloads, DownloadsError, EvalError, Evaluation
+from .seedcrypt import SeedCrypt, SeedCryptError
 from .library import Library, LibraryError
 from .orcid_login import OrcidError, OrcidLogin
 from .profile import Profile, ProfileError
@@ -116,8 +117,9 @@ def _json_error_page(status, message, traceback, version):
 class Api:
     """``/api``: guarded by the session token and the Origin allowlist (see :func:`guard`)."""
 
-    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None, downloads=None, devices=None, totp=None, wizard=None, evaluation=None):
+    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None, downloads=None, devices=None, totp=None, wizard=None, evaluation=None, seedcrypt=None):
         self.engine = engine
+        self.seedcrypt = seedcrypt
         self.library = library
         self.downloads = downloads
         self.devices = devices
@@ -522,6 +524,29 @@ class Api:
 
     @cherrypy.expose
     @cherrypy.tools.json_out()
+    def seed_crypt(self, job=None, **_):
+        """``GET ?job=`` which of the job's seed files are plain / encrypted. ``POST {job, action: "encrypt", passphrase, remove_plain?}`` seal each present seed file as ``<name>.ptenc``
+        (AES-256-GCM, per-seed data key wrapped by scrypt(passphrase); the plain file is removed only if ``remove_plain`` is true and the round trip matched);
+        ``POST {job, action: "decrypt", passphrase}`` restore them. The passphrase is never stored or logged."""
+        m = cherrypy.request.method
+        try:
+            if m == "GET":
+                return self.seedcrypt.status(job)
+            if m == "POST":
+                b = self._json_body()
+                if not isinstance(b, dict):
+                    raise SeedCryptError("an object is required")
+                if b.get("action") == "encrypt":
+                    return self.seedcrypt.encrypt(b.get("job"), b.get("passphrase"), remove_plain=b.get("remove_plain") is True)
+                if b.get("action") == "decrypt":
+                    return self.seedcrypt.decrypt(b.get("job"), b.get("passphrase"))
+                raise SeedCryptError("action must be encrypt or decrypt")
+        except SeedCryptError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+        raise cherrypy.HTTPError(405, "GET or POST")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
     def library_list(self):
         """The files in the library directory and the files behind the engine's jobs, each with what the core says about it (valid or not)."""
         return {"directory": self.library.dir, "files": self.library.files(), "jobs": self.library.jobs()}
@@ -621,7 +646,7 @@ def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, 
     task = cherrypy.process.plugins.BackgroundTask(30, lambda: evaluation.autorun_once())      # the automatic trigger, checked every 30 s while the daemon runs
     cherrypy.engine.subscribe("start", task.start)
     cherrypy.engine.subscribe("stop", task.cancel)
-    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), library, downloads, devices, totp, wizard, evaluation)
+    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), library, downloads, devices, totp, wizard, evaluation, SeedCrypt(downloads, engine))
     own = f"http://127.0.0.1:{port}"
     cherrypy.tools.ptorrent_guard = cherrypy.Tool("before_handler", guard(token, own, allowed, devices), priority=20)
     conf = {
