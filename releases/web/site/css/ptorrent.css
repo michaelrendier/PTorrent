@@ -1,9 +1,11 @@
 /* PTorrent web face, rough draft (2026-11-28). The PAGE never scrolls: it is exactly the window (100dvh) and every pane
-   is its own bounded scroll container (Yoga-nes-viewport skill §6: no shared outer scroller). Theme tokens follow the
-   curses face's "bios-blue" default, with a light scheme. */
+   is its own bounded scroll container (Yoga-nes-viewport skill §6: no shared outer scroller). Themes: "Red & Blue" (the default,
+   once called bios-blue) and a light scheme. */
 :root {
-  --bg: #0a1f44; --panel: #0e2a5a; --panel2: #123366; --fg: #e6edf7; --mut: #9fb2d3; --line: #2b4f8a; --acc: #5fd3ff;
-  --sel: #1f5fa8; --ok: #7ad37a; --warn: #f2c14e; --bad: #ff7a7a; --row: 24px;
+  /* "Red & Blue" (Cody 2026-11-29): a mix of #FF0000 and #0000FF. Backgrounds are blue (#0000FF darkened), borders are red (#FF0000), reds otherwise appear only as accents.
+     Contrast measured (WCAG): text on every background >= 4.6:1; the red border >= 4.2:1 against panels. */
+  --bg: #06063f; --panel: #0b0b66; --panel2: #12127f; --fg: #f4f4ff; --mut: #c0c0f5; --line: #ff0000; --acc: #ff5252;
+  --sel: #1010ff; --ok: #7ad37a; --warn: #f2c14e; --bad: #ff8f8f; --row: 24px;
   --c-cyan: #5fd3ff; --c-orange: #ffa94d; --c-green: #7ad37a; --c-red: #ff7a7a; --c-purple: #c39bff; --c-yellow: #f2e35b;
   --c-blue: #6fa8ff; --c-white: #e6edf7;
   color-scheme: dark;

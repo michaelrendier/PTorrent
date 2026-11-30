@@ -744,7 +744,7 @@ PAGES.settings = {
         toast("folders saved on this device's engine"); await DL.load(); this.mount(main);
       } catch (e) { toast(`folders: ${e.message}`, true); }
     };
-    const theme = h("select", { onchange: (e) => setTheme(e.target.value) }, ["bios-blue", "light"].map((t) => h("option", { selected: localTheme() === t ? "" : null }, t)));
+    const theme = h("select", { onchange: (e) => setTheme(e.target.value) }, [["red-blue", "Red & Blue"], ["light", "Light"]].map(([k, label]) => h("option", { value: k, selected: localTheme() === k ? "" : null }, label)));
     main.replaceChildren(h("section", { class: "page" }, h("div", { class: "scrollbox" },
       h("h2", {}, "Settings"),
       h("h3", {}, "Display (this browser only)"), h("div", { class: "field" }, h("label", {}, "Theme"), theme),
@@ -771,7 +771,8 @@ PAGES.settings = {
       h("div", { class: "note gap" }, "Deliberately NOT a form yet: these are secrets. Whether a web user's keys live in the engine, in the browser, or nowhere is part of the users discussion."))));
   },
 };
-const localTheme = () => { try { return localStorage.getItem("ptorrent.theme") || "bios-blue"; } catch { return "bios-blue"; } };
+// "bios-blue" was the old name of the default theme; a browser that stored it now gets "Red & Blue".
+const localTheme = () => { try { const t = localStorage.getItem("ptorrent.theme"); return t === "light" ? "light" : "red-blue"; } catch { return "red-blue"; } };
 function setTheme(t) { document.documentElement.dataset.theme = t === "light" ? "light" : ""; try { localStorage.setItem("ptorrent.theme", t); } catch {} }
 
 // ═══ Event log (auto-scroll archetype: follow-tail pinned to the bottom) ════════════════════════════════════════════
@@ -907,7 +908,7 @@ async function doAct(a) {
     case "resume_all": return act("resume_all", {}, "all resumed");
     case "seed": return need() && (j.progress?.artifact ? act("seed", { file_hash: j.progress.artifact, list_mode: "off" }, "seeding (unlisted)") : toast("this job has no artifact yet", true));
     case "inspector": UI.inspector = !UI.inspector; return UI.page === "jobs" && PAGES.jobs.mount($("#main"));
-    case "theme": return setTheme(localTheme() === "light" ? "bios-blue" : "light");
+    case "theme": return setTheme(localTheme() === "light" ? "red-blue" : "light");
     case "export": return go("custody");
     case "selftest": return runSelftest();
     case "keys": return toast("↑↓ PgUp PgDn Home End move · Enter inspector · Space pause/resume · s start · Del abort · n new · o open · / search · i inspector · F1 menu");

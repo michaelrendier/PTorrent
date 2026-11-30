@@ -10,8 +10,9 @@
      The logic block below is pure (no DOM) so tests/test_create_page.py can run it against ptorrent_core and compare.
      When opened from ptorrentd (a session token in this tab) "Check with the core" asks the core itself: the core is authoritative. -->
 <style>
-:root { --bg:#0a1f44; --panel:#0e2a5a; --panel2:#123366; --fg:#e6edf7; --mut:#9fb2d3; --line:#2b4f8a; --acc:#5fd3ff; --sel:#1f5fa8;
-  --ok:#7ad37a; --warn:#f2c14e; --bad:#ff7a7a; color-scheme:dark; }
+:root { /* Red & Blue: blue backgrounds, red borders, red as an accent (matches the app) */
+  --bg:#06063f; --panel:#0b0b66; --panel2:#12127f; --fg:#f4f4ff; --mut:#c0c0f5; --line:#ff0000; --acc:#ff5252; --sel:#1010ff;
+  --ok:#7ad37a; --warn:#f2c14e; --bad:#ff8f8f; color-scheme:dark; }
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --bg:#eef2f8; --panel:#fff; --panel2:#f4f7fc; --fg:#0b1d3a; --mut:#4d6180;
   --line:#c9d5e8; --acc:#0a6fb3; --sel:#cfe3ff; --ok:#2e7d32; --warn:#8a5a00; --bad:#b3261e; color-scheme:light; } }
 :root[data-theme="light"] { --bg:#eef2f8; --panel:#fff; --panel2:#f4f7fc; --fg:#0b1d3a; --mut:#4d6180; --line:#c9d5e8; --acc:#0a6fb3; --sel:#cfe3ff;
@@ -800,7 +801,7 @@ function refresh() {
 $("#back").addEventListener("click", () => { step--; render(); window.scrollTo(0, 0); });
 $("#next").addEventListener("click", () => { if (step === stepList().length - 1) { save(); return; } step++; render(); window.scrollTo(0, 0); });
 $("#theme").addEventListener("click", () => { const r = document.documentElement; const dark = getComputedStyle(r).colorScheme.includes("dark"); r.dataset.theme = dark ? "light" : "dark"; try { localStorage.setItem("ptorrent.theme", r.dataset.theme); } catch {} });
-try { const t = localStorage.getItem("ptorrent.theme"); if (t) document.documentElement.dataset.theme = t; } catch {}
+try { const t = localStorage.getItem("ptorrent.theme"); if (t) document.documentElement.dataset.theme = t === "light" ? "light" : "dark"; } catch {}
 document.body.append(Object.assign(h("input", { type: "file", id: "open", accept: ".ptorrent,.peval,.json,application/json", hidden: true }), {}));
 $("#open").addEventListener("change", async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) openText(await f.text(), f.name); });
 window.addEventListener("beforeunload", () => store.set(JSON.stringify(S)));
