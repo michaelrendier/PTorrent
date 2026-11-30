@@ -1,7 +1,7 @@
 """The seeder's profile: kept on THIS device, shown to peers while this node is online and seeding.
 
 No account, no login, no credentials: the profile is a small JSON file (and an optional avatar image) in the Engine
-directory, ``<engine>/profile/``. Each field carries a ``public`` flag; :meth:`Profile.public_view` returns only what the
+directory, ``<engine>/profile.settings``. Each field carries a ``public`` flag; :meth:`Profile.public_view` returns only what the
 owner chose to share, which is what a peer fetches from a node that is online and seeding (node-to-node serving is not
 built yet; this is the document it will serve). Everything is validated here, because it is untrusted input to the file
 system and, later, to other people's pages: text is length-capped and stripped of control characters, links must be
@@ -110,11 +110,34 @@ def clean(doc: dict) -> dict:
 
 
 class Profile:
-    """One profile per Engine directory: ``profile/profile.json`` plus ``profile/avatar.<ext>``."""
+    """One profile per Engine directory (``~/.ptorrent``): the file ``profile.settings`` (JSON) and the uploaded picture ``avatar.<ext>`` beside it (Cody 2026-11-29).
+
+    Earlier versions kept them in ``<engine>/profile/profile.json``; the first start copies those to the new place and leaves the old files where they are.
+    Credentials (ORCID client, identity, devices) stay in ``<engine>/profile/``, apart from the profile the owner shares.
+    """
 
     def __init__(self, engine_dir: str):
-        self.dir = os.path.join(os.path.expanduser(engine_dir), "profile")
-        self.path = os.path.join(self.dir, "profile.json")
+        self.dir = os.path.expanduser(engine_dir)
+        self.path = os.path.join(self.dir, "profile.settings")
+        self._migrate(os.path.join(self.dir, "profile"))
+
+    def _migrate(self, old_dir: str):
+        old = os.path.join(old_dir, "profile.json")
+        if os.path.exists(self.path) or not os.path.isfile(old) or os.path.islink(old):
+            return
+        try:
+            with open(old, encoding="utf-8") as f:
+                d = json.load(f)
+            av = d.get("avatar") if isinstance(d, dict) else None
+            if isinstance(av, str) and re.fullmatch(r"avatar\.(png|jpg|gif|webp)", av) and os.path.isfile(os.path.join(old_dir, av)):
+                with open(os.path.join(old_dir, av), "rb") as f:
+                    data = f.read()
+                os.makedirs(self.dir, mode=0o700, exist_ok=True)
+                with open(os.path.join(self.dir, av), "wb") as f:
+                    f.write(data)
+            self._write({k: v for k, v in d.items() if k != "country_flag"} if isinstance(d, dict) else {})
+        except (OSError, ValueError):
+            pass                                              # an unreadable old profile is left alone; a fresh one starts empty
 
     def _empty(self):
         d = clean({})

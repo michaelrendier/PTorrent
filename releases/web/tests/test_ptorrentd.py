@@ -326,7 +326,7 @@ def test_profile_country_gets_its_unicode_flag_which_is_never_stored(server):
     st, _, raw = http(server, "/api/profile", {"name": "Ada", "country": "DE"})
     got = json.loads(raw)
     assert st == 200 and got["country"] == "DE" and got["country_flag"] == "\U0001F1E9\U0001F1EA"
-    stored = json.load(open(os.path.join(server["engine"].roots.base, "profile", "profile.json"), encoding="utf-8"))
+    stored = json.load(open(os.path.join(server["engine"].roots.base, "profile.settings"), encoding="utf-8"))
     assert stored["country"] == "DE" and "country_flag" not in stored                           # derived each time, so it can never disagree with the code
     st, _, raw = http(server, "/api/profile")
     assert json.loads(raw)["country_flag"] == "\U0001F1E9\U0001F1EA"
@@ -349,7 +349,7 @@ def test_profile_country_is_shared_with_peers_by_default_and_can_be_hidden(serve
 
 
 def test_a_profile_saved_before_the_country_field_still_loads(server):
-    p = os.path.join(server["engine"].roots.base, "profile", "profile.json")
+    p = os.path.join(server["engine"].roots.base, "profile.settings")
     old = json.load(open(p, encoding="utf-8")); old.pop("country", None)
     json.dump(old, open(p, "w", encoding="utf-8"))
     got = json.loads(http(server, "/api/profile")[2])
@@ -464,3 +464,19 @@ def test_http_network_status_is_local_until_asked(server, monkeypatch):
     monkeypatch.setattr(A, "detect_public_ip", lambda: "93.184.216.77")
     s, n = hj(server, "/api/network_status", token=server["token"]); assert s == 200 and n["public"] == ""    # nothing contacted yet
     s, n = hj(server, "/api/network_status", {"detect": True}, token=server["token"]); assert n["public"] == "93.184.216.77" and n["suggestions"][0] == "https://93.184.216.77/PTorrent/"
+
+
+def test_profile_lives_in_the_engine_directory_and_migrates_the_old_place(tmp_path):
+    from ptorrentd.profile import Profile
+    png = b"\x89PNG\r\n\x1a\n" + b"x" * 40
+    p = Profile(str(tmp_path)); p.save({"name": "Ada"}); p.set_avatar(png)
+    assert (tmp_path / "profile.settings").is_file() and (tmp_path / "avatar.png").is_file() and not (tmp_path / "profile").exists()
+    assert oct(os.stat(tmp_path / "profile.settings").st_mode & 0o777) == "0o600"
+    # an engine from before: profile/profile.json + profile/avatar.png
+    old = tmp_path / "old"; (old / "profile").mkdir(parents=True)
+    (old / "profile" / "profile.json").write_text(json.dumps({"name": "Grace", "avatar": "avatar.png"}))
+    (old / "profile" / "avatar.png").write_bytes(png)
+    q = Profile(str(old))
+    assert q.load()["name"] == "Grace" and q.avatar() and (old / "profile.settings").is_file() and (old / "profile" / "profile.json").exists()   # copied, old kept
+    q.save({"name": "Grace H"}); assert Profile(str(old)).load()["name"] == "Grace H"
+    (old / "profile" / "profile.json").write_text(json.dumps({"name": "STALE"})); assert Profile(str(old)).load()["name"] == "Grace H"           # the new file wins

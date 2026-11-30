@@ -656,7 +656,7 @@ PAGES.profile = {
           row("emails", "Email(s)", d.emails.join(", ")),
           row("social", "Social / links", d.social.length ? h("span", {}, d.social.map((u) => h("div", {}, h("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, u)))) : ""),
           row("bio", "About", d.bio)),                                  // h() flattens its children: no .flat() here (it threw on a DOM element)
-        h("div", { class: "note gap" }, "This profile is stored only on this device (", span("~/.ptorrent/profile/", "mono"), "). Peers see the shared fields while this node is online and seeding; there is no account and no password. Public preview: ",
+        h("div", { class: "note gap" }, "This profile is stored only on this device (", span("~/.ptorrent/profile.settings", "mono"), " and the picture beside it (",span("~/.ptorrent/avatar.*", "mono"),")", "). Peers see the shared fields while this node is online and seeding; there is no account and no password. Public preview: ",
           h("a", { href: "#", onclick: async (e) => { e.preventDefault(); toast(JSON.stringify(await api("profile_public"))); } }, "what peers see")),
         h("div", { class: "note" }, d.updated ? `Last saved ${d.updated}` : "Not saved yet."))));
       return;
