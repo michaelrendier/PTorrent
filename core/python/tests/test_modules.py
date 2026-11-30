@@ -179,3 +179,107 @@ def test_a_fortran_program_through_a_python_shim():
     assert r.status == "OK", r.stderr
     assert r.results == [{"n": 3, "mean": 3.0}] and r.module_sha256 == s.sha256
     assert "mean.f90" in s.to_record()["files"] and s.to_record()["files"]["mean.f90"] == FORTRAN                        # the Fortran source ships with the record
+
+
+# ══ the Python handoff and the specification (spec/ptorrent-handoff-v1.md) ══
+import re as _re
+SPEC = os.path.join(os.path.dirname(__file__), "..", "..", "..", "spec", "ptorrent-handoff-v1.md")
+
+
+def spec_block(lang):
+    t = open(SPEC, encoding="utf-8").read()
+    return _re.search(r"```%s\n(.*?)```" % lang, t, _re.S).group(1)
+
+
+def test_the_spec_exists_and_names_its_version():
+    t = open(SPEC, encoding="utf-8").read()
+    assert "version 1" in t and "PTORRENT_HANDOFF" in t and "PTorrent handoff specification" in t
+    assert M.HANDOFF_VERSION == "1"
+
+
+@pytest.mark.skipif(not shutil.which("gfortran"), reason="no Fortran compiler")
+def test_the_fortran_example_in_the_spec_works_as_written_declarative():
+    s = M.parse_module({"name": "mean", "language": "external", "mode": "stream", "files": {"mean.f90": spec_block("fortran")},
+                        "build": ["gfortran", "-O2", "-o", "mean", "mean.f90"], "run": ["./mean"]})
+    assert "ptorrent_handoff" in s.source and s.language == "external" and s.run == ["./mean"]
+    r = M.run_stream(s, [b"1\n2\n", b"6\n"], "n.txt", 6)
+    assert r.status == "OK", r.stderr
+    assert r.results[0]["n"] == 3 and abs(r.results[0]["mean"] - 3.0) < 1e-9                                      # ES format is valid JSON; the spec's warning about F0.6 is why
+    assert [h["kind"] for h in r.handoff] == ["build", "stream"] and r.handoff[1]["bytes_in"] == 6 and r.handoff[1]["returncode"] == 0 and r.handoff[0]["cmd"][0] == "gfortran"
+    assert s.to_record()["files"]["mean.f90"] == spec_block("fortran") and s.to_record()["run"] == ["./mean"]    # the Fortran source ships with the record
+
+
+@pytest.mark.skipif(not shutil.which("cc"), reason="no C compiler")
+def test_the_c_example_in_the_spec_works_as_written_in_file_mode(tmp_path):
+    f = tmp_path / "d.bin"; f.write_bytes(b"x" * 12345)
+    s = M.parse_module({"name": "count bytes", "language": "external", "mode": "file", "files": {"count.c": spec_block("c")}, "build": ["cc", "-O2", "-o", "count", "count.c"], "run": ["./count"]})
+    r = M.run_file(s, str(f)); assert r.status == "OK", r.stderr
+    assert r.results == [{"bytes": 12345}] and r.handoff[-1]["kind"] == "file" and r.handoff[-1]["bytes_in"] == 12345 and r.handoff[-1]["cmd"][-1].endswith("d.bin")
+
+
+def test_the_awk_example_in_the_spec(tmp_path):
+    t = open(SPEC, encoding="utf-8").read()
+    m = _re.search(r"\*\*awk, stream, no files\.\*\* `(\{.*?\})`\n", t, _re.S)
+    s = M.parse_module(json.loads(m.group(1)))
+    r = M.run_stream(s, [b"a,1.5\nb,2.5\n"]); assert r.status == "OK", r.stderr and r.results == [{"sum": 4.0}]
+
+
+def test_environment_contract_for_external_programs():
+    s = M.parse_module({"name": "env", "language": "external", "mode": "stream", "run": ["sh", "-c", 'printf \'{"v": "%s", "m": "%s", "mode": "%s", "name": "%s", "bytes": "%s", "net": "%s"}\\n\' "$PTORRENT_HANDOFF" "$PTORRENT_MODULE" "$PTORRENT_MODE" "$PTORRENT_INPUT_NAME" "$PTORRENT_INPUT_BYTES" "$(tail -n +3 /proc/net/dev | wc -l)"; cat >/dev/null']})
+    r = M.run_stream(s, [b"abcde"], "https://example.org/p1.csv", 5)
+    assert r.results[0]["v"] == "1" and r.results[0]["m"] == "env" and r.results[0]["mode"] == "stream" and r.results[0]["name"] == "https://example.org/p1.csv" and r.results[0]["bytes"] == "5"
+    if M.can_isolate_network(): assert r.results[0]["net"] == "1"                                                # only loopback inside the external program too
+
+
+@pytest.mark.parametrize("bad", [
+    {"name": "e", "language": "external", "run": []}, {"name": "e", "language": "external"}, {"name": "e", "language": "external", "run": [1]},
+    {"name": "e", "language": "external", "run": ["x"], "source": "print(1)"}, {"name": "e", "language": "external", "run": ["x"], "parse": "xml"},
+    {"name": "e", "language": "external", "run": ["x"], "build": "make"}, {"name": "e", "language": "external", "run": ["x" * 501]}])
+def test_external_module_validation(bad):
+    with pytest.raises(PtError): M.parse_module(bad)
+
+
+def test_external_hash_covers_build_run_and_parse():
+    a = M.parse_module({"name": "e", "language": "external", "run": ["x"]})
+    assert M.parse_module({"name": "e", "language": "external", "run": ["x"]}).sha256 == a.sha256
+    assert M.parse_module({"name": "e", "language": "external", "run": ["y"]}).sha256 != a.sha256
+    assert M.parse_module({"name": "e", "language": "external", "run": ["x"], "build": ["make"]}).sha256 != a.sha256
+    assert M.parse_module({"name": "e", "language": "external", "run": ["x"], "parse": "lines"}).sha256 != a.sha256
+
+
+def test_parse_modes_lines_raw_and_nan_becomes_null():
+    r = M.run_stream(M.parse_module({"name": "l", "language": "external", "run": ["cat"], "parse": "lines"}), [b"one\n\ntwo\n"]); assert r.results == [{"line": "one"}, {"line": "two"}]
+    r = M.run_stream(M.parse_module({"name": "r", "language": "external", "run": ["cat"], "parse": "raw"}), [b"x y\nz\n"]); assert r.results == [{"output": "x y\nz\n"}]
+    r = M.run_stream(M.parse_module({"name": "n", "language": "external", "run": ["cat"]}), [b'{"a": NaN, "b": Infinity, "c": 1}\nnot a result\n']); assert r.results == [{"a": None, "b": None, "c": 1}] and r.log == ["not a result"]
+    r = M.run_stream(spec('import sys, json\nsys.stdin.read()\nprint("{\\"x\\": NaN}")'), [b""]); assert r.results == [{"x": None}]                 # the engine's own parse too
+
+
+def test_a_failing_external_command_is_recorded_in_the_handoff_and_fails_the_run():
+    r = M.run_stream(M.parse_module({"name": "f", "language": "external", "run": ["sh", "-c", "cat >/dev/null; echo oops >&2; exit 7"]}), [b"x"])
+    assert r.status == "FAILED" and r.returncode == 7 and "oops" in r.stderr and r.handoff[-1]["returncode"] == 7
+    r = M.run_stream(M.parse_module({"name": "b", "language": "external", "build": ["sh", "-c", "echo cannot build >&2; exit 3"], "run": ["cat"]}), [b"x"])
+    assert r.status == "FAILED" and r.returncode == 3 and r.handoff[0]["kind"] == "build" and r.handoff[0]["returncode"] == 3 and len(r.handoff) == 1   # run never started
+
+
+def test_a_missing_program_fails_cleanly():
+    r = M.run_stream(M.parse_module({"name": "m", "language": "external", "run": ["/no/such/program"]}), [b"x"]); assert r.status == "FAILED" and r.returncode != 0
+
+
+def test_handoff_check_tool(tmp_path, capsys):
+    from ptorrent_core import handoff_check as H
+    ok = H.run_check(["awk", "-F,", '{s+=$2} END {printf "{\\"sum\\": %f}\\n", s}'], b"a,1\nb,2\n", None, "json", 20)
+    assert ok["returncode"] == 0 and ok["report"]["results"] == 1 and not ok["report"]["errors"]
+    bad = H.check_output(b'{"mean": .5}\n{"a": NaN}\nhello\n', "json")
+    assert any("digit before the point" in e for e in bad["errors"]) and any("NaN" in w for w in bad["warnings"]) and bad["log"] == 1
+    assert H.check_output(b"\xff\xfe\n", "json")["errors"]
+    assert H.check_output(b"just text\n", "json")["warnings"]
+    assert H.run_check(["/no/such"], b"", None, "json", 5)["started"] is False
+    assert H.run_check(["sleep", "30"], b"", None, "json", 1)["timeout"] is True
+    import io
+    sys_stdin = sys.stdin
+    try:
+        sys.stdin = type("S", (), {"buffer": io.BytesIO(b"a,1\n")})()
+        rc = H.main(["--run", "awk", "-F,", '{s+=$2} END {printf "{\\"sum\\": %f}\\n", s}'])
+    finally:
+        sys.stdin = sys_stdin
+    assert rc == 0 and "CONFORMS" in capsys.readouterr().out
