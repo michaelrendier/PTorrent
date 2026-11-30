@@ -62,7 +62,8 @@ class Downloads:
                 "seeds": d.get("seeds") if isinstance(d.get("seeds"), str) else "",
                 "jobs": {str(k): v for k, v in jobs.items() if isinstance(v, str)},
                 "files": {str(k): v for k, v in files.items() if isinstance(v, str)},
-                "ignored": {str(k): True for k, v in d.get("ignored").items() if v is True} if isinstance(d.get("ignored"), dict) else {}}
+                "ignored": {str(k): True for k, v in d.get("ignored").items() if v is True} if isinstance(d.get("ignored"), dict) else {},
+                "had": {str(k): True for k, v in d.get("had").items() if v is True} if isinstance(d.get("had"), dict) else {}}
 
     def _write(self, d: dict):
         os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
@@ -145,6 +146,25 @@ class Downloads:
         problem = state == "missing" and (seen or done)
         return {"location": loc, "own": jid in st["jobs"], "ptorrent_file": st["files"].get(jid, ""), "state": state, "seen": seen,
                 "complete": state == "ok", "problem": problem, "ignored": problem and jid in st["ignored"], "files": files}
+
+    def reconcile(self) -> list:
+        """A finished job whose data set has been DELETED goes back to QUEUED (the engine's ``start`` ignores a DONE job, so "fetch again" did nothing).
+        "Deleted" is exact: the job has been seen with ALL its files present (``had``), is DONE, is not ignored by the owner, and a file is now gone (an encrypted ``.ptenc`` is not gone).
+        A job whose files were never seen in its folder (a corpus whose output lives in the artifact store, say) is left alone. Run every 30 s by the daemon; returns the job ids requeued."""
+        st, requeued, dirty = self._read(), [], False
+        for jid, j in sorted((getattr(self.engine, "_jobs", None) or {}).items()):
+            d = self._one(jid, j, st)
+            if d["complete"] and not st["had"].get(jid):
+                st["had"][jid] = True; dirty = True
+            elif st["had"].get(jid) and d["state"] == "missing" and str(getattr(j, "status", "")) == "DONE" and jid not in st["ignored"]:
+                try:
+                    self.engine.requeue(jid, "its data set was deleted from " + d["location"])
+                except Exception:
+                    continue
+                st["had"].pop(jid, None); dirty = True; requeued.append(jid)
+        if dirty:
+            self._write(st)
+        return requeued
 
     def status(self) -> dict:
         st = self._read()

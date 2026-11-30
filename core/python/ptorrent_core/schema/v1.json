@@ -298,6 +298,7 @@
     "pause":            { "kind": "command", "params": { "job_id": "string" }, "returns": "#/$defs/Job" },
     "resume":           { "kind": "command", "params": { "job_id": "string" }, "returns": "#/$defs/Job" },
     "abort":            { "kind": "command", "params": { "job_id": "string" }, "returns": "#/$defs/Job" },
+    "requeue":          { "kind": "command", "params": { "job_id": "string", "reason": "string?" }, "returns": "#/$defs/Job" },
     "pause_all":        { "kind": "command", "params": {}, "returns": "null" },
     "resume_all":       { "kind": "command", "params": {}, "returns": "null" },
     "seed":             { "kind": "command", "params": { "file_hash": "string", "list_mode": "enum(off,anon,identified)?" }, "returns": "{file_hash, listed, list_mode}" },

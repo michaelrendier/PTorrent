@@ -206,3 +206,33 @@ def test_automatic_trigger_runs_once_when_the_data_has_arrived_and_leaves_failur
         time.sleep(0.1)
     assert ev.status(manual)["data_state"] == "USED"
     assert any(e["kind"] == "EVALUATE_AUTO" and e["job_id"] == auto for e in eng.events())
+
+
+def test_a_done_job_whose_data_set_was_deleted_goes_back_to_queued(dl):
+    d, eng, tmp = dl
+    seeds = tmp / "Downloads" / "seeds"; seeds.mkdir(parents=True)
+    jid = eng.add(CORPUS)["job_id"]
+    eng._jobs[jid].status = "DONE"
+    assert d.reconcile() == []                                                                 # never seen with its files: left alone (its output may live in the artifact store)
+    (seeds / "monad_tiny.bin").write_bytes(b"x"); (seeds / "tiny.txt").write_text("t")
+    assert d.reconcile() == [] and d._read()["had"] == {jid: True}                             # seen complete: remembered
+    os.remove(seeds / "tiny.txt")                                                              # the data set is deleted
+    assert d.reconcile() == [jid] and str(eng._jobs[jid].status) == "QUEUED"
+    assert d._read()["had"] == {} and d.reconcile() == []                                      # once: it is not requeued again and again
+    ev = [e for e in eng.events(0, 1000) if e["kind"] == "JOB_REQUEUED"]
+    assert ev and "deleted" in ev[-1]["payload"]["reason"]
+
+
+def test_ignored_encrypted_and_running_jobs_are_not_requeued(dl):
+    d, eng, tmp = dl
+    seeds = tmp / "Downloads" / "seeds"; seeds.mkdir(parents=True)
+    a = eng.add(CORPUS)["job_id"]; eng._jobs[a].status = "DONE"
+    (seeds / "monad_tiny.bin").write_bytes(b"x"); (seeds / "tiny.txt").write_text("t")
+    d.reconcile()
+    os.rename(seeds / "tiny.txt", seeds / "tiny.txt.ptenc"); os.rename(seeds / "monad_tiny.bin", seeds / "monad_tiny.bin.ptenc")
+    assert d.reconcile() == []                                                                 # sealed (encrypted), not deleted
+    os.remove(seeds / "tiny.txt.ptenc")
+    st = d._read(); st["ignored"][a] = True; d._write(st)
+    assert d.reconcile() == [] and str(eng._jobs[a].status) == "DONE"                          # the owner chose to deal with it later
+    st = d._read(); st["ignored"].pop(a); d._write(st); eng._jobs[a].status = "RUNNING"
+    assert d.reconcile() == []                                                                 # only DONE jobs

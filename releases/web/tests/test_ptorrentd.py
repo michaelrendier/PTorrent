@@ -590,3 +590,12 @@ def test_phonebook_schedule_endpoint(server):
     assert st == 200 and j["enabled"] is True and j["interval_seconds"] == 900 and j["batch"] == 20 and j["max_age_days"] == 7 and "due" in j
     assert http(server, "/api/phonebook_schedule", {"nothing": 1})[0] == 400
     assert http(server, "/api/phonebook_schedule", token=False)[0] in (401, 403)             # behind the session token like every /api call
+
+
+def test_requeue_is_an_rpc_verb(server):
+    eng = server["engine"]
+    jid = rpc(server, "add", {"ptorrent": MINIMAL_CORPUS, "start": False})["result"]["job_id"]
+    eng._jobs[jid].status = "DONE"
+    r = rpc(server, "requeue", {"job_id": jid, "reason": "test"})
+    assert r["result"]["status"] == "QUEUED"
+    assert rpc(server, "requeue", {"job_id": "nope"})["error"]

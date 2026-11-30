@@ -184,7 +184,9 @@ function startDialog(j) {
   const dir = h("input", { type: "text", value: d.location, style: "width:100%", "aria-label": "folder" }), mk = h("input", { type: "checkbox" });
   const go = async () => {
     try { if (dir.value.trim() !== d.location) await DL.post({ job: j.id, location: dir.value.trim(), create: mk.checked });
-      close(); await act("start", { job_id: j.id }, "started"); } catch (e) { toast(e.message, true); }
+      close();
+      if (j.status === "DONE") await act("requeue", { job_id: j.id, reason: "fetch again from the Start dialog" }, "back in the queue");       // the engine ignores Start on a DONE job
+      await act("start", { job_id: j.id }, "started"); } catch (e) { toast(e.message, true); }
   };
   const dlg = h("div", { class: "dlg-back", role: "dialog", "aria-label": "Start", onclick: (e) => { if (e.target === dlg) close(); } }, h("div", { class: "dlg" },
     h("h2", {}, `Start “${j.name}”`), h("p", { class: "note" }, "Its files, and the folder to save them in:"), fileList(d),

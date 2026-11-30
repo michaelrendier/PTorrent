@@ -711,7 +711,10 @@ def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, 
     totp = Totp(engine_dir)
     wizard = _wiz.WizardState(engine_dir)
     evaluation = Evaluation(engine, downloads)
-    task = cherrypy.process.plugins.BackgroundTask(30, lambda: evaluation.autorun_once())      # the automatic trigger, checked every 30 s while the daemon runs
+    def _every_30s():                                                   # the automatic evaluation trigger and the "data set deleted -> back to QUEUED" check
+        evaluation.autorun_once()
+        downloads.reconcile()
+    task = cherrypy.process.plugins.BackgroundTask(30, _every_30s)
     cherrypy.engine.subscribe("start", task.start)
     cherrypy.engine.subscribe("stop", task.cancel)
     refresher = PhonebookRefresher(engine, interval=phonebook_interval, batch=phonebook_batch, max_age_days=phonebook_max_age_days)

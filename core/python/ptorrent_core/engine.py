@@ -305,6 +305,23 @@ class Engine:
         self._emit("JOB_ABORTED", {"job_id": job_id}, job_id)
         return self._job_view(j)
 
+    def requeue(self, job_id: str, reason: str = "") -> dict:
+        """Put a job back to QUEUED so it can be fetched again: used when its data set has been deleted but the job still says DONE (``start`` on a DONE job is a no-op by design).
+        Refuses a RUNNING job (abort it first). The job's items and progress are cleared; the custody chain and the event log keep the whole history (a JOB_REQUEUED event says what it was
+        and why); a previously retained artifact stays in the store, it is not deleted."""
+        j = self._require_job(job_id)
+        if j.status == "RUNNING":
+            raise PtError(PtErr.E_INVAL, "the job is running: abort it before requeuing")
+        was, art = j.status, (j.progress or {}).get("artifact")
+        j.cancel.clear()
+        j.pause.clear()
+        j.future = None
+        j.status, j.error, j.progress = "QUEUED", "", {}
+        self.db.execute("DELETE FROM items WHERE job_id=?", (job_id,))
+        self._persist_job(j)
+        self._emit("JOB_REQUEUED", {"job_id": job_id, "was": was, "reason": (reason or "")[:200], "artifact": art}, job_id)
+        return self._job_view(j)
+
     def pause_all(self):
         for jid in list(self._jobs):
             self.pause(jid)

@@ -15,6 +15,7 @@ Each release is a foundational inclusion — full version increment.
 - **Background seal**: the Pharos Interface seal (resting and mouseover states) in one SVG, sized in percentages of the browser window's height behind every page; glass panels.
 - **Regular phonebook update**: the daemon re-verifies due phonebook entries by itself (default every 15 min, 20 per pass, due after 7 days; `--phonebook-interval/-batch/-max-age-days`); the Phonebook page shows the schedule; `/api/phonebook_schedule`.
 - **Prime Directive list builder fixed and rebuilt** (`aggregators/prime_directives`): one orchestrator with a `flock` (the chained `pgrep -f` watchers never fired), bullet-list pages no longer silently empty ("List of sieges" 0 -> 1,906 titles), failures shown and retried, `continue` followed, category-tree harvest for a huge PD III with the cost of war, PD I (analytical mind) and PD II (thinking mind) small and separate, `.ptorrent` files assembled and validated by the core.
+- **A finished job whose data set was deleted returns to QUEUED**: new core verb `requeue` (`Start` on a DONE job is a no-op by design, so "fetch again" did nothing), and the daemon requeues a DONE job every 30 s when files it was seen holding are gone (`Downloads.reconcile`; ignored jobs, encrypted `.ptenc` files and jobs never seen complete are left alone); the Start dialog requeues a DONE job first.
 - **README rewritten as a software manual**; the curses screens moved verbatim to `releases/curses/README.md`.
 
 ---
