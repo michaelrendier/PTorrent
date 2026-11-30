@@ -27,3 +27,13 @@ The web API is a fallback and remote monitor: from a browser or phone, watch and
 
 ## Tailscale and the wizard (Cody, 2026-11-29)
 Tailscale is an **optional way to reach the daemon**, offered by the new-user wizard (it took under a minute to join two devices), **not bundled** with PTorrent. Direct IPv6 where available, hole punching and Tailscale's relay as fallbacks; the QR carries a list of candidate addresses (the Tailscale name or `100.x` address, the global IPv6 address, the detected public IPv4 address, the local address) and the joining device tries them in turn. Tailscale's licensing for non-commercial use and what Tailscale does and does not see is recorded in `NOTICE`.
+
+## Wizard: connecting every device to the primary machine (design, not built; Cody 2026-11-29)
+Proven on the Yoga and the X1 Carbon on 2026-11-29: Tailscale joined two machines in under a minute, `tailscale ping` answered both ways (direct IPv6, 40-50 ms), SSH worked over the `100.x` addresses. The addresses are how every device reaches the **central daemon on the primary machine**.
+Wizard steps, per machine and per device:
+1. **Install Tailscale on that device** (the wizard shows the instructions for its platform and never bundles it; see NOTICE for the licence and the non-commercial terms): Linux (Debian/Ubuntu/Mint: the signed apt repository, or `curl -fsSL https://tailscale.com/install.sh | sh`), Windows and macOS (installer from tailscale.com/download), iOS and Android (the store app). Then sign in with the SAME Tailscale account on every device.
+2. **Check it is connected:** `tailscale status` lists every device with its `100.x.y.z` address and name; on a phone, the app's machine list.
+3. **Ping:** `tailscale ping <primary machine>` (or any ping to its `100.x` address) from each device; the wizard shows pass or fail and says what to check (same account, Tailscale running, the primary machine awake).
+4. **Primary machine:** the wizard reads its Tailscale address and name (`tailscale ip -4`, `tailscale status --json`) and offers them as the "address devices use" (the QR candidate list, with IPv6 and other fallbacks).
+5. **Join PTorrent:** each device scans the QR from a trusted device (see above); the primary machine's daemon approves it; the phone can then open the PTorrent page at the primary machine's tailnet address.
+Installing software is a system change: the wizard asks permission first (same rule as creating `~/.ptorrent`). The daemon stays bound to loopback and the Tailscale interface, never the LAN or the open internet.
