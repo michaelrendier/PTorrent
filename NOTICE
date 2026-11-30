@@ -14,3 +14,17 @@ and citations.
 Cite: Miller, G. A. (1995). WordNet: A Lexical Database for English. Communications of the ACM 38(11), 39-41.
       Fellbaum, C. (ed.) (1998). WordNet: An Electronic Lexical Database. Cambridge, MA: MIT Press.
 
+
+Tailscale (optional external service; NOT bundled)
+--------------------------------------------------
+PTorrent does not include, ship or require Tailscale. The new-user wizard may OFFER it as one way for a user's own devices to reach each other (the user installs it from Tailscale
+themselves). What was read on 2026-11-29 from tailscale.com (pricing page and Terms of Service, https://tailscale.com/legal/terms), summarised here and not legal advice:
+- The Tailscale client software is open source under the BSD 3-Clause License (github.com/tailscale/tailscale, Copyright (c) 2020 Tailscale Inc & contributors). The coordination
+  service it connects to is Tailscale's hosted service, under Tailscale's Terms of Service, not under that licence.
+- The free "Personal" plan is "for individuals who want to use Tailscale at home" and "only suitable for non-commercial use": unlimited user devices, up to 6 users. A tailnet made
+  with a custom (business) domain is treated as business use and needs a business plan. Anyone using PTorrent for commercial work must hold the plan Tailscale's terms require.
+- Traffic: per Terms section 5.2, Tailscale "has no general obligation to monitor, cannot monitor, and does not monitor, the nature of Customer Traffic" and does not host, store,
+  access or use it; the customer is solely responsible that the traffic does not violate applicable law or Tailscale's Acceptable Use Policy. Device traffic is end-to-end
+  encrypted (WireGuard) between the user's own devices; Tailscale's servers help devices find each other and relay encrypted packets when no direct path exists.
+- Tailscale does collect account and usage data (Terms section 5.3, its Privacy Policy), e.g. who signed in and which devices joined. Nothing in PTorrent sends PTorrent data to Tailscale.
+- Any other transport works the same way for PTorrent (a plain address, a VPN, or an open-source coordination server such as Headscale); the choice stays with the user.

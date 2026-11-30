@@ -24,3 +24,6 @@ The web API is a fallback and remote monitor: from a browser or phone, watch and
 - **New-user wizard** (choose the download folder, permission for `~/.ptorrent`, set the address, enrol the first devices).
 - **Reaching the daemon from outside** (hole punching or a VPN) and the **daemon as the login machinery** that every device talks to; **jobs grouped by device category** across daemons, all visible from every device; **peer connections** after logins work.
 - The download engine writing into the seeds folder (today it writes into its artifact store; Start only records the folder).
+
+## Tailscale and the wizard (Cody, 2026-11-29)
+Tailscale is an **optional way to reach the daemon**, offered by the new-user wizard (it took under a minute to join two devices), **not bundled** with PTorrent. Direct IPv6 where available, hole punching and Tailscale's relay as fallbacks; the QR carries a list of candidate addresses (the Tailscale name or `100.x` address, the global IPv6 address, the detected public IPv4 address, the local address) and the joining device tries them in turn. Tailscale's licensing for non-commercial use and what Tailscale does and does not see is recorded in `NOTICE`.
