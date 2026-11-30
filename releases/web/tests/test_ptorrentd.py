@@ -408,3 +408,15 @@ def test_library_lists_job_files(server):
     rows = json.loads(http(server, "/api/library_list")[2])
     assert job_id in [j["job"] for j in rows["jobs"]]
     assert json.loads(http(server, f"/api/library_file?job={job_id}")[2])["doc"]["name"] == "From a job"
+
+
+def test_persistent_token_is_reused_only_when_the_file_is_safe(tmp_path):
+    from ptorrentd import auth
+    f = tmp_path / "tok"
+    t = auth.new_token(); f.write_text(t + "\n"); os.chmod(f, 0o600)
+    assert auth.persistent_token(str(f)) == t                                   # ours, 0600, well formed: reused
+    os.chmod(f, 0o644); assert auth.persistent_token(str(f)) != t               # readable by others: not trusted
+    os.chmod(f, 0o600); f.write_text("short\n"); assert auth.persistent_token(str(f)) != "short"
+    f.write_text("x" * 43 + "!"); assert auth.persistent_token(str(f)) != "x" * 43 + "!"
+    os.remove(f); os.symlink(str(tmp_path / "tok2"), f); assert len(auth.persistent_token(str(f))) == 43   # a link or a missing file: fresh
+    assert auth.persistent_token(str(tmp_path / "none")) != auth.persistent_token(str(tmp_path / "none"))
