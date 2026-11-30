@@ -8,6 +8,7 @@
 import { Session, rpc, api, Store, RpcError } from "./rpc.js";
 import { VirtualList, assertPaneSound } from "./viewport.js";
 import { flagOf, countryName, countryList } from "./countries.js";
+import { PAGE_HELP, helpPage } from "./help.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -61,11 +62,22 @@ function go(page, filter) {
   location.hash = filter && filter !== "all" ? `${page}/${filter}` : page;
   renderSidebar(); PAGES[page].mount($("#main"));
 }
+// A one-line "what is this page?" strip above every page; open/closed is remembered per page. A page re-renders #main often, so the strip is put back whenever it is missing.
+function stripHelp() {
+  const main = $("#main"); const e = PAGE_HELP[UI.page]; if (!main || !e || main.querySelector(":scope > .pagehelp")) return;
+  let open = false; try { open = localStorage.getItem(`ptorrent.help.${UI.page}`) === "1"; } catch {}
+  const d = h("details", { class: "pagehelp", open: open ? "" : null }, h("summary", {}, e[0]), h("div", {}, e[1], " ", h("a", { href: "#", onclick: (ev) => { ev.preventDefault(); go("help"); } }, "More help")));
+  d.addEventListener("toggle", () => { try { localStorage.setItem(`ptorrent.help.${UI.page}`, d.open ? "1" : "0"); } catch {} });
+  main.prepend(d);
+}
+new MutationObserver(stripHelp).observe(document.getElementById("main"), { childList: true });
 function renderSidebar() {
   const s = Store.snap || { jobs: [], phonebook: {}, chain: {}, identity: {} };
   const by = (st) => s.jobs.filter((j) => st.includes(j.status)).length;
+  const TIP = { jobs: "Everything you asked PTorrent to do", seeding: "Files you share with other researchers", edit: "Make or change a .ptorrent job file", phonebook: "Where datasets live",
+    custody: "The tamper-evident record of every action", requests: "Who is asking for restricted data", users: "Your ORCID sign-in", settings: "Theme, folders, ORCID keys, location", log: "Everything the engine did", help: "Start here" };
   const link = (page, label, n, filter, sub) => h("a", {
-    href: "#", class: (UI.page === page && (filter === undefined || UI.filter === filter) ? "on " : "") + (sub ? "sub" : ""),
+    title: TIP[page] || "", href: "#", class: (UI.page === page && (filter === undefined || UI.filter === filter) ? "on " : "") + (sub ? "sub" : ""),
     onclick: (e) => { e.preventDefault(); go(page, filter); },
   }, span(label), span(n ?? "", "n"));
   $("#sidebar").replaceChildren(
@@ -87,17 +99,19 @@ function renderSidebar() {
     h("h3", {}, "SYSTEM"),
     link("settings", "Settings", ""),
     link("log", "Event log", Store.events.length || ""),
+    link("help", "Help & getting started", ""),
   );
 }
+const tip = (el, t) => { el.title = t; return el; };
 function renderStatus() {
   const s = Store.snap; if (!s) return;
   const run = s.jobs.filter((j) => j.status === "RUNNING").length;
   $("#statusbar").replaceChildren(
     span("⚑ "), h("b", {}, s.identity.state || "ANONYMOUS"), span(s.identity.orcid ? ` ${s.identity.orcid}` : ""),
-    span(`chain h=${s.chain.height} ${s.chain.valid ? "✓" : "✗ INVALID"}`),
-    span(`phonebook ${s.phonebook.count} · ${s.phonebook.stale} stale · ${s.phonebook.dead} dead`),
-    span(`▶ ${run} running / ${s.jobs.length} jobs`),
-    span(`seq ${s.events_seq}`),
+    tip(span(`chain h=${s.chain.height} ${s.chain.valid ? "✓" : "✗ INVALID"}`), "Custody chain: number of entries, and whether every link still checks out"),
+    tip(span(`phonebook ${s.phonebook.count} · ${s.phonebook.stale} stale · ${s.phonebook.dead} dead`), "Phonebook: datasets known; stale = not checked lately; dead = address no longer answers"),
+    tip(span(`▶ ${run} running / ${s.jobs.length} jobs`), "Jobs running now, out of all jobs in the queue"),
+    tip(span(`seq ${s.events_seq}`), "Event number: how many things the engine has recorded"),
   );
   const c = $("#conn"); c.className = Store.conn; c.textContent = Store.conn === "live" ? "live · localhost ptorrentd" : Store.conn;
 }
@@ -230,7 +244,7 @@ PAGES.jobs = {
         h("span", {}, h("div", { class: "bar", title: `${(p.frac * 100).toFixed(1)}%` }, h("i", { style: `width:${(p.frac * 100).toFixed(1)}%` }))),
         span(p.text, j.error ? "st-ERROR" : "", "", ), span(sigmaHalf(j)),
         h("span", {}, span(j.security?.tlp || "CLEAR", `tlp tlp-${j.security?.tlp || "CLEAR"}`)), span(j.id, "", "color:var(--mut)")];
-    }, { emptyText: "No jobs. File ▸ New (n) builds a .ptorrent; Open (o) adds one.",
+    }, { emptyText: "No jobs yet. Press n to build a .ptorrent with a form, or File ▸ Add .ptorrent as a job to use one you already have. Help & getting started is in the sidebar.",
       rowClass: (j) => rowTint(j),
       onSelect: (i, j) => { UI.jobSel = j.id; renderInspector(); } });
     UI.lists.jobs = t.vl;
@@ -845,6 +859,7 @@ PAGES.profile = {
 };
 
 // ═══ Settings (curses Settings ▸ Preferences + the Android Settings screen) ═══════════════════════════════════════
+PAGES.help = { mount(main) { main.replaceChildren(helpPage(h, go)); }, refresh() {} };
 PAGES.settings = {
   async mount(main) {
     const cfg = await rpc("config").catch(() => ({}));
@@ -1099,6 +1114,7 @@ async function doAct(a) {
     case "open": return openEditor("library");                    // look at, change and save .ptorrent files that already exist
     case "add_job": return $("#openfile").click();               // what Open used to do: add a file from this device as a job (not started)
     case "wizard": return go("wizard");
+    case "help": return go("help");
     case "adopt": return adoptFolder();
     case "locate": return need() && locate(j);
     case "encrypt": return need() && seedCryptDialog(j, "encrypt");
@@ -1354,7 +1370,7 @@ async function enrolScreen(code) {
 }
 
 (async () => {
-  paintTheme(localTheme()); loadSettings();
+  paintTheme(localTheme());                                   // the cached theme at once (no flash); the engine's ptorrent.settings is read as soon as the session token is known
   const fragp = new URLSearchParams(location.hash.slice(1));
   if (fragp.get("enroll")) { const code = fragp.get("enroll"); history.replaceState(null, "", location.pathname + location.search); return enrolScreen(code); }
   // A new token pasted into a tab that is already open only changes the #fragment, which does not reload the page: take it and reload.
@@ -1369,6 +1385,7 @@ async function enrolScreen(code) {
       h("p", {}, "Or join from a QR code another device shows you:"), pictureJoinButton()));
     return;
   }
+  loadSettings();
   try { await Store.refresh(); } catch (e) {
     $("#main").replaceChildren(h("div", { class: "scrollbox" }, h("h2", {}, "Cannot reach the engine"), h("p", { class: "note gap" }, e.message))); return;
   }

@@ -42,7 +42,7 @@ site/js/app.js       pages, inspector, wizard, keys, self-test
 | LIBRARY: Phonebook | search, has-API / has-dump, verify, vote | core phonebook |
 | Custody chain | height, validity, every transaction, export native/case/stix/aff4 | core chain |
 | PEOPLE: Access requests, Users & identity | incoming/outgoing; ORCID set/verify/clear | core access + identity; **users still to design** |
-| SYSTEM: Settings, Event log | theme, engine config; event log follows the tail | curses preferences; Android Settings keys deliberately NOT a form yet |
+| SYSTEM: Settings, Event log, Help & getting started |  theme, engine config; event log follows the tail | curses preferences; Android Settings keys deliberately NOT a form yet |
 File ▸ New is the curses four-tab wizard (Dataset · Crawler options · Cybersecurity · User information); F8 asks the core
 (`ptorrent_build` + `preflight`), errors block F10, warnings do not. Fields the core's build does not read yet are labelled.
 `?selftest=1` (or View ▸ Run viewport self-test): CLAMP / FLUSH / THUMB / SWEEP on the live job list and on synthetic
@@ -51,3 +51,10 @@ archetypes (empty, short, 5,000 rows, 1,001 rows of 23 px, follow-tail, resize) 
 Findings: (1) no list-of-artifacts query in the core (Seeding only finds artifacts a job names): belongs on main;
 (2) preflight blocks three example jobs with "[charging] job requires the device to be charging" on a laptop on battery
 (a phone-era rule); (3) core.build ignores the curses crawler fields (resolution, max_pages, delay, UA, ...).
+
+## 2026-11-30 additions
+* **Queue right-click menu** (Start, Pause/Resume, Stop, Encrypt/Decrypt seed, Set location, Remove); `ptorrentd/seedcrypt.py` (AES-256-GCM per seed, scrypt-wrapped key, `<name>.ptenc`), API `/api/seed_crypt`.
+* **Settings file** `~/.ptorrent/ptorrent.settings` with `ptorrent.settings.default` kept beside it (`ptorrentd/settings.py`, API `/api/settings_file`); themes Red & Blue, Darker Blue, Darker Red, Light.
+* **Contact details** (`emails` required, `school_emails`, `phones`): never public; `Profile.verified_view()` is what a verified-ORCID peer will be served once node-to-node serving exists.
+* **Introductions** (`ptorrentd/introductions.py`, API `/api/introductions_api`): consent-checked outbox; sent only if `PTOL_SMTP_*` is configured; the trigger (a completed peer download) is not built yet.
+* **Help** (`site/js/help.js`): Help & getting started page, a collapsed one-line "what is this page?" strip on every page, tooltips on the sidebar and status bar.
