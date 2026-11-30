@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "version": "baseline-2026.11.30",
+  "updated": "2026-11-30",
+  "maintainer": "Yoga Claude, from Cody's design. NOT legal advice; every rule below is UNVERIFIED until a named reviewer signs it.",
+  "note": "The baseline only restricts. Rules here are pointers taken from wiki/Cybersecurity-Seeds.md section 5 (web-search level, none checked against statute text). Restricted data to or from any country without a REVIEWED rule is held for a human. A legal expert replaces this with a reviewed pack.",
+  "groups": { "EU": ["AT","BE","BG","HR","CY","CZ","DK","EE","FI","FR","DE","GR","HU","IE","IT","LV","LT","LU","MT","NL","PL","PT","RO","SK","SI","ES","SE"] },
+  "defaults": { "unknown_location": "hold", "unlisted": "hold" },
+  "rules": [
+    { "id": "us.export.intrusion", "side": "from", "where": ["US"], "classes": ["exploit-code","malware-sample"], "effect": "hold", "status": "unverified",
+      "note": "US export controls on intrusion software and the technology to develop it: BIS ECCN 4A005 / 4D004 / 4E001.c, with a carve-out for vulnerability disclosure and incident response; License Exception ACE.",
+      "citation": "Federal Register, BIS cybersecurity rule (Oct 2021, effective 2022; revised May 2022). Not checked against the text." },
+    { "id": "de.possess.tools", "side": "to", "where": ["DE"], "classes": ["exploit-code","malware-sample","credential-dump"], "effect": "hold", "status": "unverified",
+      "note": "StGB section 202c criminalises preparatory acts such as producing or distributing suitable tools; a reform to protect disclosing researchers was reported, enactment not confirmed.",
+      "citation": "StGB section 202c; heise report. Not checked against the text." },
+    { "id": "gb.cma", "side": "to", "where": ["GB"], "classes": ["exploit-code","malware-sample","credential-dump"], "effect": "hold", "status": "unverified",
+      "note": "Computer Misuse Act 1990 has no good-faith research exception; reform announced, no confirmation that a defence has passed.",
+      "citation": "Computer Misuse Act 1990. Not checked against the text." },
+    { "id": "eu.nis2.disclosure", "side": "to", "where": ["EU"], "classes": ["pre-publication-vuln"], "effect": "conditional", "status": "unverified",
+      "conditions": ["coordinate the disclosure through the national CSIRT of the member state"],
+      "note": "NIS2 Art. 12: each member state designates a CSIRT as coordinator for coordinated vulnerability disclosure; implementation differs by state.",
+      "citation": "Directive (EU) 2022/2555 Art. 12; ENISA. Not checked against the text." }
+  ]
+}
