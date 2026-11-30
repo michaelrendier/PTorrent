@@ -150,3 +150,33 @@ def test_ignore_and_remove_job(dl):
     assert eng.db.query_one("SELECT 1 FROM jobs WHERE id=?", (a,)) is None
     assert any(ev["kind"] == "JOB_REMOVED" and ev["job_id"] == a for ev in eng.events())
     eng2 = Engine(str(tmp / "eng")); assert a not in eng2._jobs; eng2.close()                    # still gone after a restart
+
+
+# ── the evaluator engines from the web layer ──
+MOD = {"name": "sum", "language": "python", "mode": "stream", "source": 'import sys, json\nn = 0\nfor l in sys.stdin:\n    n += 1\nprint(json.dumps({"lines": n}))\n'}
+EVMOD = {"ptorrent_version": "1.2", "type": "evaluation", "name": "Eval with modules", "output": "x.peval", "color": "gold", "evaluation": {"modules": [MOD]}}
+
+
+def test_evaluation_status_and_local_run_through_the_web_layer(dl):
+    import time
+    from ptorrentd.downloads import Evaluation, EvalError
+    d, eng, tmp = dl
+    ev = Evaluation(eng, d)
+    jid = eng.add({**EVMOD, "evaluation": {"modules": [MOD]}, "output": "x.peval"})["job_id"]
+    st = ev.status(jid); assert st["declared"][0]["name"] == "sum" and st["can_local"] is False and st["data_state"] is None       # x.peval is not in the folder yet
+    with pytest.raises(EvalError) as e: ev.start(jid, "local")
+    assert e.value.status == 409
+    (tmp / "Downloads" / "seeds").mkdir(parents=True); (tmp / "Downloads" / "seeds" / "x.peval").write_text("a\nb\nc\n")
+    st = ev.status(jid); assert st["can_local"] is True
+    ev.start(jid, "local")
+    for _ in range(100):
+        if ev.status(jid)["data_state"] == "USED" and not ev.status(jid)["running"]: break
+        time.sleep(0.1)
+    st = ev.status(jid); assert st["data_state"] == "USED" and st["runs"][0]["status"] == "OK" and (tmp / "Downloads" / "seeds" / "x.peval").exists()   # USED, and the data is kept
+    with pytest.raises(EvalError): ev.start(jid, "nonsense")
+    with pytest.raises(EvalError) as e: ev.status("jnosuch")
+    assert e.value.status == 404
+    plain = eng.add({"ptorrent_version": "1.2", "type": "evaluation", "name": "plain", "output": "p.peval", "color": "gold", "evaluation": {"j_col": "a"}})["job_id"]
+    assert ev.status(plain)["declared"] == []
+    with pytest.raises(EvalError) as e: ev.start(plain, "local")
+    assert e.value.status == 409

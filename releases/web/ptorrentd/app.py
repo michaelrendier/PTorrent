@@ -23,7 +23,7 @@ from . import qr as _qr
 from .devices import DeviceError, Devices, detect_public_ip, lan_address
 from .totp import Totp, TotpError
 from . import wizard as _wiz
-from .downloads import Downloads, DownloadsError
+from .downloads import Downloads, DownloadsError, EvalError, Evaluation
 from .library import Library, LibraryError
 from .orcid_login import OrcidError, OrcidLogin
 from .profile import Profile, ProfileError
@@ -116,13 +116,14 @@ def _json_error_page(status, message, traceback, version):
 class Api:
     """``/api``: guarded by the session token and the Origin allowlist (see :func:`guard`)."""
 
-    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None, downloads=None, devices=None, totp=None, wizard=None):
+    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None, downloads=None, devices=None, totp=None, wizard=None, evaluation=None):
         self.engine = engine
         self.library = library
         self.downloads = downloads
         self.devices = devices
         self.totp = totp
         self.wizard = wizard
+        self.evaluation = evaluation
         self._public = None                                  # (address, time) of the last explicit detection
         self.dispatcher = dispatcher
         self.store = profile
@@ -466,6 +467,24 @@ class Api:
 
     @cherrypy.expose
     @cherrypy.tools.json_out()
+    def evaluate_api(self, job=None, **_):
+        """The evaluator engines. ``GET ?job=``: the modules the job declares, its data state (DOWNLOADED, EVALUATING, USED, FAILED), and the module runs. ``POST {job, which}``:
+        ``local`` (over the job's files in their folder; the data is kept; USED when every run finishes) or ``in_situ`` (fetch each crawl seed, use it, discard it); both run in the background."""
+        m = cherrypy.request.method
+        try:
+            if m == "GET":
+                return self.evaluation.status(job)
+            if m == "POST":
+                b = self._json_body()
+                if not isinstance(b, dict):
+                    raise EvalError("an object is required")
+                return self.evaluation.start(b.get("job"), b.get("which"))
+        except EvalError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+        raise cherrypy.HTTPError(405, "GET or POST")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
     def downloads_status(self, **_):
         """``GET``: the default download folder and, per job, where its files are expected and whether they are there. ``POST`` one of
         ``{default, create}`` (the .ptorrent folder), ``{seeds, create}`` (the seeds folder), ``{job, location, create}`` (set one job's folder), ``{adopt: true, folder?}`` (add the folder's .ptorrents as jobs)."""
@@ -591,7 +610,8 @@ def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, 
     devices = Devices(engine_dir)
     totp = Totp(engine_dir)
     wizard = _wiz.WizardState(engine_dir)
-    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), library, downloads, devices, totp, wizard)
+    evaluation = Evaluation(engine, downloads)
+    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), library, downloads, devices, totp, wizard, evaluation)
     own = f"http://127.0.0.1:{port}"
     cherrypy.tools.ptorrent_guard = cherrypy.Tool("before_handler", guard(token, own, allowed, devices), priority=20)
     conf = {

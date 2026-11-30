@@ -270,6 +270,29 @@ function dragSplit(gutter, top, bottom) {
   });
 }
 
+// The evaluator engines for one job (RedPages/ENGINE_RULES.txt): the LOCAL engine runs the .ptorrent's modules over the files here, keeps them, and marks the data USED when every
+// run has finished; the IN SITU engine fetches each seed, uses it and discards it. The code of every module is shown (it ships with the output).
+function evalPanel(j) {
+  const box = h("div", { style: "margin-bottom:12px" }); let timer = null;
+  const draw = async () => {
+    let st; try { st = await api(`evaluate_api?job=${encodeURIComponent(j.id)}`); } catch (e) { box.textContent = e.message; return; }
+    if (!st.declared.length) { box.replaceChildren(h("div", { class: "note" }, "This .ptorrent declares no evaluation modules.")); return; }
+    const state = st.data_state;
+    const run = async (which) => { try { await api("evaluate_api", { method: "POST", json: { job: j.id, which } }); toast(`${which === "local" ? "local" : "in situ"} evaluation started`); draw(); } catch (e) { toast(e.message, true); } };
+    box.replaceChildren(h("h3", {}, "Evaluation modules"),
+      h("div", {}, "Data: ", span(state || "not downloaded here", state === "USED" ? "tag-ok" : state === "FAILED" ? "st-ERROR" : ""), st.detail ? span(` ${st.detail}`, "", "color:var(--mut)") : "", st.running ? span(`  running (${st.running})…`, "st-QUEUED") : ""),
+      h("div", { class: "note" }, "The local engine runs every module over the files in their folder, keeps the data, and marks it USED when all runs have finished. The in situ engine fetches each seed, uses it and discards it."),
+      h("div", { style: "display:flex;gap:8px;margin:8px 0;flex-wrap:wrap" },
+        h("button", { disabled: st.can_local && !st.running ? null : "disabled", title: st.can_local ? "" : "all the data must be in its folder first", onclick: () => run("local") }, "Evaluate here (keeps the data)"),
+        h("button", { disabled: st.can_in_situ && !st.running ? null : "disabled", title: st.can_in_situ ? "" : "needs crawl seeds", onclick: () => run("in_situ") }, "Evaluate in situ (discards each piece)")),
+      h("dl", { class: "kv" }, st.declared.flatMap((m) => [h("dt", {}, m.name), h("dd", {}, `${m.language}, ${m.mode} mode, sha256 ${m.sha256.slice(0, 16)}…`)])),
+      st.runs.length ? h("div", {}, h("b", {}, `Runs (${st.runs.length})`), st.runs.slice(-12).map((r) => h("div", { class: "note" }, `${r.engine} · ${r.module} · ${r.input_name.split("/").pop()} · `,
+        span(r.status, r.status === "OK" ? "tag-ok" : "st-ERROR"), ` · ${r.seconds.toFixed(2)} s · input ${r.input_sha256.slice(0, 12)}…${r.detail ? " · " + r.detail : ""}`))) : null);
+    clearTimeout(timer); if (st.running) timer = setTimeout(() => { if (box.isConnected) draw(); }, 2000);
+  };
+  draw(); return box;
+}
+
 // ── the inspector (Transmission's Details dialog, docked under the list) ─────────────────────────────────────────────
 const TABS = [["overview", "Overview"], ["items", "Items"], ["evaluation", "Evaluation"], ["custody", "Custody"], ["security", "Security"]];
 function locate(j) {
@@ -315,6 +338,7 @@ async function renderInspector() {
   } else if (UI.tab === "evaluation") {
     const tally = (j.progress || {}).tally;
     const box2 = h("div", { class: "scrollbox" });
+    box2.append(evalPanel(j));
     if (!tally) box2.append(h("div", { class: "note" }, j.type === "evaluation"
       ? "No tally yet: the σ-face tally appears when the evaluation has streamed its rows."
       : "Not an evaluation job (in-situ evaluation runs for type = evaluation)."));

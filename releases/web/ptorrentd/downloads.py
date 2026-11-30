@@ -227,3 +227,81 @@ class Downloads:
             added.append({"file": n, "job": r["job_id"]})
         self._write(st)
         return {"folder": folder, "added": added, "linked": linked, "refused": refused}
+
+
+# ── evaluation modules (the two evaluator engines) from the web layer ──
+class EvalError(ValueError):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
+class Evaluation:
+    """Runs the core's evaluator engines for a job on the user's behalf. The local engine runs over the job's seed files in its folder (all must be there) and marks the data USED
+    (the files are kept). The in situ engine fetches the job's crawl seeds piece by piece and discards each. Both run in the background; the page watches ``status`` and the events."""
+
+    def __init__(self, engine, downloads):
+        self.engine = engine
+        self.dl = downloads
+        self._running = {}
+        self._lock = __import__("threading").Lock()
+
+    def _job(self, job):
+        j = (getattr(self.engine, "_jobs", None) or {}).get(job)
+        if j is None:
+            raise EvalError("no such job", 404)
+        return j
+
+    def status(self, job) -> dict:
+        from ptorrent_core import modules as _m
+        from ptorrent_core.errors import PtError
+        j = self._job(job)
+        try:
+            mods = _m.parse_modules(j.pf.evaluation)
+        except PtError:
+            mods = []
+        d = self.dl.status()["jobs"].get(job, {})
+        seeds = j.pf.crawl_seeds() if hasattr(j.pf, "crawl_seeds") else []
+        return {"job": job, "declared": [{"name": m.name, "language": m.language, "mode": m.mode, "sha256": m.sha256} for m in mods],
+                "data_state": (self.engine.datastate.get(job) or {}).get("state"), "detail": (self.engine.datastate.get(job) or {}).get("detail", ""),
+                "files_complete": bool(d.get("complete")), "has_seeds": bool(seeds), "running": self._running.get(job, ""),
+                "can_local": bool(mods) and bool(d.get("complete")), "can_in_situ": bool(mods) and bool(seeds),
+                "runs": self.engine.module_runs(job)[-100:]}
+
+    def start(self, job, which) -> dict:
+        st = self.status(job)
+        if which not in ("local", "in_situ"):
+            raise EvalError("which is 'local' or 'in_situ'")
+        if not st["declared"]:
+            raise EvalError("this job declares no evaluation modules", 409)
+        if which == "local" and not st["can_local"]:
+            raise EvalError("the data is not all here: every file the .ptorrent names must be in its folder first", 409)
+        if which == "in_situ" and not st["can_in_situ"]:
+            raise EvalError("this job has no crawl seeds to evaluate in situ", 409)
+        with self._lock:
+            if self._running.get(job):
+                raise EvalError(f"already running ({self._running[job]})", 409)
+            self._running[job] = which
+        if which == "local":
+            d = self.dl.status()["jobs"][job]
+            inputs = {f["name"]: os.path.join(d["location"], f["name"]) for f in d["files"] if f["present"]}
+
+            def work():
+                return self.engine.evaluate_local(job, inputs)
+        else:
+            def work():
+                return self.engine.evaluate_in_situ(job)
+
+        def run():
+            try:
+                work()
+            except Exception as e:                                          # recorded as an event; the failure stays visible
+                try:
+                    self.engine._emit("MODULE_ERROR", {"job_id": job, "engine": which, "error": str(e)[:300]}, job)
+                except Exception:
+                    pass
+            finally:
+                with self._lock:
+                    self._running.pop(job, None)
+        self.engine._pool.submit(run)
+        return self.status(job)
