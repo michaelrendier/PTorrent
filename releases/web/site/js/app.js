@@ -126,7 +126,7 @@ const DL = {
 };
 // "Save where": the folder the files of a job live in. Default ~/Downloads/PTorrent (Cody 2026-11-29); each job remembers its own.
 function folderDialog({ title, note, initial, ok }) {
-  const dir = h("input", { type: "text", value: initial || DL.data?.default || "~/Downloads/PTorrent", "aria-label": "folder", style: "width:100%" });
+  const dir = h("input", { type: "text", value: initial || DL.data?.seeds || "~/Downloads/PTorrent/seeds", "aria-label": "folder", style: "width:100%" });
   const mk = h("input", { type: "checkbox" });
   const close = () => dlg.remove();
   const go = async () => { try { await ok(dir.value, mk.checked); close(); } catch (e) { toast(e.message, true); } };
@@ -139,7 +139,7 @@ function folderDialog({ title, note, initial, ok }) {
   document.body.append(dlg); dir.focus(); dir.select();
 }
 async function addWithLocation(doc, label) {
-  folderDialog({ title: "Add as a job: save where", note: `${label}. The job remembers this folder; if its files are later moved the entry turns red.`,
+  folderDialog({ title: "Add as a job: where its seeds are saved", note: `${label}. The job remembers this folder; if its files are later moved the entry turns red.`,
     ok: async (loc, create) => {
       const r = await rpc("add", { ptorrent: doc, start: false });
       if (r?.job_id) await DL.post({ job: r.job_id, location: loc, create });
@@ -609,6 +609,17 @@ PAGES.settings = {
         oc.secret.value = ""; toast("ORCID settings saved on this device"); this.mount(main);
       } catch (e) { toast(`ORCID settings: ${e.message}`, true); }
     };
+    const dl = (await api("downloads_status").catch(() => null)) || {};
+    const fd = { pt: h("input", { type: "text", value: dl.default || "", size: 60, "aria-label": ".ptorrent folder" }),
+      seeds: h("input", { type: "text", value: dl.seeds || "", size: 60, "aria-label": "seeds folder" }), mk: h("input", { type: "checkbox" }) };
+    const saveFolders = async () => {
+      try {
+        const create = fd.mk.checked;
+        if (fd.pt.value.trim() !== dl.default) await api("downloads_status", { method: "POST", json: { default: fd.pt.value.trim(), create } });
+        if (fd.seeds.value.trim() !== dl.seeds) await api("downloads_status", { method: "POST", json: { seeds: fd.seeds.value.trim(), create } });
+        toast("folders saved on this device's engine"); await DL.load(); this.mount(main);
+      } catch (e) { toast(`folders: ${e.message}`, true); }
+    };
     const theme = h("select", { onchange: (e) => setTheme(e.target.value) }, ["bios-blue", "light"].map((t) => h("option", { selected: localTheme() === t ? "" : null }, t)));
     main.replaceChildren(h("section", { class: "page" }, h("div", { class: "scrollbox" },
       h("h2", {}, "Settings"),
@@ -621,6 +632,11 @@ PAGES.settings = {
         os.source && os.source !== "none" ? h("span", { class: "note", style: "margin-left:8px" }, `values come from: ${os.source}; the secret is never shown again`) : null),
       h("div", { class: "note gap" }, "Register a free Public API client at orcid.org ▸ Developer tools, with the redirect address typed exactly as above. " +
         "The secret is stored only on this device (mode 600, beside the profile), never shown again, never sent to peers, never written to the custody chain. Your iD is the ORCID field of your Profile; sign in under Users & identity."),
+      h("h3", {}, "Folders (kept by this device's engine)"),
+      h("div", { class: "field" }, h("label", {}, ".ptorrent files"), fd.pt), h("div", { class: "field" }, h("label", {}, "Seeds"), fd.seeds),
+      h("div", { style: "margin:6px 0" }, h("label", {}, fd.mk, " create a folder that does not exist "), h("button", { onclick: saveFolders }, "Save folders")),
+      h("div", { class: "note gap" }, "Where the .ptorrent files are kept, and where the files they name (the seeds) are saved and looked for. The engine keeps this, not the browser: the engine is the one that touches the disk. " +
+        "Each job can also have its own seeds folder (Job ▸ Set location…). An install program will set both."),
       h("h3", {}, "Engine config (config / config_set)"), ta,
       h("div", { style: "margin:6px 0" }, h("button", { onclick: () => { let p; try { p = JSON.parse(ta.value); } catch (e) { return toast("not JSON: " + e.message, true); } act("config_set", { patch: p }, "config saved"); } }, "Save config")),
       h("h3", {}, "Curses preferences not yet mapped here"),

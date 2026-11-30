@@ -30,17 +30,17 @@ def test_expected_names_are_plain_file_names_only():
 
 def test_state_ok_missing_none_and_red_only_when_it_matters(dl):
     d, eng, tmp = dl
-    (tmp / "Downloads").mkdir()
+    (tmp / "Downloads" / "seeds").mkdir(parents=True)
     a = eng.add(CORPUS)["job_id"]
     st = d.status()["jobs"][a]
     assert st["state"] == "missing" and st["seen"] is False and st["problem"] is False          # never downloaded: not an error
-    (tmp / "Downloads" / "monad_tiny.bin").write_bytes(b"x")
+    (tmp / "Downloads" / "seeds" / "monad_tiny.bin").write_bytes(b"x")
     st = d.status()["jobs"][a]
     assert st["state"] == "missing" and st["seen"] is True and st["problem"] is True            # one of two there: something moved
-    (tmp / "Downloads" / "tiny.txt").write_text("t")
+    (tmp / "Downloads" / "seeds" / "tiny.txt").write_text("t")
     st = d.status()["jobs"][a]
     assert st["state"] == "ok" and st["problem"] is False and [f["size"] for f in st["files"]] == [1, 1]
-    os.remove(tmp / "Downloads" / "monad_tiny.bin"); os.remove(tmp / "Downloads" / "tiny.txt")
+    os.remove(tmp / "Downloads" / "seeds" / "monad_tiny.bin"); os.remove(tmp / "Downloads" / "seeds" / "tiny.txt")
     eng._jobs[a].status = "DONE"
     assert d.status()["jobs"][a]["problem"] is True                                            # finished, files gone: red
 
@@ -94,7 +94,7 @@ def test_adopt_adds_each_valid_file_once_never_starts_and_links_existing_jobs(dl
     assert len(eng._jobs) == 2 and all(j.status in ("QUEUED", "BLOCKED") for j in eng._jobs.values())
     again = d.adopt()
     assert again["added"] == [] and len(eng._jobs) == 2                                         # idempotent
-    assert all(v["location"] == str(folder) and v["own"] for v in d.status()["jobs"].values())
+    assert all(v["location"] == str(folder / "seeds") and not v["own"] and v["ptorrent_file"].endswith(".ptorrent") for v in d.status()["jobs"].values())   # seeds are looked for in <folder>/seeds
 
 
 def test_adopt_refuses_links_out_of_the_folder(dl):
@@ -112,3 +112,16 @@ def test_state_file_is_private_and_survives_garbage(dl):
     assert oct(os.stat(d.path).st_mode & 0o777) == "0o600"
     open(d.path, "w").write("[1,2")
     assert d.status()["default"] == str(tmp / "Downloads")                                      # unreadable state falls back, never raises
+
+
+def test_seeds_folder_is_its_own_setting_and_defaults_beside_the_ptorrents(dl):
+    d, eng, tmp = dl
+    a = eng.add(CORPUS)["job_id"]
+    assert d.status()["seeds"] == str(tmp / "Downloads" / "seeds") and d.status()["seeds_is_set"] is False
+    s = tmp / "elsewhere"; s.mkdir(); (s / "monad_tiny.bin").write_bytes(b"x"); (s / "tiny.txt").write_text("t")
+    r = d.set_seeds(str(s))
+    assert r["seeds"] == str(s) and r["seeds_is_set"] is True and r["jobs"][a]["state"] == "ok" and r["jobs"][a]["own"] is False
+    d.set_default(str(tmp))                                                                     # moving the .ptorrent folder does not move an explicit seeds folder
+    assert d.status()["seeds"] == str(s)
+    with pytest.raises(DownloadsError):
+        d.set_seeds(str(tmp / "nope"))

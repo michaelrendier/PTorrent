@@ -43,10 +43,20 @@ def clean_name(name) -> str:
 
 
 class Library:
-    def __init__(self, directory: str, history_dir: str, engine=None):
-        self.dir = os.path.abspath(os.path.expanduser(directory))
+    def __init__(self, directory: str, history_dir: str, engine=None, dir_fn=None):
+        self._dir = os.path.abspath(os.path.expanduser(directory))
+        self._dir_fn = dir_fn                                   # the .ptorrent folder setting, read every time (Settings can change it while running)
         self.history = os.path.abspath(os.path.expanduser(history_dir))
         self.engine = engine
+
+    @property
+    def dir(self) -> str:
+        if self._dir_fn:
+            try:
+                return os.path.abspath(os.path.expanduser(self._dir_fn()))
+            except Exception:
+                pass
+        return self._dir
 
     def _path(self, name: str) -> str:
         p = os.path.join(self.dir, clean_name(name))

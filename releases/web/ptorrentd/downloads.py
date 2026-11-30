@@ -1,7 +1,9 @@
 """Where each job's files live (Cody 2026-11-29: "like Transmission": it remembers where, and the entry turns red when the files are moved).
 
-The web layer keeps this; the core is untouched. State is one small JSON file, ``<engine>/profile/downloads.json``:
-``{"default": "<dir>", "jobs": {"<job id>": "<dir>"}}``. A job without its own entry uses the default (``~/Downloads/PTorrent`` unless set).
+The web layer keeps this; the core is untouched. Two folders (Cody 2026-11-29): the **.ptorrent folder** (default ``~/Downloads/PTorrent``) and the **seeds
+folder** (default ``<.ptorrent folder>/seeds``), where the files a .ptorrent names live. State is one small JSON file, ``<engine>/profile/downloads.json``:
+``{"default": "<.ptorrent dir>", "seeds": "<seeds dir>", "jobs": {"<job id>": "<seeds dir for this job>"}, "files": {"<job id>": "<name>.ptorrent"}}``.
+A job without its own entry uses the seeds folder; ``files`` remembers which .ptorrent a job came from. Install programs will set both folders later.
 
 A job EXPECTS the files its .ptorrent names: ``bin``, ``txt`` and ``output``. Each must be one plain file name (no directory part), so a document cannot
 make this module look anywhere but inside the job's location. A job that names none (a crawl) has state ``none``: nothing to check.
@@ -55,8 +57,11 @@ class Downloads:
             d = {}
         d = d if isinstance(d, dict) else {}
         jobs = d.get("jobs") if isinstance(d.get("jobs"), dict) else {}
+        files = d.get("files") if isinstance(d.get("files"), dict) else {}
         return {"default": d.get("default") if isinstance(d.get("default"), str) else "",
-                "jobs": {str(k): v for k, v in jobs.items() if isinstance(v, str)}}
+                "seeds": d.get("seeds") if isinstance(d.get("seeds"), str) else "",
+                "jobs": {str(k): v for k, v in jobs.items() if isinstance(v, str)},
+                "files": {str(k): v for k, v in files.items() if isinstance(v, str)}}
 
     def _write(self, d: dict):
         os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
@@ -67,7 +72,13 @@ class Downloads:
         os.replace(tmp, self.path)
 
     def default_dir(self) -> str:
+        """The .ptorrent folder."""
         return self._read()["default"] or self.fallback
+
+    def seeds_dir(self, st=None) -> str:
+        """The folder the files a .ptorrent names live in (unless a job has its own)."""
+        st = st or self._read()
+        return st["seeds"] or os.path.join(st["default"] or self.fallback, "seeds")
 
     @staticmethod
     def _dir(path, create=False) -> str:
@@ -89,6 +100,12 @@ class Downloads:
         self._write(d)
         return self.status()
 
+    def set_seeds(self, path, create=False) -> dict:
+        d = self._read()
+        d["seeds"] = self._dir(path, create)
+        self._write(d)
+        return self.status()
+
     def set_location(self, job, path, create=False) -> dict:
         if job not in (getattr(self.engine, "_jobs", None) or {}):
             raise DownloadsError("no such job", 404)
@@ -103,7 +120,7 @@ class Downloads:
         return raw if isinstance(raw, dict) else {}
 
     def _one(self, jid, j, st) -> dict:
-        loc = st["jobs"].get(jid) or st["default"] or self.fallback
+        loc = st["jobs"].get(jid) or self.seeds_dir(st)
         files = []
         for name in expected_names(self._job_raw(j)):
             p = os.path.join(loc, name)
@@ -119,17 +136,18 @@ class Downloads:
             state = "ok" if all(f["present"] for f in files) else "missing"
         seen = any(f["present"] for f in files)
         done = str(getattr(j, "status", "")) == "DONE"
-        return {"location": loc, "own": jid in st["jobs"], "state": state, "seen": seen,
+        return {"location": loc, "own": jid in st["jobs"], "ptorrent_file": st["files"].get(jid, ""), "state": state, "seen": seen,
                 "problem": state == "missing" and (seen or done), "files": files}
 
     def status(self) -> dict:
         st = self._read()
         jobs = {jid: self._one(jid, j, st) for jid, j in sorted((getattr(self.engine, "_jobs", None) or {}).items())}
-        return {"default": st["default"] or self.fallback, "default_is_set": bool(st["default"]), "jobs": jobs}
+        return {"default": st["default"] or self.fallback, "default_is_set": bool(st["default"]),
+                "seeds": self.seeds_dir(st), "seeds_is_set": bool(st["seeds"]), "jobs": jobs}
 
     # ── adopt: the files in the download folder become jobs (not started) ──
     def adopt(self, folder=None) -> dict:
-        """Add every valid ``*.ptorrent`` in the folder that is not yet a job (matched by name); remember the folder as the job's location.
+        """Add every valid ``*.ptorrent`` in the folder that is not yet a job (matched by name); remember which file each job came from (its seeds are looked for in the seeds folder).
         Nothing is started and nothing is fetched."""
         from ptorrent_core import ptfile
         from ptorrent_core.errors import PtError
@@ -156,7 +174,7 @@ class Downloads:
                 continue
             jid = have.get(pf.name)
             if jid:
-                st["jobs"][jid] = folder
+                st["files"][jid] = n
                 linked.append({"file": n, "job": jid})
                 continue
             try:
@@ -164,7 +182,7 @@ class Downloads:
             except PtError as e:
                 refused.append({"file": n, "why": str(e)[:200]})
                 continue
-            st["jobs"][r["job_id"]] = folder
+            st["files"][r["job_id"]] = n
             have[pf.name] = r["job_id"]
             added.append({"file": n, "job": r["job_id"]})
         self._write(st)
