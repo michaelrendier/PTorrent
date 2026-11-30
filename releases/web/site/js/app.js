@@ -1391,6 +1391,16 @@ async function enrolScreen(code) {
   }
   loadSettings();
   try { await Store.refresh(); } catch (e) {
+    if (e.code === 401) {                                            // a token the daemon does not accept: say what happened and the three ways out
+      $("#main").replaceChildren(h("div", { class: "scrollbox help" }, h("h2", {}, "Your session token is missing or out of date"),
+        h("p", {}, "The daemon (ptorrentd) accepts only the token it gave this session. A new token is made whenever it is started without ", h("code", {}, "--keep-token"), ", and this tab's old one was dropped."),
+        h("ol", {},
+          h("li", {}, "Open the address ptorrentd printed when it started: it ends in ", h("code", {}, "#token=…"), "."),
+          h("li", {}, "Or, from the repository, run ", h("code", {}, "releases/web/tools/open_app.sh"), ": it reads the token file and opens this app in your browser with it (it does not print the token)."),
+          h("li", {}, "Or open ", h("code", {}, "http://localhost/PTorrent/#token=") , " followed by the contents of ", h("code", {}, "~/.config/ptorrent/ptorrentd.token"), " (the service's token file).")),
+        h("p", { class: "note" }, "The token is a password for this computer's PTorrent: it goes only in the address fragment (never sent to a server) and is kept for this tab only.")));
+      return;
+    }
     $("#main").replaceChildren(h("div", { class: "scrollbox" }, h("h2", {}, "Cannot reach the engine"), h("p", { class: "note gap" }, e.message))); return;
   }
   Store.on((why) => {

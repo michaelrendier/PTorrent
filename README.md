@@ -561,7 +561,7 @@ The verb names are the JSON-RPC methods. The module map and the full surface are
 | Symptom | Cause and remedy |
 |---------|------------------|
 | `ptorrentd: <dir> does not exist` | add `--create-dir` to let it create the engine directory |
-| Page says *No session token* or *offline* | the daemon was restarted: open the new link it printed (with `#token=…`) |
+| *Missing or wrong session token* / *Your session token is missing or out of date* | the daemon does not accept this tab's token (it was started without `--keep-token`, or the tab is new). Open the address it printed (it ends in `#token=…`), or run `releases/web/tools/open_app.sh`, which reads the token file and opens the app with it without printing the token |
 | A job is red or `BLOCKED` | select it; Overview ▸ Error gives the reason in words. Failures are kept in the Event log |
 | Files shown as missing | Job ▸ Set location… and point it at the folder they are in now; nothing was deleted |
 | *Encrypted (locked)* | the files are sealed: right-click ▸ Decrypt seed… |

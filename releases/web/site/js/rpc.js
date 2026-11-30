@@ -32,6 +32,7 @@ export async function rpc(method, params = {}) {
   });
   let body;
   try { body = await r.json(); } catch { throw new RpcError(`HTTP ${r.status}: not JSON`, r.status); }
+  if (r.status === 401) { try { sessionStorage.removeItem("ptorrent.token"); } catch { /* nothing to clear */ } throw new RpcError("session token missing or out of date", 401); }    // a stale token is dropped, not kept
   if (!r.ok) throw new RpcError(`HTTP ${r.status}: ${body.detail || body.error}`, r.status);
   if (body.error) throw new RpcError(body.error.message, body.error.code, body.error.data);
   return body.result;
