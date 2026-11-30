@@ -3,6 +3,7 @@
 Run from the branch root:  .venv/bin/python -m pytest releases/web/tests -q
 """
 import json
+import re
 import os
 import socket
 import sys
@@ -420,3 +421,46 @@ def test_persistent_token_is_reused_only_when_the_file_is_safe(tmp_path):
     f.write_text("x" * 43 + "!"); assert auth.persistent_token(str(f)) != "x" * 43 + "!"
     os.remove(f); os.symlink(str(tmp_path / "tok2"), f); assert len(auth.persistent_token(str(f))) == 43   # a link or a missing file: fresh
     assert auth.persistent_token(str(tmp_path / "none")) != auth.persistent_token(str(tmp_path / "none"))
+
+
+BASE = "https://203.0.113.9/PTorrent/"
+
+# ── over HTTP: a device credential opens the API; the two enrolment doors need no session token; everything else still does ──
+
+
+def hj(srv, path, body=None, token=None, method=None):
+    s, h, b = http(srv, path, body, method=method, token=False, headers={"X-PTorrent-Token": token} if token else None)
+    try: return s, json.loads(b)
+    except ValueError: return s, b
+
+
+def test_http_enrol_approve_and_use_a_device_credential(server):
+    s, inv = hj(server, "/api/devices_api", {"action": "invite", "base": BASE}, token=server["token"]); assert s == 200 and inv["svg"].startswith("<svg")
+    code = re.search(r"#enroll=([^&]+)", inv["url"]).group(1)
+    assert hj(server, "/api/devices_api")[0] == 401                                              # no credential: refused
+    s, r = hj(server, "/api/device_enroll", {"code": code, "name": "My phone", "kind": "phone"}); assert s == 200 and r["status"] == "pending"
+    dev, tok = r["device_id"], r["token"]
+    assert hj(server, "/api/devices_api", token=tok)[0] == 401                                   # pending: no access
+    assert hj(server, "/api/rpc", {"jsonrpc": "2.0", "id": 1, "method": "snapshot", "params": {}}, token=tok)[0] == 401
+    assert hj(server, "/api/device_enroll_status", {"id": dev, "token": tok})[1]["status"] == "pending"
+    assert hj(server, "/api/device_enroll_status", {"id": dev, "token": "x" * 43})[0] == 403
+    assert hj(server, "/api/devices_api", {"action": "approve", "id": dev}, token=tok)[0] == 401    # a pending device is not trusted: it cannot approve itself
+    s, L = hj(server, "/api/devices_api", {"action": "approve", "id": dev}, token=server["token"]); assert s == 200 and L["you"] == "host"
+    s, L = hj(server, "/api/devices_api", token=tok); assert s == 200 and L["you"] == dev
+    assert hj(server, "/api/rpc", {"jsonrpc": "2.0", "id": 1, "method": "snapshot", "params": {}}, token=tok)[0] == 200
+    s, _ = hj(server, "/api/devices_api", {"action": "revoke", "id": dev}, token=server["token"]); assert s == 200
+    assert hj(server, "/api/devices_api", token=tok)[0] == 401                                   # revoked at once
+
+
+def test_http_enrolment_doors_are_post_only_and_code_gated(server):
+    assert hj(server, "/api/device_enroll", {"code": "nope" * 5, "name": "x"})[0] == 403
+    assert hj(server, "/api/device_enroll", method="GET")[0] in (405, 401)
+    assert hj(server, "/api/library_list")[0] == 401                                             # the exemption is exactly two paths
+    assert hj(server, "/api/device_enroll/../library_list", {"a": 1})[0] in (401, 404)
+
+
+def test_http_network_status_is_local_until_asked(server, monkeypatch):
+    from ptorrentd import app as A
+    monkeypatch.setattr(A, "detect_public_ip", lambda: "93.184.216.77")
+    s, n = hj(server, "/api/network_status", token=server["token"]); assert s == 200 and n["public"] == ""    # nothing contacted yet
+    s, n = hj(server, "/api/network_status", {"detect": True}, token=server["token"]); assert n["public"] == "93.184.216.77" and n["suggestions"][0] == "https://93.184.216.77/PTorrent/"

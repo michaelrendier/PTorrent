@@ -19,6 +19,7 @@ from ptorrent_core import sigma as _sigma
 from ptorrent_core.errors import PtError
 
 from . import auth
+from .devices import DeviceError, Devices, detect_public_ip, lan_address
 from .downloads import Downloads, DownloadsError
 from .library import Library, LibraryError
 from .orcid_login import OrcidError, OrcidLogin
@@ -112,10 +113,12 @@ def _json_error_page(status, message, traceback, version):
 class Api:
     """``/api``: guarded by the session token and the Origin allowlist (see :func:`guard`)."""
 
-    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None, downloads=None):
+    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None, downloads=None, devices=None):
         self.engine = engine
         self.library = library
         self.downloads = downloads
+        self.devices = devices
+        self._public = None                                  # (address, time) of the last explicit detection
         self.dispatcher = dispatcher
         self.store = profile
         self.orcid = orcid
@@ -294,6 +297,85 @@ class Api:
         return self.orcid.identity(self.store.load().get("orcid", ""))
 
     # ── the .ptorrent library: open, modify and save files that already exist (library.py) ──────────────────────────────────────
+    # ── devices: one account, many devices (devices.py) ──
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def devices_api(self, **_):
+        """``GET``: the daemon id, the advertised address and every device. ``POST {action}``: ``invite {base, name}`` (a QR code), ``approve``/``deny``/``revoke {id}``,
+        ``rename {id, name}``, ``advertise {url}``, ``host_name {name}``. The acting device is the one whose credential made the request."""
+        m, me = cherrypy.request.method, getattr(cherrypy.request, "ptorrent_device", "host")
+        try:
+            if m == "GET":
+                return {**self.devices.listing(), "you": me}
+            if m == "POST":
+                b = self._json_body()
+                if not isinstance(b, dict):
+                    raise DeviceError("an object is required")
+                a = b.get("action")
+                if a == "invite":
+                    r = self.devices.invite(me, base=b.get("base") or "", name_hint=b.get("name") or "")
+                    self.engine._emit("DEVICE_INVITE", {"issued_by": me}, None)
+                    return r
+                if a in ("approve", "deny", "revoke"):
+                    r = getattr(self.devices, a)(b.get("id"), me)
+                    self.engine._emit("DEVICE_" + a.upper(), {"device": b.get("id"), "by": me}, None)
+                    return {**r, "you": me}
+                if a == "rename":
+                    return {**self.devices.rename(b.get("id"), b.get("name"), me), "you": me}
+                if a == "advertise":
+                    return {**self.devices.set_advertise(b.get("url")), "you": me}
+                if a == "host_name":
+                    return {**self.devices.set_host_name(b.get("name")), "you": me}
+                raise DeviceError("unknown action")
+        except DeviceError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+        raise cherrypy.HTTPError(405, "GET or POST")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def device_enroll(self, **_):
+        """No session token: the one-time invite code in the body is the credential for this step. ``{code, name, kind}`` -> a pending device and its credential (shown once)."""
+        if cherrypy.request.method != "POST":
+            raise cherrypy.HTTPError(405, "POST")
+        try:
+            b = self._json_body()
+            if not isinstance(b, dict):
+                raise DeviceError("an object is required")
+            r = self.devices.enroll(b.get("code"), b.get("name"), b.get("kind") or "browser", ip=cherrypy.request.remote.ip)
+            self.engine._emit("DEVICE_ENROLL_REQUEST", {"device": r["device_id"]}, None)
+            return r
+        except DeviceError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def device_enroll_status(self, **_):
+        """No session token: the device presents its own credential to learn whether it has been approved."""
+        if cherrypy.request.method != "POST":
+            raise cherrypy.HTTPError(405, "POST")
+        try:
+            b = self._json_body()
+            if not isinstance(b, dict):
+                raise DeviceError("an object is required")
+            return self.devices.enroll_status(b.get("id"), b.get("token"))
+        except DeviceError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def network_status(self, **_):
+        """``GET``: this machine's LAN address and the last detected public address. ``POST {detect: true}``: ask a public what-is-my-address service once (explicit; never automatic)."""
+        try:
+            if cherrypy.request.method == "POST":
+                b = self._json_body()
+                if isinstance(b, dict) and b.get("detect") is True:
+                    self._public = (detect_public_ip(), time.time())
+            lan, pub = lan_address(), self._public
+            sugg = [f"https://{x}/PTorrent/" for x in ([pub[0]] if pub else []) + ([lan] if lan else [])]
+            return {"lan": lan, "public": pub[0] if pub else "", "public_checked": pub[1] if pub else 0, "suggestions": sugg}
+        except DeviceError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+
     @cherrypy.expose
     @cherrypy.tools.json_out()
     def downloads_status(self, **_):
@@ -359,7 +441,10 @@ class Api:
         raise cherrypy.HTTPError(400, "unknown selfcheck kind")
 
 
-def guard(token: str, own_origin: str, allowed=auth.DEFAULT_ALLOWED_ORIGINS):
+DEVICE_OPEN = ('/device_enroll', '/device_enroll_status')          # no session token: gated by their own credential (invite code / device credential)
+
+
+def guard(token: str, own_origin: str, allowed=auth.DEFAULT_ALLOWED_ORIGINS, devices=None):
     """Return a CherryPy before_handler that enforces Origin + token on ``/api`` and answers CORS preflights."""
 
     def _guard():
@@ -379,8 +464,15 @@ def guard(token: str, own_origin: str, allowed=auth.DEFAULT_ALLOWED_ORIGINS):
             return
         given = req.headers.get(auth.TOKEN_HEADER) or req.params.get("token")   # EventSource cannot send headers
         req.params.pop("token", None)
-        if not auth.token_ok(given, token):
+        if req.path_info.rstrip("/").endswith(DEVICE_OPEN) and req.method == "POST":
+            return
+        if auth.token_ok(given, token):
+            req.ptorrent_device = "host"
+            return
+        dev = devices.verify(given, ip=req.remote.ip) if devices is not None else None
+        if not dev:
             raise cherrypy.HTTPError(401, "missing or wrong session token")
+        req.ptorrent_device = dev["id"]
     return _guard
 
 
@@ -408,9 +500,10 @@ def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, 
     downloads = Downloads(engine_dir, engine, download_dir)
     if downloads._read()["default"] or download_dir:                 # the .ptorrent folder is the stored setting, else --download-dir, else --ptorrent-dir
         library._dir_fn = downloads.default_dir
-    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), library, downloads)
+    devices = Devices(engine_dir)
+    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), library, downloads, devices)
     own = f"http://127.0.0.1:{port}"
-    cherrypy.tools.ptorrent_guard = cherrypy.Tool("before_handler", guard(token, own, allowed), priority=20)
+    cherrypy.tools.ptorrent_guard = cherrypy.Tool("before_handler", guard(token, own, allowed, devices), priority=20)
     conf = {
         "/": {"tools.staticdir.on": os.path.isdir(site_dir), "tools.staticdir.dir": site_dir,
               "tools.staticdir.index": "index.html", "error_page.default": _json_error_page,

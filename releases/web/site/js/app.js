@@ -493,6 +493,7 @@ PAGES.users = {
     };
     const id = Store.snap?.identity || {};
     const orcid = h("input", { placeholder: "0000-0002-1825-0097", value: id.orcid || "", size: 22 });
+    const dev = devicesCard();
     main.replaceChildren(h("section", { class: "page" }, h("div", { class: "scrollbox" },
       h("h2", {}, "Users & identity"),
       h("h3", {}, "Sign in with ORCID"),
@@ -514,10 +515,62 @@ PAGES.users = {
         "and the daemon has ONE session token for whoever opened the page. Open questions: several people on one daemon; roles " +
         "(owner, researcher, viewer); where the Android app's API keys (Anthropic, GitHub, NIST NVD, SMTP) live for a web user; " +
         "the core's identity_set / identity_verify (typed iD, public-record lookup) are CLAIMS; only the sign-in above proves control of the iD."),
-      h("div", { class: "note" }, "Votes need a VERIFIED identity (no self-votes, a down vote needs a reason); access requests and grants are ORCID-attributed."))));
+      h("div", { class: "note" }, "Votes need a VERIFIED identity (no self-votes, a down vote needs a reason); access requests and grants are ORCID-attributed."),
+      dev)));
   },
 };
 
+
+// ── Devices: one account, many devices; each has its own long-lived credential and its own QR code; a trusted device approves a new one ──────────
+function devicesCard() {
+  const box = h("div", {}), list = h("div", {}), qrbox = h("div", {});
+  const adv = h("input", { type: "text", size: 46, placeholder: "https://<address>/PTorrent/", "aria-label": "advertised address" });
+  const net = h("div", { class: "note" }), hint = h("input", { type: "text", size: 20, placeholder: "name for the new device", "aria-label": "device name" });
+  let timer = null, state = null;
+  const post = async (json) => { try { return await api("devices_api", { method: "POST", json }); } catch (e) { toast(e.message, true); return null; } };
+  const when = (t) => t ? t.replace("T", " ").replace("Z", " UTC") : "–";
+  const draw = () => {
+    if (!state) return;
+    const byId = Object.fromEntries(state.devices.map((d) => [d.id, d.name]));
+    list.replaceChildren(h("dl", { class: "kv" }, [["Daemon id", state.daemon_id], ["You are", byId[state.you] || state.you]].flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])),
+      ...state.devices.map((d) => h("div", { class: "dlg-b", style: `border:1px solid var(--line);border-radius:6px;margin:6px 0;padding:8px;${d.status === "pending" ? "background:color-mix(in srgb,var(--warn) 22%,transparent)" : d.status === "revoked" ? "opacity:.55" : ""}` },
+        h("b", {}, d.name), ` · ${d.kind} · `, span(d.status.toUpperCase(), d.status === "active" ? "tag-ok" : d.status === "pending" ? "st-QUEUED" : "st-ERROR"),
+        d.id === state.you ? " · this device" : "",
+        h("div", { class: "note" }, `introduced by ${byId[d.introduced_by] || d.introduced_by || "–"}${d.approved_by ? ", approved by " + (byId[d.approved_by] || d.approved_by) : ""} · requested ${when(d.created)}${d.last_ip ? " from " + d.last_ip : ""} · last seen ${when(d.last_seen)}`),
+        h("div", { style: "display:flex;gap:6px;margin-top:4px;flex-wrap:wrap" },
+          d.status === "pending" ? h("button", { onclick: async () => { if (await post({ action: "approve", id: d.id })) load(); } }, "Approve") : null,
+          d.status === "pending" ? h("button", { onclick: async () => { if (await post({ action: "deny", id: d.id })) load(); } }, "Deny") : null,
+          d.status === "active" && d.id !== "host" ? h("button", { onclick: async () => { if (confirm(`Revoke “${d.name}”? Its credential stops working at once.`) && await post({ action: "revoke", id: d.id })) load(); } }, "Revoke") : null,
+          d.status !== "revoked" ? h("button", { onclick: async () => { const n = prompt("Device name", d.name); if (n && await post({ action: "rename", id: d.id, name: n })) load(); } }, "Rename") : null,
+          d.status === "active" ? h("button", { onclick: () => invite(d.id) }, "QR from this device…") : null))));
+    if (document.activeElement !== adv) adv.value = state.advertise || adv.value;
+  };
+  const load = async () => { try { state = await api("devices_api"); draw(); } catch (e) { list.textContent = e.message; } };
+  const invite = async () => {
+    const r = await post({ action: "invite", base: adv.value.trim() || (location.origin + location.pathname), name: hint.value.trim() });
+    if (!r) return;
+    const left = h("span", {}), t0 = Date.now();
+    const tick = () => { const s = Math.max(0, r.expires_in - Math.round((Date.now() - t0) / 1000)); left.textContent = s ? `valid ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}, once` : "EXPIRED: make a new one"; if (!s) clearInterval(tk); };
+    const tk = setInterval(tick, 1000); tick();
+    const img = h("div", { style: "background:#fff;padding:8px;display:inline-block;border-radius:6px" }); img.innerHTML = r.svg;       // our own generated SVG
+    qrbox.replaceChildren(h("div", { class: "dlg", style: "width:auto;max-width:360px;margin:8px 0" }, h("b", {}, "Scan this on the new device"), img,
+      h("div", { class: "note", style: "word-break:break-all" }, r.url), left, h("button", { onclick: () => { clearInterval(tk); qrbox.replaceChildren(); } }, "Close")));
+  };
+  const detect = async () => {
+    try { const n = await api("network_status", { method: "POST", json: { detect: true } });
+      net.replaceChildren(`LAN ${n.lan || "–"} · public ${n.public || "–"} `, ...n.suggestions.map((u) => h("button", { onclick: () => { adv.value = u; } }, `use ${u}`))); }
+    catch (e) { toast(e.message, true); }
+  };
+  box.append(h("h3", {}, "Devices (one account, many devices)"),
+    h("div", { class: "note gap" }, "Each device has its own long-lived credential and its own QR code. A new device scans a QR from a trusted device, then a trusted device approves it here. " +
+      "The daemon keeps only a hash of each credential. Revoking one device leaves the others alone. The QR holds a one-time code (ten minutes), never a password."),
+    h("div", { class: "field" }, h("label", {}, "Address devices use"), adv,
+      h("button", { onclick: async () => { const r = await post({ action: "advertise", url: adv.value.trim() }); if (r) { toast("address saved"); load(); } } }, "Save"),
+      h("button", { onclick: detect, title: "Asks one public what-is-my-address service, only when you press this" }, "Find my addresses")), net,
+    h("div", { style: "display:flex;gap:6px;margin:8px 0;flex-wrap:wrap" }, hint, h("button", { onclick: () => invite() }, "New device QR")), qrbox, list);
+  load(); timer = setInterval(() => { if (!box.isConnected || UI.page !== "users") return clearInterval(timer); load(); }, 5000);
+  return box;
+}
 
 // "verified" means ORCID itself confirmed this iD to the daemon at sign-in (Users & identity); a typed iD is only a claim.
 function orcidLine(typed) {
@@ -922,8 +975,40 @@ async function orcidReturn() {
 }
 
 // ── boot ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// A device that scanned a QR code: show the join screen, get its own credential, wait for a trusted device to approve it, then open the app.
+async function enrolScreen(code) {
+  const name = h("input", { type: "text", value: (navigator.userAgentData?.platform || navigator.platform || "device").slice(0, 40), size: 24, "aria-label": "device name" });
+  const kind = h("select", {}, ["phone", "browser", "desktop"].map((k) => h("option", {}, k)));
+  const msg = h("p", { class: "note" }), btn = h("button", {}, "Request access");
+  const wait = (cred) => {
+    msg.textContent = "Waiting for a trusted device to approve this one…"; btn.disabled = true;
+    const poll = async () => {
+      try {
+        const r = await api("device_enroll_status", { method: "POST", json: { id: cred.id, token: cred.token } });
+        if (r.status === "active") { try { sessionStorage.setItem("ptorrent.token", cred.token); } catch {} location.replace(location.pathname + location.search); return; }
+        if (r.status === "revoked") { msg.textContent = "This request was denied or revoked."; try { localStorage.removeItem("ptorrent.device"); } catch {} return; }
+      } catch (e) { msg.textContent = `Cannot reach the daemon: ${e.message}`; }
+      setTimeout(poll, 3000);
+    };
+    poll();
+  };
+  btn.onclick = async () => {
+    try {
+      const r = await api("device_enroll", { method: "POST", json: { code, name: name.value.trim(), kind: kind.value } });
+      const cred = { id: r.device_id, token: r.token, daemon: r.daemon_id };
+      try { localStorage.setItem("ptorrent.device", JSON.stringify(cred)); } catch { msg.textContent = "This browser cannot keep the credential (private window?): it will work for this tab only."; }
+      wait(cred);
+    } catch (e) { msg.textContent = e.message; }
+  };
+  $("#main").replaceChildren(h("div", { class: "scrollbox" }, h("h2", {}, "Join this PTorrent"),
+    h("p", {}, "You scanned a QR code from a trusted device. This device gets its own credential; a trusted device then approves it."),
+    h("div", { class: "field" }, h("label", {}, "Name this device"), name, kind), btn, msg));
+}
+
 (async () => {
   setTheme(localTheme());
+  const fragp = new URLSearchParams(location.hash.slice(1));
+  if (fragp.get("enroll")) { const code = fragp.get("enroll"); history.replaceState(null, "", location.pathname + location.search); return enrolScreen(code); }
   // A new token pasted into a tab that is already open only changes the #fragment, which does not reload the page: take it and reload.
   addEventListener("hashchange", () => { if (new URLSearchParams(location.hash.slice(1)).get("token")) { Session.init(); location.reload(); } });
   if (!Session.init()) {

@@ -12,6 +12,9 @@ export const Session = {
       history.replaceState(null, "", location.pathname + location.search);   // ... and leaves the address bar at once
     }
     this.token = sessionStorage.getItem("ptorrent.token");
+    if (!this.token) {                                 // a device enrolled by QR keeps its own long-lived credential in this browser
+      try { const c = JSON.parse(localStorage.getItem("ptorrent.device") || "null"); if (c && typeof c.token === "string") this.token = c.token; } catch { /* no stored credential */ }
+    }
     return !!this.token;
   },
 };
