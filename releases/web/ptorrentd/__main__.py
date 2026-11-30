@@ -32,11 +32,15 @@ def main(argv=None):
         raise SystemExit(f"ptorrentd: {eng} does not exist. It holds this device's configuration, folders, database and keys; PTorrent creates it only with your permission: "
                          "run again with --create-dir to allow that.")
     token = auth.persistent_token(a.token_file) if (a.keep_token and a.token_file) else auth.new_token()
-    allowed = tuple(auth.DEFAULT_ALLOWED_ORIGINS) + tuple(a.allow_origin)
+    allowed = list(auth.DEFAULT_ALLOWED_ORIGINS) + list(a.allow_origin)        # a list: listening on the tailnet adds that page's origin
     configure_server(a.port, a.threads)
     redirect = (a.public_url or "").rstrip("/")           # ORCID matches the registered redirect exactly: no trailing slash
     build_app(a.engine, a.port, token, allowed=allowed, orcid_redirect=redirect if redirect.startswith("https://") else "", ptorrent_dir=a.ptorrent_dir, download_dir=a.download_dir)
     cherrypy.engine.start()
+    from . import wizard as _wiz
+    tn = _wiz.listen_on_tailnet(a.engine, a.port, a.threads, allowed)
+    if tn:
+        print(f"  also listening on the Tailscale address {tn} (turned on in the setup wizard)", flush=True)
     url = a.public_url or f"http://127.0.0.1:{a.port}/"
     if a.token_file:
         path = os.path.expanduser(a.token_file)

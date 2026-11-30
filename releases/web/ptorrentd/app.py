@@ -22,6 +22,7 @@ from . import auth
 from . import qr as _qr
 from .devices import DeviceError, Devices, detect_public_ip, lan_address
 from .totp import Totp, TotpError
+from . import wizard as _wiz
 from .downloads import Downloads, DownloadsError
 from .library import Library, LibraryError
 from .orcid_login import OrcidError, OrcidLogin
@@ -115,12 +116,13 @@ def _json_error_page(status, message, traceback, version):
 class Api:
     """``/api``: guarded by the session token and the Origin allowlist (see :func:`guard`)."""
 
-    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None, downloads=None, devices=None, totp=None):
+    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None, downloads=None, devices=None, totp=None, wizard=None):
         self.engine = engine
         self.library = library
         self.downloads = downloads
         self.devices = devices
         self.totp = totp
+        self.wizard = wizard
         self._public = None                                  # (address, time) of the last explicit detection
         self.dispatcher = dispatcher
         self.store = profile
@@ -359,6 +361,40 @@ class Api:
 
     @cherrypy.expose
     @cherrypy.tools.json_out()
+    def wizard_api(self, **_):
+        """The setup wizard. ``GET``: this machine (OS, host name), Tailscale (installed? running? this machine's tailnet address and name, the other devices), and whether the wizard was finished.
+        ``POST {action}``: ``ping {target}`` (tailscale ping), ``probe {address}`` (does a PTorrent page answer at the primary machine's address), ``listen {enable}`` (answer on this machine's Tailscale address too; takes effect when the daemon restarts), ``finish {role, primary_address, skipped}``, ``reset``."""
+        m = cherrypy.request.method
+        try:
+            if m == "GET":
+                return {"system": _wiz.system_info(), "tailscale": _wiz.tailscale_status(), "state": self.wizard.read(),
+                        "engine_dir": self.engine.roots.base, "devices": len(self.devices.listing()["devices"]) if self.devices else 0,
+                        "network": {**_wiz.NetworkSettings(self.engine.roots.base).read(), "listening": list(_wiz.LISTENING)}}
+            if m == "POST":
+                b = self._json_body()
+                if not isinstance(b, dict):
+                    raise _wiz.WizardError("an object is required")
+                a = b.get("action")
+                if a == "ping":
+                    return _wiz.tailscale_ping(b.get("target"))
+                if a == "probe":
+                    return _wiz.probe(b.get("address"))
+                if a == "finish":
+                    return self.wizard.finish(b.get("role"), b.get("primary_address") or "", skipped=b.get("skipped") is True)
+                if a == "listen":
+                    on = b.get("enable") is True
+                    r = _wiz.NetworkSettings(self.engine.roots.base).set_listen(on)
+                    return {**r, "listening": list(_wiz.LISTENING), "restart_needed": r["listen_tailscale"] != bool(_wiz.LISTENING)}
+                if a == "reset":
+                    self.wizard.reset()
+                    return self.wizard.read()
+                raise _wiz.WizardError("unknown action")
+        except _wiz.WizardError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+        raise cherrypy.HTTPError(405, "GET or POST")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
     def totp_api(self, **_):
         """Six-digit authenticator codes. ``GET``: status. ``POST {action}``: ``begin`` (the secret, the otpauth link and a QR picture with the Ptolemy mark to add to Google Authenticator),
         ``confirm {code}`` (turns it on, returns the one-time recovery codes), ``disable {code}``."""
@@ -554,7 +590,8 @@ def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, 
         library._dir_fn = downloads.default_dir
     devices = Devices(engine_dir)
     totp = Totp(engine_dir)
-    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), library, downloads, devices, totp)
+    wizard = _wiz.WizardState(engine_dir)
+    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), library, downloads, devices, totp, wizard)
     own = f"http://127.0.0.1:{port}"
     cherrypy.tools.ptorrent_guard = cherrypy.Tool("before_handler", guard(token, own, allowed, devices), priority=20)
     conf = {

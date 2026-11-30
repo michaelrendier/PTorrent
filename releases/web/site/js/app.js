@@ -960,6 +960,7 @@ async function doAct(a) {
     case "new": return openEditor("new");                          // the Create page (the old quick wizard, openWizard(), is kept in the code, unlinked)
     case "open": return openEditor("library");                    // look at, change and save .ptorrent files that already exist
     case "add_job": return $("#openfile").click();               // what Open used to do: add a file from this device as a job (not started)
+    case "wizard": return go("wizard");
     case "adopt": return adoptFolder();
     case "locate": return need() && locate(j);
     case "start": return need() && startDialog(j);
@@ -1055,6 +1056,131 @@ async function orcidReturn() {
 }
 
 // ── boot ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// ═══ Setup wizard (new user) ══════════════════════════════════════════════════════════════════════════════════════════
+// Two paths: "this is my first (primary) machine" or "I already have a primary machine". Everything it does goes through endpoints that already exist (folders, profile, devices, QR,
+// authenticator) plus wizard_api (Tailscale status and ping, probing the primary machine, the saved choice). Installing software is shown as instructions, never done silently.
+const WZ = { role: "", i: 0, info: null, pings: {}, probe: null, primaryAddr: "" };
+async function wzLoad() { try { WZ.info = await api("wizard_api"); } catch (e) { WZ.info = null; WZ.err = e.message; } }
+const WZ_STEPS = { primary: ["Welcome", "Folders", "About you", "Connect your devices", "Security", "Add a device", "Finish"],
+                   secondary: ["Welcome", "Connect to Tailscale", "Find your primary machine", "Join", "Finish"] };
+const TS_HELP = {
+  Linux: ["Debian, Ubuntu, Mint: the signed apt repository, or the install script:", "curl -fsSL https://tailscale.com/install.sh | sh", "Then sign in (it prints a link to open):", "sudo tailscale up"],
+  Windows: ["Download the installer from tailscale.com/download, run it, and sign in from the tray icon."],
+  macOS: ["Install Tailscale from the Mac App Store or tailscale.com/download, open it and sign in."],
+  iPhone: ["Install Tailscale from the App Store, open it and sign in with the SAME account."],
+  Android: ["Install Tailscale from Google Play, open it and sign in with the SAME account."],
+};
+function wzTailscale(box, { primary }) {
+  const t = WZ.info?.tailscale, osName = WZ.info?.system?.os || "Linux", tab = h("div", {}), body = h("div", {});
+  const picked = { v: ["Linux", "Windows", "macOS"].includes(osName) ? osName : "Linux" };
+  const drawHelp = () => tab.replaceChildren(h("div", { style: "display:flex;gap:6px;flex-wrap:wrap;margin:6px 0" },
+    Object.keys(TS_HELP).map((k) => h("button", { class: picked.v === k ? "on" : "", onclick: () => { picked.v = k; drawHelp(); } }, k))),
+    ...TS_HELP[picked.v].map((l) => /^(curl|sudo) /.test(l) ? h("pre", { class: "mono", style: "user-select:all;margin:4px 0" }, l) : h("p", { class: "note", style: "margin:4px 0" }, l)));
+  drawHelp();
+  const status = !t ? h("div", { class: "note" }, "Could not read Tailscale's status.") : !t.installed
+    ? h("div", {}, span("NOT INSTALLED", "st-QUEUED"), h("div", { class: "note" }, "Tailscale is not installed on this machine. Install it on EVERY machine and device you want to connect (instructions below; it is not bundled with PTorrent, see NOTICE for its licence: the Personal plan is free for non-commercial use), sign in with the same account everywhere, then press Check again."))
+    : !t.running
+    ? h("div", {}, span(t.state.toUpperCase(), "st-QUEUED"), h("div", { class: "note" }, t.state === "NeedsLogin" ? "Installed, but not signed in: run  sudo tailscale up  and open the link it prints." : "Installed but not running. Start it, then press Check again."))
+    : h("div", {}, span("CONNECTED", "tag-ok"), h("dl", { class: "kv" }, [["This machine", t.self?.name], ["Tailscale address", t.self?.ip4], ["Short name", t.self?.short]].flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v || "–")])));
+  const pingOut = h("div", { class: "note" });
+  const peers = (t?.peers || []).map((p) => h("div", { style: "display:flex;gap:8px;align-items:center;margin:3px 0;flex-wrap:wrap" },
+    span(p.online ? "●" : "○", "", `color:${p.online ? "var(--ok)" : "var(--mut)"}`), h("b", {}, p.short || p.name), span(p.ip4 || "", "mono"), span(p.os || "", "", "color:var(--mut)"),
+    h("button", { onclick: async () => {
+      pingOut.textContent = `pinging ${p.short || p.name}…`;
+      try { const r = await api("wizard_api", { method: "POST", json: { action: "ping", target: p.ip4 || p.name } });
+        pingOut.textContent = r.ok ? `✓ ${p.short}: ${r.pongs} of 3 answered, best ${r.best_ms} ms, ${r.path} path` : `✗ ${p.short} did not answer (${r.detail}). Same account? Tailscale running there? The machine awake?`; }
+      catch (e) { pingOut.textContent = e.message; } } }, "Ping")));
+  box.append(h("div", { class: "note" }, primary ? "Tailscale joins your devices into one private network, so a phone or another computer can reach this machine from anywhere. It takes about a minute per device."
+        : "To reach your primary machine from this device, both need Tailscale, signed in to the same account."),
+    status, h("div", { style: "margin:8px 0" }, h("button", { onclick: async () => { await wzLoad(); wzRender(); } }, "Check again")),
+    t?.running ? h("div", {}, h("b", {}, "Your other devices"), peers.length ? h("div", {}, peers) : h("div", { class: "note" }, "No other device on your tailnet yet: install Tailscale on it and sign in with the same account."), pingOut) : null,
+    h("details", { style: "margin-top:10px" }, h("summary", {}, "How to install Tailscale"), tab));
+}
+function wzRender() {
+  const main = $("#main"); const steps = WZ_STEPS[WZ.role] || ["Welcome"]; const last = steps.length - 1;
+  const body = h("div", { style: "min-height:240px" });
+  const next = h("button", {}, WZ.i === last ? "Finish" : "Next ›"), back = h("button", { disabled: WZ.i === 0 ? "disabled" : null }, "‹ Back");
+  const go2 = (d) => { WZ.i = Math.max(0, Math.min(last, WZ.i + d)); wzRender(); };
+  back.onclick = () => go2(-1);
+  const finish = async (skipped) => {
+    try { await api("wizard_api", { method: "POST", json: { action: "finish", role: WZ.role || "primary", primary_address: WZ.primaryAddr || "", skipped: !!skipped } });
+      toast(skipped ? "setup skipped: File ▸ Setup wizard… brings it back" : "setup finished"); WZ.info = null; go("jobs", "all"); } catch (e) { toast(e.message, true); }
+  };
+  next.onclick = () => (WZ.i === last ? finish(false) : go2(1));
+  const title = steps[WZ.i];
+  if (WZ.i === 0) {
+    next.hidden = true;
+    body.append(h("p", {}, "Welcome. PTorrent keeps this device's settings in ", span(WZ.info?.engine_dir || "~/.ptorrent", "mono"), ". Which describes you?"),
+      h("button", { class: "dlg-b", style: "display:block;width:100%;margin:6px 0", onclick: () => { WZ.role = "primary"; WZ.i = 1; wzRender(); } },
+        h("b", {}, "This is my first PTorrent machine"), h("span", {}, "It becomes my primary machine: it holds my files and runs the daemon my other devices talk to.")),
+      h("button", { class: "dlg-b", style: "display:block;width:100%;margin:6px 0", onclick: () => { WZ.role = "secondary"; WZ.i = 1; wzRender(); } },
+        h("b", {}, "I already have a primary machine"), h("span", {}, "Connect this device to it (Tailscale, then a QR code from the primary).")),
+      h("button", { onclick: () => finish(true) }, "Skip setup for now"));
+  } else if (WZ.role === "primary") {
+    if (title === "Folders") {
+      const ptd = h("input", { type: "text", size: 60, "aria-label": ".ptorrent folder" }), sd = h("input", { type: "text", size: 60, "aria-label": "seeds folder" }), mk = h("input", { type: "checkbox", checked: "" });
+      api("downloads_status").then((d) => { ptd.value = d.default; sd.value = d.seeds; }).catch(() => {});
+      body.append(h("p", {}, "Where do your downloads go? PTorrent asks before it creates anything."),
+        h("div", { class: "field" }, h("label", {}, "PTorrent folder (.ptorrent files)"), ptd), h("div", { class: "field" }, h("label", {}, "Seeds folder (the files they name)"), sd),
+        h("label", {}, mk, " it is fine to create these folders if they do not exist"),
+        h("p", { class: "note" }, `This device's settings live in ${WZ.info?.engine_dir || "~/.ptorrent"} (already created, with your permission, when the service was started). You can change both folders later in Settings.`),
+        h("button", { onclick: async () => { try { await api("downloads_status", { method: "POST", json: { default: ptd.value.trim(), create: mk.checked } }); await api("downloads_status", { method: "POST", json: { seeds: sd.value.trim(), create: mk.checked } }); await DL.load(); toast("folders saved"); } catch (e) { toast(e.message, true); } } }, "Save folders"));
+    } else if (title === "About you") {
+      const nm = h("input", { type: "text", size: 40, maxlength: 200, "aria-label": "your name" });
+      api("profile").then((d) => { nm.value = d.name || ""; WZ.profile = d; }).catch(() => {});
+      body.append(h("p", {}, "What should your devices and peers call you? You can fill in the rest of your profile (ORCID, country, picture) later."), h("div", { class: "field" }, h("label", {}, "Name"), nm),
+        h("button", { onclick: async () => { try { const d = WZ.profile || (await api("profile")); await api("profile", { method: "POST", json: { ...d, name: nm.value } }); PF.doc = null; toast("name saved"); } catch (e) { toast(e.message, true); } } }, "Save"),
+        h("p", { class: "note" }, "Profile ▸ Edit has the full form. The profile is stored only on this device."));
+    } else if (title === "Connect your devices") {
+      wzTailscale(body, { primary: true });
+      const n = WZ.info?.network || {}, t = WZ.info?.tailscale;
+      body.append(h("h3", {}, "Let your other devices reach this machine"),
+        h("div", { class: "note" }, "By default this daemon answers only on this machine. Turn this on and it also answers on this machine's Tailscale address, and nowhere else (not the local network, not the internet). Every request still needs a session token or an approved device."),
+        h("label", {}, h("input", { type: "checkbox", checked: n.listen_tailscale ? "" : null, disabled: t?.running ? null : "disabled", onchange: async (e) => {
+          try { const r = await api("wizard_api", { method: "POST", json: { action: "listen", enable: e.target.checked } }); await wzLoad();
+            toast(r.restart_needed ? "saved: restart the daemon to apply (systemctl --user restart ptorrentd)" : "saved"); wzRender(); } catch (er) { toast(er.message, true); e.target.checked = !e.target.checked; } } }), " Answer on my Tailscale address too"),
+        n.listening?.length ? h("div", { class: "note" }, span("LISTENING", "tag-ok"), ` on ${n.listening.join(", ")}`) : n.listen_tailscale ? h("div", { class: "note" }, "Saved. It takes effect when the daemon restarts: systemctl --user restart ptorrentd") : null);
+    } else if (title === "Security") {
+      body.append(h("p", {}, "Optional but recommended: a six-digit code from an authenticator app (Google Authenticator and the like). A new device must then give the current six digits to join."), totpCard());
+    } else if (title === "Add a device") {
+      body.append(h("p", {}, "Add your phone or another computer: set the address devices use, press New device QR, and scan it with that device (or save the QR as a picture and send it). Approve it here when it asks."), devicesCard());
+    } else if (title === "Finish") {
+      const i = WZ.info; body.append(h("p", {}, "That is the setup for your first machine."),
+        h("dl", { class: "kv" }, [["This machine", i?.system?.hostname], ["Settings folder", i?.engine_dir], ["Tailscale", i?.tailscale?.running ? `connected (${i.tailscale.self.ip4})` : (i?.tailscale?.installed ? i.tailscale.state : "not installed")],
+          ["Devices", String(i?.devices ?? "–")]].flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v || "–")])),
+        h("p", { class: "note" }, "Tick “This machine is my primary machine” on the Profile page. File ▸ Setup wizard… runs this again whenever you like."));
+    }
+  } else {   // secondary
+    if (title === "Connect to Tailscale") wzTailscale(body, { primary: false });
+    else if (title === "Find your primary machine") {
+      const addr = h("input", { type: "text", size: 46, placeholder: "100.x.y.z:8801 or the primary's Tailscale name", value: WZ.primaryAddr, "aria-label": "primary machine address" }), out = h("div", { class: "note" });
+      const peers = (WZ.info?.tailscale?.peers || []);
+      body.append(h("p", {}, "Where is your primary machine? Use its Tailscale address or name (the primary's wizard shows it), then check that PTorrent answers there."),
+        peers.length ? h("div", { class: "note" }, "On your tailnet: ", ...peers.map((p) => h("button", { style: "margin:0 4px 4px 0", onclick: () => { addr.value = `${p.ip4}:8801`; } }, p.short))) : null,
+        h("div", { class: "field" }, h("label", {}, "Primary machine"), addr,
+          h("button", { onclick: async () => {
+            out.textContent = "checking…"; WZ.primaryAddr = addr.value.trim();
+            try { const r = await api("wizard_api", { method: "POST", json: { action: "probe", address: addr.value.trim() } }); WZ.probe = r; out.replaceChildren(span(r.ptorrent ? "✓ " : "✗ ", "", `color:${r.ptorrent ? "var(--ok)" : "var(--bad)"}`), r.detail, r.ptorrent ? "" : ". Is the primary running, on Tailscale, and listening on it (its wizard: “Answer on my Tailscale address too”)?"); }
+            catch (e) { out.textContent = e.message; } } }, "Check")), out);
+    } else if (title === "Join") {
+      const a = WZ.probe?.address || "";
+      body.append(h("p", {}, "Ask the primary machine for a QR code (Users & identity ▸ New device QR), then either scan it with this device's camera, or open a picture of it."), pictureJoinButton(),
+        a ? h("p", {}, "Or open the primary machine's page and use its join screen: ", h("a", { href: a, target: "_blank", rel: "noopener" }, a)) : null,
+        h("p", { class: "note" }, "If the primary asks for six digits, they come from the authenticator app you set up there."));
+    } else if (title === "Finish") {
+      body.append(h("p", {}, "Once the primary machine approves this device, open the primary machine's page from here whenever you want to watch or control your downloads."),
+        WZ.probe?.address ? h("p", {}, "Your primary machine: ", h("a", { href: WZ.probe.address, target: "_blank", rel: "noopener" }, WZ.probe.address)) : null);
+    }
+  }
+  main.replaceChildren(h("section", { class: "page" }, h("div", { class: "scrollbox" }, h("h2", {}, "Setup wizard"),
+    WZ.role ? h("div", { class: "note" }, `${WZ.role === "primary" ? "First machine" : "Joining a primary machine"} · step ${WZ.i + 1} of ${steps.length}: `, h("b", {}, title)) : null, body,
+    h("div", { style: "display:flex;gap:8px;margin:14px 0;flex-wrap:wrap" }, back, next, WZ.i > 0 ? h("button", { onclick: () => finish(true) }, "Skip the rest") : null))));
+}
+PAGES.wizard = { async mount() { WZ.i = 0; WZ.role = ""; await wzLoad(); wzRender(); }, refresh() {} };
+async function maybeWizard() {
+  try { const w = await api("wizard_api"); WZ.info = w; if (!w.state.completed && !w.state.skipped && new URLSearchParams(location.search).get("nowizard") !== "1") go("wizard"); } catch { /* the wizard is optional */ }
+}
+
 // A device that scanned a QR code: show the join screen, get its own credential, wait for a trusted device to approve it, then open the app.
 async function enrolScreen(code) {
   const name = h("input", { type: "text", value: (navigator.userAgentData?.platform || navigator.platform || "device").slice(0, 40), size: 24, "aria-label": "device name" });
@@ -1116,5 +1242,6 @@ async function enrolScreen(code) {
   if (back) setTimeout(() => toast(back.ok ? `ORCID verified: ${back.r.orcid}${back.r.name ? " (" + back.r.name + ")" : ""}` : `ORCID sign-in failed: ${back.msg}`, !back.ok), 400);
   const [p, f] = (location.hash.slice(1) || "jobs").split("/");
   go(PAGES[p] ? p : "jobs", f || "all"); renderStatus();
+  maybeWizard();
   if (new URLSearchParams(location.search).get("selftest") === "1") runSelftest();
 })();
