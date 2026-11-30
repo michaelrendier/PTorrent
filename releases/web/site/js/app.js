@@ -108,7 +108,7 @@ function table(cols, colsClass, renderCells, o = {}) {
   const body = h("div", {});
   const vl = new VirtualList(body, {
     rowHeight: o.rowHeight || 24, header: head, emptyText: o.emptyText, followTail: o.followTail,
-    onSelect: o.onSelect, renderRow: (it, i) => h("div", { class: `cols ${colsClass}` }, renderCells(it, i)),
+    onSelect: o.onSelect, renderRow: (it, i) => h("div", { class: `cols ${colsClass}${o.rowClass ? " " + (o.rowClass(it) || "") : ""}` }, renderCells(it, i)),
   });
   return { head, body, vl };
 }
@@ -121,6 +121,7 @@ const DL = {
     if (this.busy) return; this.busy = true;
     try { this.data = await api("downloads_status"); } catch { /* the page works without it */ } finally { this.busy = false; }
     if (UI.page === "jobs") PAGES.jobs.refresh?.();
+    checkMissing();
   },
   async post(json) { this.data = null; const r = await api("downloads_status", { method: "POST", json }); await this.load(); return r; },
 };
@@ -145,6 +146,58 @@ async function addWithLocation(doc, label) {
       if (r?.job_id) await DL.post({ job: r.job_id, location: loc, create });
       toast(`added ${label} (not started), files in ${loc}`); Store.refresh();
     } });
+}
+// Transmission's colours (Cody 2026-11-29): downloading = light red/pink, finished (all files there) = light blue, files gone = red.
+function rowTint(j) {
+  const d = DL.of(j.id);
+  if (d?.problem) return d.ignored ? "tint-missing tint-ignored" : "tint-missing";
+  if (j.status === "RUNNING" || j.status === "PREFLIGHT") return "tint-run";
+  if (d?.complete) return "tint-done";
+  return "";
+}
+const fileList = (d) => h("div", { style: "max-height:30vh;overflow:auto" }, d.files.map((f) => h("div", { style: `color:${f.present ? "var(--ok)" : "var(--bad)"}` },
+  `${f.present ? "✓" : "✗"} ${f.name}${f.present ? " (" + f.size.toLocaleString() + " B)" : ""}`)));
+// Start: like Transmission, list what the job holds and ask for the folder. A job whose files are all there is already downloaded: nothing to start.
+function startDialog(j) {
+  const d = DL.of(j.id); if (!d) return toast("the download folders are not loaded yet", true);
+  const close = () => dlg.remove();
+  if (d.complete) {
+    const dlg = h("div", { class: "dlg-back", role: "dialog", "aria-label": "Already downloaded", onclick: (e) => { if (e.target === dlg) close(); } }, h("div", { class: "dlg" },
+      h("h2", {}, "Already downloaded"), h("p", { class: "note" }, `Every file “${j.name}” names is already in ${d.location}. Nothing is started, so nothing is fetched again.`), fileList(d),
+      h("div", { style: "display:flex;justify-content:flex-end" }, h("button", { onclick: close }, "OK"))));
+    return document.body.append(dlg);
+  }
+  const dir = h("input", { type: "text", value: d.location, style: "width:100%", "aria-label": "folder" }), mk = h("input", { type: "checkbox" });
+  const go = async () => {
+    try { if (dir.value.trim() !== d.location) await DL.post({ job: j.id, location: dir.value.trim(), create: mk.checked });
+      close(); await act("start", { job_id: j.id }, "started"); } catch (e) { toast(e.message, true); }
+  };
+  const dlg = h("div", { class: "dlg-back", role: "dialog", "aria-label": "Start", onclick: (e) => { if (e.target === dlg) close(); } }, h("div", { class: "dlg" },
+    h("h2", {}, `Start “${j.name}”`), h("p", { class: "note" }, "Its files, and the folder to save them in:"), fileList(d),
+    h("label", {}, "Save where"), dir, h("label", {}, mk, " create the folder if it does not exist"),
+    h("div", { style: "display:flex;gap:8px;justify-content:flex-end" }, h("button", { onclick: close }, "Cancel"), h("button", { onclick: go }, "Start"))));
+  document.body.append(dlg); dir.focus();
+}
+async function removeFromQueue(j) {
+  if (!confirm(`Remove “${j.name}” from the queue?\n\nNo file on disk is touched. The .ptorrent file stays where it is.`)) return false;
+  try { await DL.post({ remove: j.id }); toast(`removed ${j.name} from the queue`); Store.refresh(); return true; } catch (e) { toast(e.message, true); return false; }
+}
+// A job's files are missing: one dialog per job, never silent. Ignore leaves it red to deal with later; Remove takes it out of the queue.
+let missingOpen = false;
+function checkMissing() {
+  if (missingOpen || !DL.data || !Store.snap) return;
+  const j = Store.snap.jobs.find((x) => { const d = DL.of(x.id); return d?.problem && !d.ignored && x.status !== "RUNNING"; });
+  if (!j) return;
+  const d = DL.of(j.id); missingOpen = true;
+  const next = () => { dlg.remove(); missingOpen = false; setTimeout(checkMissing, 50); };
+  const dlg = h("div", { class: "dlg-back", role: "alertdialog", "aria-label": "Seed files missing" }, h("div", { class: "dlg" },
+    h("h2", { style: "color:var(--bad)" }, "Seed files are missing"),
+    h("p", { class: "note" }, `“${j.name}” expects its files in ${d.location}, and some are not there (moved or lost). It is pulled from seeding until they are back.`), fileList(d),
+    h("div", { style: "display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap" },
+      h("button", { onclick: async () => { await DL.post({ ignore: j.id }); next(); } }, "Ignore (deal with it later)"),
+      h("button", { onclick: async () => { if (await removeFromQueue(j)) next(); } }, "Remove from queue"),
+      h("button", { onclick: () => { next(); startDialog(j); } }, "Start (fetch again)…"))));
+  document.body.append(dlg);
 }
 async function adoptFolder() {
   try {
@@ -173,6 +226,7 @@ PAGES.jobs = {
         span(p.text, j.error ? "st-ERROR" : "", "", ), span(sigmaHalf(j)),
         h("span", {}, span(j.security?.tlp || "CLEAR", `tlp tlp-${j.security?.tlp || "CLEAR"}`)), span(j.id, "", "color:var(--mut)")];
     }, { emptyText: "No jobs. File ▸ New (n) builds a .ptorrent; Open (o) adds one.",
+      rowClass: (j) => rowTint(j),
       onSelect: (i, j) => { UI.jobSel = j.id; renderInspector(); } });
     UI.lists.jobs = t.vl;
     const insp = h("div", { class: "bottom" }); const gutter = h("div", { class: "gutter", title: "drag to resize" });
@@ -775,7 +829,8 @@ async function doAct(a) {
     case "add_job": return $("#openfile").click();               // what Open used to do: add a file from this device as a job (not started)
     case "adopt": return adoptFolder();
     case "locate": return need() && locate(j);
-    case "start": return need() && act("start", { job_id: j.id }, "started");
+    case "start": return need() && startDialog(j);
+    case "remove": return need() && removeFromQueue(j);
     case "pause": return need() && act(j.status === "PAUSED" ? "resume" : "pause", { job_id: j.id }, j.status === "PAUSED" ? "resumed" : "paused");
     case "abort": return need() && act("abort", { job_id: j.id }, "aborted");
     case "pause_all": return act("pause_all", {}, "all paused");

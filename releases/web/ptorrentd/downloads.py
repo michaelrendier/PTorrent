@@ -61,7 +61,8 @@ class Downloads:
         return {"default": d.get("default") if isinstance(d.get("default"), str) else "",
                 "seeds": d.get("seeds") if isinstance(d.get("seeds"), str) else "",
                 "jobs": {str(k): v for k, v in jobs.items() if isinstance(v, str)},
-                "files": {str(k): v for k, v in files.items() if isinstance(v, str)}}
+                "files": {str(k): v for k, v in files.items() if isinstance(v, str)},
+                "ignored": {str(k): True for k, v in d.get("ignored").items() if v is True} if isinstance(d.get("ignored"), dict) else {}}
 
     def _write(self, d: dict):
         os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
@@ -136,14 +137,53 @@ class Downloads:
             state = "ok" if all(f["present"] for f in files) else "missing"
         seen = any(f["present"] for f in files)
         done = str(getattr(j, "status", "")) == "DONE"
+        problem = state == "missing" and (seen or done)
         return {"location": loc, "own": jid in st["jobs"], "ptorrent_file": st["files"].get(jid, ""), "state": state, "seen": seen,
-                "problem": state == "missing" and (seen or done), "files": files}
+                "complete": state == "ok", "problem": problem, "ignored": problem and jid in st["ignored"], "files": files}
 
     def status(self) -> dict:
         st = self._read()
         jobs = {jid: self._one(jid, j, st) for jid, j in sorted((getattr(self.engine, "_jobs", None) or {}).items())}
         return {"default": st["default"] or self.fallback, "default_is_set": bool(st["default"]),
                 "seeds": self.seeds_dir(st), "seeds_is_set": bool(st["seeds"]), "jobs": jobs}
+
+    # ── a missing seed: ignore it for now, or take the job out of the queue (Cody 2026-11-29) ──
+    def ignore(self, job) -> dict:
+        """Leave a job whose files are missing red and stop asking about it."""
+        if job not in (getattr(self.engine, "_jobs", None) or {}):
+            raise DownloadsError("no such job", 404)
+        st = self._read()
+        st["ignored"][job] = True
+        self._write(st)
+        return self.status()
+
+    def remove_job(self, job) -> dict:
+        """Take a job out of the queue (a running job is refused: abort it first). Its seed, if the engine holds one, stops being seeded. JOB_REMOVED stays in the
+        event log. No seed file is touched; nothing is deleted from disk."""
+        jobs = getattr(self.engine, "_jobs", None) or {}
+        j = jobs.get(job)
+        if j is None:
+            raise DownloadsError("no such job", 404)
+        if str(getattr(j, "status", "")) == "RUNNING":
+            raise DownloadsError("the job is running: abort it first", 409)
+        prog = getattr(j, "progress", None)
+        art = prog.get("artifact") if isinstance(prog, dict) else None
+        if art:
+            try:
+                self.engine.unseed(art)
+            except Exception:
+                pass                                           # not seeding is fine
+        name = getattr(getattr(j, "pf", None), "name", "")
+        self.engine.db.execute("DELETE FROM items WHERE job_id=?", (job,))
+        self.engine.db.execute("DELETE FROM jobs WHERE id=?", (job,))
+        with self.engine._lock:
+            jobs.pop(job, None)
+        st = self._read()
+        for k in ("jobs", "files", "ignored"):
+            st[k].pop(job, None)
+        self._write(st)
+        self.engine._emit("JOB_REMOVED", {"job_id": job, "name": name, "reason": "removed from the queue by the user (seed files missing or not wanted)"}, job)
+        return self.status()
 
     # ── adopt: the files in the download folder become jobs (not started) ──
     def adopt(self, folder=None) -> dict:

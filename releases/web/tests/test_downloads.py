@@ -125,3 +125,28 @@ def test_seeds_folder_is_its_own_setting_and_defaults_beside_the_ptorrents(dl):
     assert d.status()["seeds"] == str(s)
     with pytest.raises(DownloadsError):
         d.set_seeds(str(tmp / "nope"))
+
+
+def test_ignore_and_remove_job(dl):
+    d, eng, tmp = dl
+    (tmp / "Downloads" / "seeds").mkdir(parents=True)
+    a = eng.add(CORPUS)["job_id"]
+    (tmp / "Downloads" / "seeds" / "tiny.txt").write_text("t")                                   # one of two there: a problem
+    assert d.status()["jobs"][a]["problem"] is True and d.status()["jobs"][a]["ignored"] is False
+    assert d.ignore(a)["jobs"][a]["ignored"] is True
+    (tmp / "Downloads" / "seeds" / "monad_tiny.bin").write_bytes(b"x")                          # files back: complete, nothing to ignore
+    s = d.status()["jobs"][a]; assert s["complete"] is True and s["problem"] is False and s["ignored"] is False
+    with pytest.raises(DownloadsError) as e:
+        d.ignore("jnosuch")
+    assert e.value.status == 404
+    eng._jobs[a].status = "RUNNING"
+    with pytest.raises(DownloadsError) as e:
+        d.remove_job(a)
+    assert e.value.status == 409 and a in eng._jobs                                            # a running job is not removed
+    eng._jobs[a].status = "QUEUED"
+    r = d.remove_job(a)
+    assert a not in eng._jobs and a not in r["jobs"]
+    assert (tmp / "Downloads" / "seeds" / "tiny.txt").exists()                                  # nothing deleted from disk
+    assert eng.db.query_one("SELECT 1 FROM jobs WHERE id=?", (a,)) is None
+    assert any(ev["kind"] == "JOB_REMOVED" and ev["job_id"] == a for ev in eng.events())
+    eng2 = Engine(str(tmp / "eng")); assert a not in eng2._jobs; eng2.close()                    # still gone after a restart

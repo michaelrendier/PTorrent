@@ -21,11 +21,16 @@ def main(argv=None):
     ap.add_argument("--allow-origin", action="append", default=[],
                     help="another origin that may call /api (repeatable), e.g. http://localhost behind Apache")
     ap.add_argument("--token-file", help="write the session token here (mode 600) instead of printing it")
+    ap.add_argument("--create-dir", action="store_true", help="permission to create the engine directory (~/.ptorrent) if it does not exist; without it a missing directory is an error (the user is asked first, by the install program or the new-user wizard)")
     ap.add_argument("--keep-token", action="store_true", help="reuse the token in --token-file across restarts (if the file is yours, mode 600 and well formed) instead of making a new one each start")
     ap.add_argument("--ptorrent-dir", default="", help="the .ptorrent library directory the page can list, open and save into (default <engine>/ptorrents)")
     ap.add_argument("--download-dir", default="~/Downloads/PTorrent", help="the default folder for a job's files (the 'save where' default; each job remembers its own)")
     ap.add_argument("--public-url", help="the URL the page is reached at, if not http://127.0.0.1:PORT/ (e.g. http://localhost/PTorrent/)")
     a = ap.parse_args(argv)
+    eng = os.path.expanduser(a.engine)
+    if not os.path.isdir(eng) and not a.create_dir:
+        raise SystemExit(f"ptorrentd: {eng} does not exist. It holds this device's configuration, folders, database and keys; PTorrent creates it only with your permission: "
+                         "run again with --create-dir to allow that.")
     token = auth.persistent_token(a.token_file) if (a.keep_token and a.token_file) else auth.new_token()
     allowed = tuple(auth.DEFAULT_ALLOWED_ORIGINS) + tuple(a.allow_origin)
     configure_server(a.port, a.threads)

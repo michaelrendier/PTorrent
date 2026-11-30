@@ -313,6 +313,10 @@ class Api:
                     return self.downloads.set_location(b.get("job"), b.get("location"), create=b.get("create") is True)
                 if "default" in b:
                     return self.downloads.set_default(b.get("default"), create=b.get("create") is True)
+                if "ignore" in b:
+                    return self.downloads.ignore(b.get("ignore"))
+                if "remove" in b:
+                    return self.downloads.remove_job(b.get("remove"))
                 if "seeds" in b:
                     return self.downloads.set_seeds(b.get("seeds"), create=b.get("create") is True)
                 raise DownloadsError("nothing to do")

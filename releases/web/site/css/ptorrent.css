@@ -162,3 +162,9 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .dlg { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; width: min(520px, 100%); display: flex; flex-direction: column; gap: 8px; }
 .dlg h2 { margin: 0; font-size: 16px; }
 .dlg-b { text-align: left; padding: 10px; } .dlg-b b { display: block; } .dlg-b span { color: var(--mut); font-size: 12px; }
+
+/* job rows (Transmission): downloading light red, finished light blue, files missing red */
+.cols.tint-run { background: color-mix(in srgb, #ff7a90 22%, transparent); }
+.cols.tint-done { background: color-mix(in srgb, #6db7ff 20%, transparent); }
+.cols.tint-missing { background: color-mix(in srgb, #ff3b3b 34%, transparent); }
+.cols.tint-missing.tint-ignored { background: color-mix(in srgb, #ff3b3b 18%, transparent); }
