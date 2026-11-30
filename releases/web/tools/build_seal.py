@@ -7,7 +7,7 @@ Pharos/Interface.py swaps them on hover (displayEnter / displayLeave); here both
 
 Both files use the same element ids (svg4128, path9888, base, defs4130 …) and 35 filters each, so every id in each layer is prefixed ("rest-", "over-") and every
 reference to it (url(#id), href="#id") is rewritten with it; otherwise the second layer's filters would silently replace the first's.
-The result is a vector file with viewBox 0 0 200 200, preserveAspectRatio kept (a page scales it, never stretches it).
+The result is a vector file with viewBox 0 0 200 200 and width/height 100 %: it fills whatever box it is given, scaled by percentage, aspect ratio kept (xMidYMid meet), never stretched.
 
     python tools/build_seal.py [SRC_DIR] [OUT_FILE]
 """
@@ -44,7 +44,7 @@ def main():
            '<!-- PTorrent: Ptolemy Seeder. The Pharos Interface seal, resting and mouseover states stacked. Built by tools/build_seal.py from\n'
            '     Ptolemy2/images/Pharos/nav-seal.svg and nav-seal-over.svg (Cody Michael Allison). Do not edit by hand. -->\n'
            '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"\n'
-           '     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" width="200" height="200" viewBox="0 0 200 200" preserveAspectRatio="xMidYMid meet">\n'
+           '     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" width="100%" height="100%" viewBox="0 0 200 200" preserveAspectRatio="xMidYMid meet">\n'
            '<title>PTorrent: Ptolemy Seeder</title>\n'
            f'<g id="seal-rest">{rest}</g>\n<g id="seal-over">{over}</g>\n</svg>\n')
     os.makedirs(os.path.dirname(os.path.abspath(OUT)), exist_ok=True)
