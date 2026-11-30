@@ -29,14 +29,14 @@ class AccessManager:
         self.labels = labels_mod
 
     # ── requests ──
-    def request(self, target: str, message: str, owner_orcid: str = "") -> str:
+    def request(self, target: str, message: str, owner_orcid: str = "", requester_country: str = "") -> str:
         me = self.identity.require_verified("request_access")
         rid = "r" + uuid.uuid4().hex[:10]
         thread = [{"actor": me.orcid, "ts": now_iso(), "text": message}]
         self.db.execute(
-            "INSERT INTO requests(id,target,requester_orcid,owner_orcid,state,thread,created) "
-            "VALUES(?,?,?,?,?,?,?)",
-            (rid, target, me.orcid, owner_orcid, OPEN, canonical_json(thread), now_iso()))
+            "INSERT INTO requests(id,target,requester_orcid,owner_orcid,state,thread,created,requester_country) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            (rid, target, me.orcid, owner_orcid, OPEN, canonical_json(thread), now_iso(), requester_country))
         self.custody.add_tx(_chain.REQUEST, actor=me.orcid, object_hash=target,
                             note=sha256_text(message))
         return rid
@@ -63,7 +63,7 @@ class AccessManager:
         self.db.execute("UPDATE requests SET thread=?, state=? WHERE id=?",
                         (canonical_json(thread), new_state, r["id"]))
 
-    def grant(self, rid: str, secret: str, security: dict | None) -> dict:
+    def grant(self, rid: str, secret: str, security: dict | None, jurisdiction_note: str = "") -> dict:
         r = self._row(rid)
         me = self.identity.require_verified("grant_access")
         if r["owner_orcid"] and not _eq(r["owner_orcid"], me.orcid):
@@ -82,7 +82,7 @@ class AccessManager:
             _chain.GRANT, actor=me.orcid, object_hash=r["target"],
             note=(f"grantee={r['requester_orcid']} secret={sha256_text(secret)} "
                   f"warning={sha256_text(warning)} thread={thread_root} "
-                  f"transitive={int(transitive)}"))
+                  f"transitive={int(transitive)}" + (f" jurisdiction={jurisdiction_note}" if jurisdiction_note else "")))
         # the secret itself is returned to the engine to deliver over the transport
         return {"deliver_to": r["requester_orcid"], "secret": secret,
                 "target": r["target"], "transitive": transitive}
@@ -127,7 +127,7 @@ class AccessManager:
         return [{"id": r["id"], "target": r["target"],
                  "requester_orcid": r["requester_orcid"], "owner_orcid": r["owner_orcid"],
                  "state": r["state"], "thread": __import__("json").loads(r["thread"]),
-                 "created": r["created"], "resolved": r["resolved"]} for r in rows]
+                 "created": r["created"], "resolved": r["resolved"], "requester_country": r["requester_country"]} for r in rows]
 
 
 def _eq(a: str, b: str) -> bool:

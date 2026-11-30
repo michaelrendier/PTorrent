@@ -27,6 +27,8 @@ from . import disclosure as _disclosure
 from . import ptfile as _ptfile
 from . import wizard as _wizard
 from . import modules as _modules
+from . import jurisdiction as _jur
+from . import countries as _countries
 from .datastate import DataState
 from ._util import now_iso, sha256_bytes, sha256_canonical, sha256_text, slugify
 from .access import AccessManager
@@ -91,6 +93,7 @@ class Engine:
         self.votes = Votes(self.db, self.custody, self.artifacts)
         self.access = AccessManager(self.db, self.custody, self.identity, _labels)
         self.datastate = DataState(self.db)
+        self.jurisdiction = _jur.JurisdictionRules(self.roots.base)
 
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="pt-job")
         self._jobs: dict[str, _Job] = {}
@@ -669,8 +672,11 @@ class Engine:
         return self.identity.current().to_dict()
 
     # ══ access ═════════════════════════════════════════════════════════════
-    def request_access(self, target: str, message: str, owner_orcid: str = "") -> dict:
-        rid = self.access.request(target, message, owner_orcid)
+    def request_access(self, target: str, message: str, owner_orcid: str = "", requester_country: str = "") -> dict:
+        rc = (requester_country or "").strip().upper()
+        if rc and not _countries.valid(rc):
+            raise PtError(PtErr.E_PARSE, f"requester_country {requester_country!r} is not an ISO 3166-1 alpha-2 code")
+        rid = self.access.request(target, message, owner_orcid, rc)
         self._emit("REQUEST", {"request_id": rid, "target": target})
         return {"request_id": rid}
 
@@ -682,10 +688,70 @@ class Engine:
         self.access.respond(request_id, message)
         return {"request_id": request_id, "state": "OPEN"}
 
+    # ══ jurisdiction: where the seed is, where it is going, and the road between ═════════════════════════════════════════
+    def node_country(self) -> str:
+        """Where this machine is (the country that holds the seeds here): the setting ``node.country``. Empty = unknown, which holds restricted data."""
+        c = str(self.db.config_get("node.country", "") or "").strip().upper()
+        return c if _countries.valid(c) else ""
+
+    def jurisdiction_check(self, file_hash: str, to_country: str = "", from_country: str = "") -> dict:
+        """Judge sending this seed to a recipient in ``to_country``. ``from_country`` defaults to where this machine is. The result names every rule that applied, on both ends and the corridor."""
+        sec = self._job_security(file_hash)
+        res = _jur.evaluate(self.jurisdiction.active(), _jur.restricted_classes(sec), from_country or self.node_country(), to_country)
+        res["file_hash"] = file_hash
+        return res
+
+    def jurisdiction_rules(self) -> dict:
+        return {**self.jurisdiction.summary(), "node_country": self.node_country()}
+
+    def jurisdiction_import(self, pack: dict, activate: bool = True) -> dict:
+        r = self.jurisdiction.import_pack(pack, activate=bool(activate))
+        self._emit("JURISDICTION_PACK", {"version": r["version"], "rules": r["rules"], "reviewed_rules": r["reviewed_rules"], "active": r["active"]})
+        return {**r, **self.jurisdiction.summary()}
+
+    def _request_decision(self, request_id: str):
+        r = self.db.query_one("SELECT target, requester_country FROM requests WHERE id=?", (request_id,))
+        if not r:
+            raise PtError(PtErr.E_NOTFOUND, "no such request")
+        return r, self.jurisdiction_check(r["target"], r["requester_country"] or "")
+
+    def jurisdiction_ack(self, request_id: str, note: str = "") -> dict:
+        """The owner's recorded decision to go ahead past a HOLD or CONDITIONAL: names the countries and the rules pack version, is signed into the custody chain, and counts only for this request
+        and this exact decision. A REFUSE cannot be acknowledged."""
+        me = self.identity.require_verified("jurisdiction_ack")
+        r, dec = self._request_decision(request_id)
+        if dec["decision"] == "allow":
+            return {**dec, "acknowledged": False, "note": "nothing to acknowledge"}
+        if dec["decision"] == "refuse":
+            raise PtError(PtErr.E_ACCESS, "this transfer is refused by the rules on file and cannot be acknowledged: " + "; ".join(x["text"] for x in dec["reasons"] if x["effect"] == "refuse")[:300])
+        if dec["conditions"] and "conditions met" not in (note or "").lower():
+            raise PtError(PtErr.E_ACCESS, "the conditions must be confirmed: write 'conditions met' in the note after doing: " + "; ".join(dec["conditions"]))
+        self.db.execute("INSERT INTO jurisdiction_acks(request_id,from_country,to_country,decision,pack_version,note,orcid,ts) VALUES(?,?,?,?,?,?,?,?)",
+                        (request_id, dec["from"], dec["to"], dec["decision"], dec["pack_version"], (note or "")[:500], me.orcid, now_iso()))
+        self.custody.add_tx(_chain.ACKNOWLEDGE, actor=me.orcid, object_hash=r["target"],
+                            note=f"jurisdiction {dec['from'] or '??'}->{dec['to'] or '??'} {dec['decision']} pack={dec['pack_version']} classes={','.join(dec['classes'])} note={sha256_text(note or '')}")
+        self._emit("JURISDICTION_ACK", {"request_id": request_id, "decision": dec["decision"], "from": dec["from"], "to": dec["to"], "pack": dec["pack_version"]})
+        return {**dec, "acknowledged": True}
+
+    def _jurisdiction_gate(self, request_id: str) -> str:
+        """Called before a grant. Allow: fine. Refuse: stops. Hold or conditional: needs a matching recorded acknowledgement (same countries, same decision, same pack version)."""
+        r, dec = self._request_decision(request_id)
+        if dec["decision"] == "allow":
+            return f"{dec['decision']}:{dec['pack_version']}:{dec['from'] or '??'}->{dec['to'] or '??'}" if dec["classes"] else ""
+        if dec["decision"] == "refuse":
+            raise PtError(PtErr.E_ACCESS, "jurisdiction: refused: " + "; ".join(f"{x['side']} {x['rule']}: {x['text']}" for x in dec["reasons"] if x["effect"] == "refuse")[:400])
+        ack = self.db.query_one("SELECT 1 FROM jurisdiction_acks WHERE request_id=? AND from_country=? AND to_country=? AND decision=? AND pack_version=?",
+                                (request_id, dec["from"], dec["to"], dec["decision"], dec["pack_version"]))
+        if not ack:
+            raise PtError(PtErr.E_ACCESS, f"jurisdiction review needed ({dec['decision']}, {dec['from'] or 'unknown'} -> {dec['to'] or 'unknown'}): acknowledge it first (jurisdiction_ack). "
+                                          + "; ".join(x["text"] for x in dec["reasons"])[:400])
+        return f"{dec['decision']}+ack:{dec['pack_version']}:{dec['from'] or '??'}->{dec['to'] or '??'}"
+
     def grant_access(self, request_id: str, secret: str) -> dict:
         r = self.db.query_one("SELECT target FROM requests WHERE id=?", (request_id,))
         security = self._security_for(r["target"]) if r else None
-        out = self.access.grant(request_id, secret, security)
+        jnote = self._jurisdiction_gate(request_id) if r else ""
+        out = self.access.grant(request_id, secret, security, jnote)
         self._emit("GRANT", {"request_id": request_id, "grantee": out["deliver_to"]})
         return out  # engine's transport delivers out["secret"] to out["deliver_to"]
 
@@ -695,7 +761,13 @@ class Engine:
         return {"request_id": request_id, "state": "DENIED"}
 
     def requests(self, direction: str = "incoming") -> list[dict]:
-        return self.access.list(direction)
+        rows = self.access.list(direction)
+        for r in rows:                                                    # every request shows its jurisdiction decision (ordinary data: allow, no rules apply)
+            try:
+                r["jurisdiction"] = self.jurisdiction_check(r["target"], r.get("requester_country", ""))
+            except Exception:
+                r["jurisdiction"] = None
+        return rows
 
     def contact(self, orcid: str, message: str) -> dict:
         me = self.identity.require_verified("contact")

@@ -151,6 +151,17 @@ CREATE TABLE IF NOT EXISTS module_runs (
     detail        TEXT NOT NULL DEFAULT '',
     ts            TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS jurisdiction_acks (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id    TEXT NOT NULL,
+    from_country  TEXT NOT NULL,
+    to_country    TEXT NOT NULL,
+    decision      TEXT NOT NULL,        -- hold | conditional (a refuse cannot be acknowledged)
+    pack_version  TEXT NOT NULL,
+    note          TEXT NOT NULL,
+    orcid         TEXT NOT NULL,
+    ts            TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS config (
     k TEXT PRIMARY KEY,
     v TEXT NOT NULL
@@ -165,6 +176,9 @@ class DB:
         self._wlock = threading.Lock()
         with self._connect() as c:
             c.executescript(_SCHEMA)
+            cols = {r[1] for r in c.execute("PRAGMA table_info(requests)")}
+            if "requester_country" not in cols:                       # older engine directories: add the column
+                c.execute("ALTER TABLE requests ADD COLUMN requester_country TEXT NOT NULL DEFAULT ''")
 
     def _connect(self) -> sqlite3.Connection:
         conn = getattr(self._local, "conn", None)
