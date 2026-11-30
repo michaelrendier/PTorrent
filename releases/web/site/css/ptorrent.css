@@ -23,6 +23,9 @@
   --bg: #eef2f8; --panel: #ffffff; --panel2: #f4f7fc; --fg: #0b1d3a; --mut: #4d6180; --line: #c9d5e8; --acc: #0a6fb3;
   --sel: #cfe3ff; --ok: #2e7d32; --warn: #a66b00; --bad: #b3261e; color-scheme: light;
 }
+/* The seal (img/ptolemy-seal.svg) is one fixed layer behind the whole app. Panels are "glass": their theme colour at 72 % so the seal shows through; menus, dialogs, inputs stay solid. */
+:root { --glass: color-mix(in srgb, var(--panel) 72%, transparent); --glass2: color-mix(in srgb, var(--panel2) 72%, transparent); --seal-opacity: .42; }
+:root[data-theme="light"] { --seal-opacity: .22; }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--fg); font: 13px/1.4 ui-monospace, "DejaVu Sans Mono", "Liberation Mono", monospace;
@@ -37,7 +40,7 @@ input, select, textarea { font: inherit; color: var(--fg); background: var(--pan
 a { color: var(--acc); }
 
 /* menu bar (curses F1) */
-#menubar { grid-area: menu; display: flex; gap: 2px; background: var(--panel); border-bottom: 1px solid var(--line); padding: 2px 6px; }
+#menubar { grid-area: menu; display: flex; gap: 2px; background: var(--glass); border-bottom: 1px solid var(--line); padding: 2px 6px; }
 #menubar .m { position: relative; } #menubar .m > button { border: 0; background: none; }
 #menubar .drop { position: absolute; top: 100%; left: 0; z-index: 20; min-width: 220px; background: var(--panel);
   border: 1px solid var(--line); display: none; padding: 4px 0; }
@@ -50,13 +53,13 @@ a { color: var(--acc); }
 #conn.offline::before { content: "● "; color: var(--bad); }
 
 /* toolbar (Transmission: open/start/pause/remove/properties) */
-#toolbar { grid-area: tool; display: flex; gap: 6px; align-items: center; padding: 5px 8px; background: var(--panel2);
+#toolbar { grid-area: tool; display: flex; gap: 6px; align-items: center; padding: 5px 8px; background: var(--glass2);
   border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 #toolbar .sep { width: 1px; height: 20px; background: var(--line); }
 #toolbar .grow { flex: 1; }
 
 /* sidebar */
-#sidebar { grid-area: side; overflow: auto; background: var(--panel); border-right: 1px solid var(--line); padding: 6px 0; }
+#sidebar { grid-area: side; overflow: auto; background: var(--glass); border-right: 1px solid var(--line); padding: 6px 0; }
 #sidebar h3 { margin: 10px 10px 4px; font-size: 11px; color: var(--mut); letter-spacing: .08em; }
 #sidebar a { display: flex; justify-content: space-between; padding: 3px 12px; color: var(--fg); text-decoration: none; }
 #sidebar a.on { background: var(--sel); } #sidebar a .n { color: var(--mut); }
@@ -66,13 +69,13 @@ a { color: var(--acc); }
 #main { grid-area: main; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .page { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .filterbar { display: flex; gap: 8px; align-items: center; padding: 5px 8px; border-bottom: 1px solid var(--line);
-  flex-wrap: wrap; background: var(--panel); }
+  flex-wrap: wrap; background: var(--glass); }
 .filterbar .grow { flex: 1; } .filterbar .count { color: var(--mut); }
-.pagehead { padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.pagehead { padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--glass); }
 .pagehead h2 { margin: 0; font-size: 14px; } .pagehead p { margin: 4px 0 0; color: var(--mut); }
 
 /* tables built on VirtualList: a header outside the scroller, scrolled horizontally in step */
-.thead { overflow: hidden; border-bottom: 1px solid var(--line); background: var(--panel2); flex: none; }
+.thead { overflow: hidden; border-bottom: 1px solid var(--line); background: var(--glass2); flex: none; }
 .cols { display: grid; align-items: center; min-width: max-content; }
 .cols > span { padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .thead .cols { height: var(--row); color: var(--mut); }
@@ -100,7 +103,7 @@ a { color: var(--acc); }
 .split { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .split .top { display: flex; flex-direction: column; min-height: 80px; flex: 1 1 55%; }
 .split .gutter { height: 6px; cursor: row-resize; background: var(--line); flex: none; }
-.split .bottom { display: flex; flex-direction: column; min-height: 80px; flex: 1 1 45%; background: var(--panel); }
+.split .bottom { display: flex; flex-direction: column; min-height: 80px; flex: 1 1 45%; background: var(--glass); }
 .split.noinsp .gutter, .split.noinsp .bottom { display: none; }
 .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); padding: 4px 6px 0; flex: none; flex-wrap: wrap; }
 .tabs button { border-bottom: 0; border-radius: 3px 3px 0 0; background: none; }
@@ -117,7 +120,7 @@ dl.kv dt { color: var(--mut); } dl.kv dd { margin: 0; word-break: break-all; }
 .f-inf { background: var(--c-purple); } .f-undefined { background: var(--mut); }
 
 /* status bar (Transmission + curses) */
-#statusbar { grid-area: status; display: flex; gap: 14px; padding: 3px 10px; background: var(--panel);
+#statusbar { grid-area: status; display: flex; gap: 14px; padding: 3px 10px; background: var(--glass);
   border-top: 1px solid var(--line); color: var(--mut); overflow: hidden; white-space: nowrap; }
 #statusbar b { color: var(--fg); font-weight: normal; }
 
@@ -188,7 +191,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .ctxmenu hr { border: 0; border-top: 1px solid var(--mut); margin: 3px 0; }
 
 /* "what is this page?" strip (one line, collapsed) and the Help page */
-.pagehelp { flex: none; border-bottom: 1px solid var(--line); background: var(--panel); padding: 2px 10px; color: var(--mut); }
+.pagehelp { flex: none; border-bottom: 1px solid var(--line); background: var(--glass); padding: 2px 10px; color: var(--mut); }
 .pagehelp summary { cursor: pointer; padding: 2px 0; } .pagehelp summary:hover { color: var(--fg); }
 .pagehelp > div { padding: 2px 0 8px; max-width: 110ch; color: var(--fg); line-height: 1.5; }
 .help { max-width: 110ch; line-height: 1.55; }
@@ -197,3 +200,10 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .help code, .help .mono { font-family: inherit; background: var(--panel2); padding: 0 4px; border-radius: 3px; }
 .help pre.transcript { background: var(--panel2); border: 1px solid var(--line); padding: 8px 10px; overflow: auto; white-space: pre; }
 .help .kv { grid-template-columns: minmax(150px, 28%) 1fr; } .help dl.kv dd { word-break: normal; }
+
+/* the seal: ONE vector image, scaled (never stretched) so its height is the height of the BROWSER WINDOW (the layout viewport: 100% of a fixed full-window box, 100dvh as the unit
+   so a phone's collapsing address bar is followed), centred, seen behind every page. `auto 100%` keeps the aspect ratio; it is never taller than the window, so top to bottom on any size. */
+#seal { position: fixed; inset: 0; height: 100dvh; z-index: 0; pointer-events: none; opacity: var(--seal-opacity);
+  background: url("../img/ptolemy-seal.svg") center center / auto 100% no-repeat; }
+#app { position: relative; z-index: 1; }
+.scrollbox { background: var(--glass); }
