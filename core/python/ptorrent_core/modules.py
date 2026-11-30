@@ -210,6 +210,20 @@ def run(cmd, parse="json"):
 '''
 
 
+SHIM_TEMPLATE = '''# Run another file: Python on this machine hands the data to your own program.
+# Put the program's source in "Files shipped with the code" (for example mean.f90), then edit the two commands below.
+import ptorrent_handoff as handoff
+
+handoff.build(["gfortran", "-O2", "-o", "mean", "mean.f90"])   # compile it with this machine's own toolchain (delete this line if there is nothing to build)
+handoff.run(["./mean"])                                       # hand it the data; it must follow the handoff spec: one JSON object per line on standard output
+'''
+
+
+def handoff_info() -> dict:
+    """What the .ptorrent creation page shows: the code that pipes the stream (added to whatever the author writes), the run-another-file template, the version."""
+    return {"version": HANDOFF_VERSION, "helper_source": HANDOFF_SOURCE, "shim_template": SHIM_TEMPLATE, "spec": "spec/ptorrent-handoff-v1.md"}
+
+
 def _external_shim(build, run, parse) -> str:
     """The Python the engine writes for an ``external`` module: the researcher names the program, Python does the handoff."""
     lines = ["import ptorrent_handoff as handoff"]
