@@ -1,50 +1,100 @@
 # PTorrent
 
+**User and administrator manual** · version 1.2 of the `.ptorrent` format · licence LGPL-3.0-or-later
+
+PTorrent finds, fetches, evaluates and shares research datasets directly between researchers, with no tracker and no central
+server. This manual tells you how to install it, run it, use it and configure it, and where each part of the source lives.
+
 > *Anyone who has ever had to both aggregate and then evaluate complex datasets...*
 > *This is my present to knowledge acquisition for You All.*
 
-**A protocol and a portable core for finding, fetching, evaluating in situ, and
-seeding research datasets — without a tracker, a gradient server, or a central
-coordinator of any kind.**
+*Code compiled and built by [Claude Code](https://claude.ai/code).* Inspired by BitTorrent (Cohen, 2003).
 
-Inspired by BitTorrent (Cohen, 2003). Licensed **LGPL-3.0-or-later** — the core
-is a library meant to be embedded in front-ends on every platform, so the weaker
-copyleft is deliberate.
+## Contents
 
-*Code compiled and built by [Claude Code](https://claude.ai/code).*
+1. [Introduction](#1-introduction)
+2. [Prerequisites](#2-prerequisites)
+3. [Installing](#3-installing)
+4. [Running PTorrent](#4-running-ptorrent)
+5. [Concepts](#5-concepts)
+6. [The `.ptorrent` file](#6-the-ptorrent-file)
+7. [Using the web interface](#7-using-the-web-interface)
+8. [Using the console interface](#8-using-the-console-interface)
+9. [Privacy, encryption and introductions](#9-privacy-encryption-and-introductions)
+10. [Security classification and disclosure](#10-security-classification-and-disclosure)
+11. [Configuration reference](#11-configuration-reference)
+12. [Command-line reference](#12-command-line-reference)
+13. [Using the core as a library](#13-using-the-core-as-a-library)
+14. [Troubleshooting](#14-troubleshooting)
+15. [Source layout and branches](#15-source-layout-and-branches)
+16. [Testing](#16-testing)
+17. [Contributing, licence, references](#17-contributing-licence-references)
 
 ---
 
-## What PTorrent does
+## ContextPlease — the context library for this repository
 
-A `.ptorrent` file is a declarative job written in plain JSON. Four verbs:
+**ContextPlease** (https://github.com/michaelrendier/ContextPlease, a sibling repository: `../ContextPlease` in
+ThePlace) is the *Manual Transmission Context Continuity* library: the versioned record that lets a new human
+or AI agent pick up this project without rediscovering it. Nothing in it is loaded automatically; whoever works
+here chooses which file to read and when. Its `README.md` is the entry point and the rule set (no fitted parameters;
+failures stay in the code and data; read before you edit).
+
+| Where in ContextPlease | What it is for this repository |
+|---|---|
+| `claude/.clauderc_context_1` (`## PTorrent`) | the current state of this repository, one overwritten entry |
+| `claude/.clauderc_context_2` | an append-only dated log of what happened and why |
+| `claude/hist_prime/PTorrent/` | every context primer written about this repository |
+| `claude/hist_wiki/PTorrent/`, `claude/hist_todo/PTorrent/` | point-in-time **copies** of this repository's wiki and TODO |
+| `claude/references/INDEX.md` | the ledger of every third-party work downloaded, with title-page verification |
+| `claude/skills/` | the project's skills (for example `cs-paper-code-conventions`) |
+
+**Authority.** This repository's own files, dated, outrank the ContextPlease copies of them (the `hist_*` directories are
+snapshots and can lag). The current statement of the author outranks both. Where the two disagree, the disagreement is a bug
+to be recorded, not resolved by guessing.
+
+---
+
+## 1. Introduction
+
+### 1.1 What PTorrent does
+
+A `.ptorrent` file is a declarative job written in plain JSON. There are four verbs:
 
 | Verb | `.ptorrent` type | What happens |
 |------|------------------|--------------|
-| **find** | `phonebook` | records *where a dataset lives* — canonical URL, API, bulk-dump location, license, verification date. Every `add()` of any job also checks its dataset into the phonebook automatically. |
-| **fetch** | `corpus` / `dataset` | an api-first, robots-compliant crawl (`declared_api → known_api → sitemap → feed → html`) writes artifacts locally. |
-| **evaluate in situ** | `evaluation` | a researcher-defined J-ratio reduction runs against each record as it streams past; the bytes are fetched, reduced, and discarded. Output is a `.peval`. Walk 5 000 images at an API's rate limit without ever storing the 196 GB. |
-| **seed** | any | a device that holds an artifact can announce and serve it peer-to-peer. |
+| **find** | `phonebook` | records *where a dataset lives*: canonical URL, API, bulk-dump location, licence, verification date. Every `add()` of any job also checks its dataset into the phonebook. |
+| **fetch** | `corpus` / `dataset` | an API-first, robots-compliant crawl (`declared_api → known_api → sitemap → feed → html`) writes artifacts locally. |
+| **evaluate in situ** | `evaluation` | a researcher-defined J-ratio reduction runs against each record as it streams past; the bytes are fetched, reduced and discarded. The output is a `.peval`. |
+| **seed** | any | a device that holds an artifact can announce and serve it peer to peer. |
 
-Every one of those actions is a transaction on a hash-linked **chain of
-custody** — ORCID-attributed, append-only, exportable to CASE/UCO, STIX 2.1, and
-AFF4.
+Every action is a transaction on a hash-linked **chain of custody**: ORCID-attributed, append-only, exportable to CASE/UCO,
+STIX 2.1 and AFF4.
 
----
+### 1.2 Interfaces (faces)
 
-## Architecture — two cores, many faces
+The core has no user interface. Each interface is a *face* over the `Engine` surface and lives in its own directory.
+
+| Face | Where | Status |
+|------|-------|--------|
+| Web (browser) | `releases/web/` | working draft; this is what most people use; branch `web-api` |
+| Console (curses) | `releases/curses/` | working |
+| Android | `android/` | on `main` |
+| iOS, Windows, macOS | `releases/ios`, `windows` | planned |
+
+### 1.3 Architecture
 
 ```
                        ┌──────────────── core/c/libptorrent ─────────────────┐
    the inner core:     │  .ptorrent parse + validate   j_expr compile+eval   │
-   ABI-stable, no I/O   │  σ-face classify + tally      dependency-free JSON  │
-                       │  [TAG] URL list — cursor / dedup                    │
+   ABI-stable, no I/O  │  σ-face classify + tally      dependency-free JSON  │
+                       │  [TAG] URL list: cursor / dedup                     │
                        └───────────────────────┬────────────────────────────┘
                                                │  (ctypes, or the pure-Python
                                                │   fallbacks in core/python)
                        ┌───────────────────────┴────────────────────────────┐
-   the runtime core:    │              core/python/ptorrent_core             │
-   the I/O + orchestr.  │  robots-compliant api-first crawler + scheduler    │
+   the runtime core:   │              core/python/ptorrent_core             │
+   the I/O + orchestr. │  robots-compliant api-first crawler + scheduler    │
                        │  network gate · BinaryArtifactStore · .peval       │
                        │  phonebook (sqlite) · ORCID identity + access gate │
                        │  thumbs voting · hash-linked custody chain         │
@@ -55,58 +105,117 @@ AFF4.
                                                │  in-process, or JSON-RPC over ptorrentd
                     ┌──────────┬───────────┬────┴─────┬───────────┬──────────┐
                   curses     Android      iOS       .NET       browser    …
-                 (console)    (APK)     (SwiftUI)  (WinUI)      (web)
 ```
 
-**The core has no GUI.** Every front-end is a *face* over the `Engine` surface
-and lives in its own release directory; their docs are linked here as children
-later. Nothing below `Engine` knows a face exists.
-
-The C core obeys the hardest target (iOS): C ABI only, opaque handles, no
-struct-by-value across the boundary, no callbacks into the caller (progress is
-polled), the core never owns the process, no ambient paths. Obeying iOS makes it
-embeddable in an Android Service, a Windows service, a .NET GUI, and a
-`select()` loop without changing a line. The desktop console and the C core will
-each build against the platform's **native curses** (ncurses, PDCurses, …).
+Nothing below `Engine` knows a face exists. The C core obeys the hardest target (iOS): C ABI only, opaque handles, no
+struct-by-value across the boundary, no callbacks into the caller (progress is polled), the core never owns the process, no
+ambient paths.
 
 ---
 
-## Repository layout
+## 2. Prerequisites
 
-```
-PTorrent/
-├── COPYING  COPYING.LESSER        LGPL-3.0 (GPL-3.0 base + Lesser additional terms)
-├── README.md  AUTHORS  ChangeLog  NEWS  INSTALL
-│
-├── core/
-│   ├── c/                         libptorrent — the ABI-stable inner core (C99, no deps)
-│   │   ├── include/ptorrent.h     the entire public surface
-│   │   ├── src/  tests/  Makefile
-│   └── python/                    ptorrent_core — the runtime core (stdlib only, py≥3.11)
-│       ├── ptorrent_core/         24 modules — see core/python/README.md
-│       ├── ptorrent_core/schema/v1.json   the co-equal API contract
-│       └── tests/
-│
-├── spec/
-│   ├── ptorrent-format-v1.md      v1.0 / v1.1 (historical)
-│   ├── ptorrent-format-v1.2.md    current — crawl · distribution · security.labels · reductions
-│   ├── ptorrent-chain-v1.md       custody chain transaction spec
-│   └── evaluation.ptorrent.template
-│
-├── ptorrents/                     example .ptorrent descriptors
-├── peval/                         example .peval evaluation outputs
-├── aggregators/medical/           standalone PubMed / ClinicalTrials aggregator
-├── wiki/                          Core-Architecture, RDOP, Security-Classification, …
-│
-└── releases/                     (added later) one directory per face
-    ├── curses/   android/   ios/   windows/   web/
-```
+| Needed for | Requirement |
+|------------|-------------|
+| everything | Linux, macOS or Windows with Python **3.11 or newer** (tested on 3.12.3, Linux) |
+| web face | a current Firefox or Chrome |
+| the daemon `ptorrentd` | Python packages `cherrypy`, `cryptography`, `segno`, `pycountry`, `pillow`, `zxing-cpp` (all listed in `requirements.txt`) |
+| the C core (optional) | a C99 compiler and `make` (`sudo apt install build-essential`) |
+| sending introduction emails (optional) | an SMTP account (§9.3) |
+| ORCID sign-in (optional) | a free ORCID Public API client from orcid.org ▸ Developer tools |
+
+Use the repository's own virtual environment. Do not use the system Python.
 
 ---
 
-## The `.ptorrent` format
+## 3. Installing
 
-A UTF-8 JSON object. Minimal corpus job:
+```sh
+git clone https://github.com/michaelrendier/PTorrent.git
+cd PTorrent
+git checkout web-api                       # the branch that holds the web face
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/pip install -e core/python       # the core (ptorrent_core), editable
+```
+
+To build the optional C core:
+
+```sh
+cd core/c && make                          # static + shared library + tests; needs only a C99 compiler
+```
+
+PTorrent keeps all of its per-user state in one directory, the **engine directory** (default `~/.ptorrent`). It holds your
+settings, profile, keys, database and the custody chain, so PTorrent never creates it without permission: the daemon refuses to
+start if it is missing until you add `--create-dir` (§12.1).
+
+---
+
+## 4. Running PTorrent
+
+### 4.1 Web interface
+
+```sh
+cd releases/web
+../../.venv/bin/python -m ptorrentd --engine ~/.ptorrent --create-dir --port 8801
+```
+
+The daemon prints an address. Open it with the session token it printed after `#token=`:
+
+```
+ptorrentd: http://127.0.0.1:8801/  (open it with #token=<the token it printed>)
+```
+
+The token is different on every start (or is kept with `--keep-token`). The page moves it out of the address bar into the
+browser tab. The daemon listens on `127.0.0.1` only; nothing is reachable from another computer unless you turn that on in the
+setup wizard (§7.9).
+
+On a first run the page offers the **Setup wizard**: *this is my first PTorrent machine*, or *I already have a primary machine*.
+You can skip it and bring it back from File ▸ Setup wizard.
+
+### 4.2 Console interface
+
+```sh
+cd releases/curses
+python3 -m ptorrent_gui --engine ~/.ptorrent       # --wizard opens File ▸ New directly
+```
+
+### 4.3 Running the daemon as a service
+
+`releases/web/deploy/` holds the unit files used on the development machine:
+
+| File | Purpose |
+|------|---------|
+| `ptorrentd.service` | a systemd **user** unit that keeps `ptorrentd` running (token in `~/.config/ptorrent/ptorrentd.token`, mode 600) |
+| `ptorrent.conf` | Apache (loopback only) proxying `http://localhost/PTorrent/` to the daemon; Server-Sent Events unbuffered |
+| `python-sites.conf`, `pyhello_app.wsgi` | the general `mod_wsgi` pattern for other Python sites |
+
+The shipped unit uses the engine directory `~/.ptorrent-dev`; change `--engine` in `ExecStart` to use another.
+
+---
+
+## 5. Concepts
+
+| Term | Meaning |
+|------|---------|
+| **`.ptorrent`** | a small JSON file describing one job (§6) |
+| **Job** | one `.ptorrent` being worked on. Statuses: `QUEUED`, `PREFLIGHT` (checking it is allowed), `RUNNING`, `PAUSED`, `DONE`, `ERROR`, `BLOCKED` (a rule stopped it; the reason is shown) |
+| **Seed** | the file(s) a job names, held in your seeds folder, which you may offer to others. A *crawl seed* is a different thing: a start URL |
+| **Artifact** | a stored file with a hash, recorded on the custody chain before anything downstream uses it |
+| **ORCID** | a researcher's permanent ID. *Verified* means the owner proved it by signing in at orcid.org |
+| **Custody chain** | the numbered, linked record of every action. If an old entry is altered the chain reports `INVALID` |
+| **TLP** | Traffic Light Protocol: `CLEAR` anyone · `GREEN` verified researchers · `AMBER` only with a grant from the owner · `AMBER+STRICT` a grant per request, not transferable · `RED` named people only, encrypted at rest |
+| **Grant** | the owner's recorded *yes* to an access request |
+| **Phonebook** | the directory of where datasets live |
+| **σ-face** | the band a J-ratio falls in (§6.2) |
+
+---
+
+## 6. The `.ptorrent` file
+
+### 6.1 Example
+
+A UTF-8 JSON object. A minimal corpus job:
 
 ```json
 {
@@ -123,340 +232,378 @@ A UTF-8 JSON object. Minimal corpus job:
 }
 ```
 
-The full field reference — `crawl`, `distribution`, `security.labels`,
-`evaluation` reductions, the J-ratio priority order, and the σ-face table — is
-**[`spec/ptorrent-format-v1.2.md`](spec/ptorrent-format-v1.2.md)**. Design
-principle unchanged: *modify, don't write from scratch.* Copy an existing file,
-change the name, swap the URLs.
+Copy an existing file from `ptorrents/` and change the name and URLs rather than starting from nothing. Examples of finished
+outputs are in `peval/`.
+
+### 6.2 Field reference
+
+The full reference (`crawl`, `distribution`, `security.labels`, `evaluation` reductions, the J-ratio priority order, the σ-face
+table) is **[`spec/ptorrent-format-v1.2.md`](spec/ptorrent-format-v1.2.md)**. The custody transaction format is
+[`spec/ptorrent-chain-v1.md`](spec/ptorrent-chain-v1.md); the external-code handoff is
+[`spec/ptorrent-handoff-v1.md`](spec/ptorrent-handoff-v1.md).
 
 ---
 
-## Using the core
+## 7. Using the web interface
+
+### 7.1 Window layout
+
+Menu bar (File, Job, View, Help) · toolbar (New, Open, + Job | Start, Pause, Abort | Seed | Inspector) · sidebar · main area ·
+status bar. The page never scrolls: each pane scrolls on its own. Every page has a collapsed one-line *what is this page?*
+strip at the top.
+
+### 7.2 Jobs
+
+The sidebar's **Transfers** list filters the queue (All, Running, Queued, Paused, Done, Error / blocked). Select a row to see its
+details underneath: Overview, Items, Evaluation, Custody, Security. **Right-click a row** for the actions below.
+
+| Action | Key | Effect |
+|--------|-----|--------|
+| Start… | `s` | starts the job (asks where its seeds are saved if not yet set) |
+| Pause / Resume | `Space` | |
+| Stop (abort) | `Del` | |
+| Encrypt seed… / Decrypt seed… | | §9.2 |
+| Set location… | | where this job's files are now; nothing is moved |
+| Remove from queue… | | the job leaves the queue; no file on disk is touched |
+
+Row colours: light red = downloading, light blue = finished, red = its files went missing.
+
+### 7.3 Creating a `.ptorrent`
+
+File ▸ **New** (`n`) opens a form. **Check** asks the core to build and preflight the file, so a green check means the engine will
+accept it. Errors block the build; warnings do not. File ▸ **Open** (`o`) edits an existing file; the previous version is kept
+when you save. File ▸ **Add .ptorrent as a job** queues a file without starting it. File ▸ **Add all .ptorrents from the
+download folder** adopts a whole folder.
+
+### 7.4 Seeding, Phonebook, Custody chain
+
+| Page | Use |
+|------|-----|
+| Seeding | artifacts you hold; seed as *off*, *anonymous* or *identified*; unseed |
+| Phonebook | search datasets; filter has-API / has-dump; verify an entry; vote |
+| Custody chain | height, validity, every transaction; export as native, CASE, STIX or AFF4 |
+
+### 7.5 People
+
+**Access requests** lists incoming and outgoing requests with their thread, the requester's country and the decision. A grant
+records your acknowledgement and is written to the chain. **Users & identity** sets and verifies your ORCID.
+
+### 7.6 Profile
+
+Your profile is stored only on this computer (`~/.ptorrent/profile.settings`, picture beside it as `avatar.*`).
+
+| Field | Notes |
+|-------|-------|
+| Name, discipline, institution, country, ORCID, social links, about | shared with peers if you tick *share* |
+| Email(s) | **required** (at least one) |
+| School / institute mailbox, phone number | optional |
+| Introductions | §9.3 |
+
+Emails, school mailboxes and phone numbers are **never public**. A researcher with a verified ORCID sees one only if you ticked
+*share* beside it. Contact fields start unshared.
+
+### 7.7 Settings
+
+| Group | Contents |
+|-------|----------|
+| Display | theme: Red & Blue, Darker Blue, Darker Red, Light (saved in `ptorrent.settings`; *Reset to defaults*) |
+| ORCID | your own ORCID API client id, secret (stored mode 600, never shown again) and redirect address |
+| Folders | the `.ptorrent` folder and the seeds folder; each job can override its own |
+| Jurisdiction | the country this machine is in; import and activate a rules pack (§10.3) |
+| Engine config | the raw configuration (`config` / `config_set`) |
+
+### 7.8 Event log and Help
+
+The **Event log** lists everything the engine did, failures included. **Help & getting started** is a plain-language guide inside
+the page (`releases/web/site/js/help.js`).
+
+### 7.9 Setup wizard and devices
+
+First machine or additional device; Tailscale status and ping; listening on the Tailscale address only when asked; folders;
+profile name; two-factor authentication (TOTP with eight single-use recovery codes); add a device by QR code, which is read by
+camera or from a picture. Each device gets its own credential, approved by a trusted device.
+
+### 7.10 Keyboard
+
+`↑ ↓ PgUp PgDn Home End` move · `s` start · `Space` pause/resume · `Del` abort · `n` new · `o` open · `i` inspector · `/` search ·
+`F1` menu.
+
+---
+
+## 8. Using the console interface
+
+A native `curses` face over the core: menu bar (`F1`), a four-tab wizard for building a `.ptorrent` (Dataset · Crawler options ·
+Cybersecurity · User information), faults shown but never fatal (`F8` check, `F10` build; errors block the write, warnings do
+not), Settings ▸ Preferences (saved in `~/.config/ptorrent/gui.json`) and user-defined **section alarms** (for example, a bell
+every three hours while any job is `RUNNING`, so a twelve-day download keeps reminding you).
+
+Keys: `F1` menu · `n` new · `o` open · `p` preferences · `q` quit. The complete screens, key tables, alarm rules and package
+layout are in **[`releases/curses/README.md`](releases/curses/README.md)**.
+
+---
+
+## 9. Privacy, encryption and introductions
+
+### 9.1 Where your data lives
+
+Everything is under the engine directory and your seeds folder. The web page talks only to the daemon on `127.0.0.1` and makes no
+other network call. Every outbound request the engine makes carries a Mozilla user agent, and a login or paywall page stops a
+fetch.
+
+### 9.2 Encrypting a seed
+
+Right-click a job ▸ **Encrypt seed…** and choose a passphrase of at least 12 characters.
+
+* Each present seed file becomes `<name>.ptenc` beside it (AES-256-GCM in 1 MiB chunks; a fresh random key per file, wrapped by a
+  key derived from your passphrase with scrypt).
+* A wrong passphrase, a truncated file, swapped chunks or a flipped byte are all detected; nothing partial is left behind.
+* Your plain files are **kept** unless you tick *remove the plain files afterwards*, and then they are removed only after the
+  encrypted copy has been decrypted back and matched the original's SHA-256.
+* Existing files are never overwritten. Decrypt restores a file only if its plain name is free.
+* The events `SEED_ENCRYPTED` and `SEED_DECRYPTED` record names and hashes, never the passphrase.
+* **There is no passphrase recovery.**
+
+A sealed job shows as *encrypted (locked)*, not *missing*. An encrypted seed cannot be evaluated until it is decrypted.
+Implementation: `releases/web/ptorrentd/seedcrypt.py`; API `/api/seed_crypt`.
+
+### 9.3 Introductions between researchers
+
+When a researcher downloads a seed from another researcher, both can receive one email that introduces them to each other, to
+encourage collaboration.
+
+* Both people need a **verified ORCID**, **at least one email**, and **Introductions ticked** in their profile (it is on by
+  default; untick it any time).
+* Only each person's **first email** is used. School mailboxes and phones are not part of the introduction.
+* One introduction per pair per seed; a person is never introduced to themselves.
+* Messages are written to `~/.ptorrent/outbox/` first and kept after sending. They are **sent only if SMTP is configured**
+  (§11.3); otherwise they stay `queued` and can be read through `/api/introductions_api`.
+* The trigger is a completed peer-to-peer download. Node-to-node serving is not built yet, so nothing queues an introduction
+  today. Implementation: `releases/web/ptorrentd/introductions.py`.
+
+---
+
+## 10. Security classification and disclosure
+
+### 10.1 Labels
+
+The `security` block of a `.ptorrent`, with its `labels` sub-block, normalises **TLP 2.0**, **STIX 2.1 data markings**, **CSAF**,
+**MITRE CWE / CAPEC / ATLAS** and **CVSS / EPSS / SSVC** into one marking that rides every custody transaction and cannot be
+silently lowered (a lowering needs a signed `DISCLOSE`). Classification levels: `0` public · `1` sensitive (ORCID verified) ·
+`2` restricted (ORCID + contact ORCID; `embargo_until` is a hard block, surfaced as `E_EMBARGO`) · `3` dual-use (ORCID
+acknowledgement, no override).
+
+### 10.2 Responsible Disclosure Open Protocol (RDOP)
+
+A formally specified protocol for coordinated disclosure of security findings made during research: the transaction sequence
+`CLASSIFY / NOTIFY / ACKNOWLEDGE / DISCLOSE`, ORCID-attributed; STIX 2.1 bundle generation; TAXII 2.1 submission to CISA AIS. See
+[`wiki/Responsible-Disclosure-Protocol.md`](wiki/Responsible-Disclosure-Protocol.md),
+[`wiki/Security-Classification.md`](wiki/Security-Classification.md) and [`wiki/Agency-Interface.md`](wiki/Agency-Interface.md).
+
+**We invite NIST and CISA to evaluate PTorrent as a machine-readable, ORCID-verified, provenance-tracked researcher disclosure
+intake channel.** To report a vulnerability in PTorrent itself, use
+<https://github.com/michaelrendier/PTorrent/security/advisories/new>. Until scanning and the sandbox exist, do not open seeds from
+people you do not trust.
+
+### 10.3 Jurisdiction
+
+A restricted seed is judged on **both ends and the road between**: where it sits (this machine's country) and where it is going
+(the requester's country). The rules are a *pack* kept by a legal reviewer: the strictest rule wins; no rule means no door; only a
+reviewed rule can allow anything; an unreviewed rule can only hold or refuse; a pack is never overwritten (a change needs a new
+version); every grant requires a recorded acknowledgement. Implementation: `core/python/ptorrent_core/jurisdiction.py`.
+
+### 10.4 The Dataset Phonebook
+
+A current, cross-disciplinary index of *where* public datasets live, not the data. It is populated from the manual seed catalogue
+(`wiki/dataset_phonebook_seed_list.md`, 400+ entries), from meta-crawlers, and automatically from every `add()`. A peer that syncs
+the custody chain rebuilds the whole phonebook. Advertising *yourself* as a live seed source for an entry is opt-in
+(`distribution.seed_listing`, default `off`).
+
+---
+
+## 11. Configuration reference
+
+### 11.1 Files
+
+| Path | Contents |
+|------|----------|
+| `~/.ptorrent/ptorrent.settings` | display settings (theme). `ptorrent.settings.default` beside it is restored if the file is deleted; a damaged file is kept aside as `.bad-<time>` |
+| `~/.ptorrent/profile.settings`, `avatar.*` | your profile and picture (mode 600) |
+| `~/.ptorrent/profile/` | credentials: ORCID client, identity, devices, TOTP, `downloads.json` |
+| `~/.ptorrent/outbox/` | introduction emails, queued and sent |
+| `~/.ptorrent/ptorrents/` | the library the web page can list, open and save into |
+| `~/.ptorrent/custody_chain.json`, `ptorrent.db` | the custody chain and the engine database |
+| `~/Downloads/PTorrent/` | default `.ptorrent` folder; `seeds/` holds the data jobs name |
+| `~/.config/ptorrent/gui.json` | console preferences |
+| `~/.config/ptorrent/ptorrentd.token` | daemon token for the service (mode 600) |
+
+### 11.2 The settings file
+
+```json
+{ "version": 1, "theme": "red-blue" }
+```
+
+`theme` is one of `red-blue`, `darker-blue`, `darker-red`, `light`. A bad value is refused; a hand-edited bad value falls back to the
+default without rewriting your file. Implementation: `releases/web/ptorrentd/settings.py`; API `/api/settings_file`.
+
+### 11.3 Environment variables
+
+| Variable | Used for |
+|----------|----------|
+| `PTOL_ORCID_CLIENT_ID`, `PTOL_ORCID_CLIENT_SECRET` | ORCID API client (or set them in Settings) |
+| `PTOL_SMTP_HOST`, `PTOL_SMTP_PORT` (587), `PTOL_SMTP_USER`, `PTOL_SMTP_FROM`, `PTOL_SMTP_PASS` | sending introductions; all but the port are required |
+| `PTOL_NIST_API_KEY`, `PTOL_VIRUSTOTAL_KEY` | vulnerability and hash lookups |
+
+Never put these in a `.ptorrent` file, a repository or a URL.
+
+---
+
+## 12. Command-line reference
+
+### 12.1 `ptorrentd`
+
+`python -m ptorrentd [options]` (run from `releases/web`)
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--engine DIR` | `~/.ptorrent` | the engine directory |
+| `--create-dir` | off | permission to create the engine directory; without it a missing directory is an error |
+| `--port N` | `8801` | TCP port on `127.0.0.1` |
+| `--threads N` | `8` | worker threads |
+| `--allow-origin URL` | | another origin that may call `/api` (repeatable) |
+| `--token-file PATH` | | write the session token here (mode 600) instead of printing it |
+| `--keep-token` | off | reuse the token in `--token-file` across restarts |
+| `--ptorrent-dir DIR` | `<engine>/ptorrents` | the `.ptorrent` library the page can list and save into |
+| `--download-dir DIR` | `~/Downloads/PTorrent` | default folder for a job's files |
+| `--public-url URL` | | the address the page is reached at if not `http://127.0.0.1:PORT/` |
+
+### 12.2 `ptorrent_gui`
+
+`python3 -m ptorrent_gui [--engine DIR] [--out DIR] [--wizard]`
+
+### 12.3 HTTP API (summary)
+
+All calls need the session token (`X-PTorrent-Token`) and an allowed `Origin`. JSON-RPC 2.0 is at `/api/rpc`; its methods are the
+`Engine` verbs of `core/python/ptorrent_core/schema/v1.json`. Server-sent events are at `/api/events` (event id = sequence number;
+a reconnect replays). Other endpoints: `/api/downloads_status`, `/api/library_list`, `/api/library_file`, `/api/evaluate_api`,
+`/api/seed_crypt`, `/api/settings_file`, `/api/introductions_api`, `/api/profile`, `/api/profile_public`, `/api/orcid_*`,
+`/api/devices_api`, `/api/files/<hash>` (answers `Range`), `/api/selfcheck`. Each one's behaviour is in the docstring of its method
+in `releases/web/ptorrentd/app.py`.
+
+---
+
+## 13. Using the core as a library
 
 ```python
 from ptorrent_core import Engine
 
 e = Engine("~/.ptorrent")                        # the host injects every filesystem root
-r = e.add("physics.ptorrent", start=True)        # → {job_id, phonebook_key, quarantine, preflight}
+r = e.add("physics.ptorrent", start=True)        # -> {job_id, phonebook_key, quarantine, preflight}
 
-while True:
-    snap = e.snapshot()                          # jobs · phonebook · chain · identity
-    for ev in e.events(since=seq): ...            # durable, replayable by monotonic seq
+seq = 0
+snap = e.snapshot()                              # jobs, phonebook, chain, identity
+for ev in e.events(seq): ...                     # durable, replayable by monotonic seq
 ```
 
-The same verb names are the JSON-RPC methods `ptorrentd` will expose
-(`schema/v1.json`). Module map and the full surface: **[`core/python/README.md`](core/python/README.md)**.
+The verb names are the JSON-RPC methods. The module map and the full surface are in
+**[`core/python/README.md`](core/python/README.md)**; the C library in [`core/c/README.md`](core/c/README.md).
 
-Build the C core:
+---
+
+## 14. Troubleshooting
+
+| Symptom | Cause and remedy |
+|---------|------------------|
+| `ptorrentd: <dir> does not exist` | add `--create-dir` to let it create the engine directory |
+| Page says *No session token* or *offline* | the daemon was restarted: open the new link it printed (with `#token=…`) |
+| A job is red or `BLOCKED` | select it; Overview ▸ Error gives the reason in words. Failures are kept in the Event log |
+| Files shown as missing | Job ▸ Set location… and point it at the folder they are in now; nothing was deleted |
+| *Encrypted (locked)* | the files are sealed: right-click ▸ Decrypt seed… |
+| *wrong passphrase (or the header was altered)* | the passphrase is wrong or the `.ptenc` file was changed; there is no recovery |
+| Introduction stays `queued` | SMTP is not configured (§11.3), or a party lacks a verified ORCID, an email, or has Introductions off |
+| Preflight blocks with *requires the device to be charging* | a phone-era rule on a laptop on battery; a known issue |
+| Theme resets | the settings file was deleted; it is restored from `ptorrent.settings.default` |
+
+---
+
+## 15. Source layout and branches
+
+```
+PTorrent/
+├── COPYING  COPYING.LESSER        LGPL-3.0 (GPL-3.0 base + Lesser additional terms)
+├── README.md  AUTHORS  ChangeLog  NEWS  INSTALL  BRANCH.md
+├── core/
+│   ├── c/                         libptorrent: the ABI-stable inner core (C99, no deps)
+│   └── python/ptorrent_core/      the runtime core (py >= 3.11); schema/v1.json is the API contract
+├── spec/                          .ptorrent format v1 and v1.2, custody chain, handoff, evaluation template
+├── ptorrents/  peval/             example job files and evaluation outputs
+├── aggregators/medical/           standalone PubMed / ClinicalTrials aggregator
+├── wiki/                          architecture, disclosure, classification, jurisdiction, phonebook seed list
+├── releases/
+│   ├── web/                       ptorrentd (CherryPy daemon) + site/ (the browser face) + tests/ + deploy/
+│   └── curses/                    ptorrent_gui
+└── android/                       the Android face
+```
+
+One branch per interface: `main` holds the core, the spec and the format; `web-api` the browser face; `curses-ui` the console.
+Changes to `core/`, `spec/` or the format go to `main` first and are merged into the face branches. See `BRANCH.md`.
+
+---
+
+## 16. Testing
 
 ```sh
-cd core/c && make            # static + shared + tests, no deps beyond a C99 compiler
+.venv/bin/python -m pytest releases/web/tests -q            # web face and daemon
+.venv/bin/python -m pytest core/python/tests -q             # runtime core
+cd core/c && make test                                      # C core, if built
 ```
+
+In the browser, View ▸ *Run viewport self-test* (or `?selftest=1`) checks that every scrolling pane clamps, flushes, sizes its
+thumb and sweeps its whole content.
 
 ---
 
-## Curses GUI
+## 17. Contributing, licence, references
 
-The first face. Native `curses` (ncurses / PDCurses / the platform's own),
-stdlib + the core, no other dependencies. Legacy‑BIOS layout — a field ladder on
-the left, an *Item Specific Help* panel on the right that grows past ~170 columns
-and collapses under 90. All geometry is a percentage of the terminal, so a
-maximised window and an 80×24 one lay out from the same numbers. Every on‑screen
-string is Unicode so maths reads on one line (`√(pmra² + pmdec²) / max(parallax,
-0.001)`, `d⋆ ≤ J < 1`, `Σ|∇I| / Σ I`).
-
-```sh
-python3 -m ptorrent_gui [--engine DIR] [--out DIR] [--wizard]
-```
-
-Full skin docs: **[`releases/curses/README.md`](releases/curses/README.md)**.
-
-### The shell
-
-```
-┌ File ─┬ Settings ─┬ Help ───────────────────────────────────────────────────┐
-│                                                                             │
-│  ┌ PTorrent ───────────────────────────────────────────────────────────┐    │
-│  │                                                                     │    │
-│  │   No job open.                                                      │    │
-│  │                                                                     │    │
-│  │   File ▸ New   —  build a .ptorrent through the four-tab wizard      │    │
-│  │   File ▸ Open  —  preview an existing .ptorrent                      │    │
-│  │                                                                     │    │
-│  │   engine: attached  (~/.ptorrent)                                   │    │
-│  │                                                                     │    │
-│  └─────────────────────────────────────────────────────────────────────┘    │
-│                                                                             │
-│ F1 menu   n new   o open   p preferences   q quit                           │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
-
-`F1` opens the menu bar; `n` / `o` / `p` are direct hot‑keys. When launched with
-`--engine`, the shell polls `snapshot()` / `events()` on the configured interval
-and evaluates the section alarms (below).
-
-### File ▸ New — the .ptorrent wizard
-
-Rufus‑style: every option on screen, laddered, split across four tabs —
-**Dataset · Crawler options · Cybersecurity · User information**.
-
-```
-┌ PTorrent — new .ptorrent ─────────────────────────────────────────────────────┐
-│  1 Dataset   2 Crawler options   3 Cybersecurity   4 User information         │
-├──────────────────────────────────────────┬───────────────────────────────────┤
-│ Crawler options                          │ Item Specific Help                │
-│  Resolution ladder ...:  ▸[×]declared_api │ Order tried per seed. Space        │
-│                          [×]known_api     │ toggles a rung; the enabled set   │
-│                          [ ]sitemap …     │ is tried left → right. 'api first' │
-│  Follow links .........: ‹ none ›         │ = keep declared_api / known_api    │
-│  Max pages ............: 500              │ on top.                           │
-│  User-Agent ...........: Mozilla/5.0 (com…│                                   │
-│  ── In-situ evaluation ──                 │ This reduction:                   │
-│  Enable in-situ evaluat: [×] yes          │  Σ|∇I| / Σ I — total local        │
-│  Algorithm / code block: ‹ img_entropy_r… │  contrast normalised by brightness│
-│  fn params ...........: bins=64           │                                   │
-│  Max records .........: 5000              │ d⋆ = 0.246   Ω_ZS = 0.56714…      │
-│  Methodology .........: texture density   │ σ-face bands (J):                 │
-│                                           │   d⋆ ≤ J < 1        ½  causality  │
-│                                           │   1 ≤ J < 1/d⋆      1  Yang–Mills │
-│                                           │   J ≥ 1/d⋆ + Ω_ZS   ∞  force ext. │
-├──────────────────────────────────────────┴───────────────────────────────────┤
-│ F8 check   F9 preview   F10 build   Tab section   t tooltips   ▲ 1 warning F8 │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
-
-The **Cybersecurity** tab self‑identifies what the data is; the answers derive
-`classification` / `level` / `TLP` / `security.labels` live (shown in the
-sidebar), re‑derived authoritatively by the core on `add()`. It also carries the
-**auth‑provenance** table that ties each sensitive source to how it is
-authenticated:
-
-```
-│ This data / its output …: ▸[×]crypto_exploitable  [ ]exploit_code  [ ]…       │
-│ Attacker could build a w: [×] yes                                            │
-│ Derived classification                                                      │  ← sidebar:
-│ TLP marking (override) .: ‹  ›                                               │  dual-use · level 3 ·
-│ Embargo until (YYYY-MM-D: 2027-06-03                                         │  TLP:AMBER+STRICT ·
-│ Contact ORCID .........: 0000-0002-1825-0097                                 │  crypto-attack-vector
-│ ── Auth provenance bindings ──                                               │
-│ Source → provenance ...: [2 row(s)]  (↵ to edit)                            │
-│      s3://stpubdata/         institutional   MAST                            │
-│      /media/…/Datasets/      orcid-session                                   │
-```
-
-### Faults — handled, never fatal
-
-A malformed field, a contradictory choice, an unparseable `j_expr`, a
-`.ptorrent` that will not validate — none of it crashes the wizard. `F8` checks
-on demand; `F10` checks first and **errors block the write, warnings do not**:
-
-```
-┌ ✖ .ptorrent faults — cannot build ──────────────────────────────────────────┐
-│ ✖ [Dataset]        name           job name is empty                         │
-│ ✖ [Cybersecurity]  embargo_until  Level-3 dual-use requires an embargo date  │
-│ ▲ [Crawler]        j_expr_cols    j_expr uses columns not in j_expr_cols: c  │
-│ ▲ [Dataset]        seeds          seed 0 URL has no http(s):// scheme        │
-│                                                                             │
-│ → YYYY-MM-DD                                                                 │
-│ ↑↓ select fault    errors block the build — fix them                        │
-│            [ Fix selected ]   [ Dismiss ]                                    │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
-
-*Fix selected* jumps straight to the offending tab and field. Each bad row also
-carries a `✖` / `▲` marker; in **tooltip mode** (`t`) the field's faults appear
-in a popup anchored to it:
-
-```
-  j_expr .............: a / c   ⟶  a / c                                       │
-                       ┌──────────────────────────────────────────┐            │
-                       │ safe arithmetic over column names        │            │
-                       │ functions: sqrt abs log log10 exp max min│            │
-                       │ ▲ j_expr uses columns not in j_expr_cols │            │
-                       └──────────────────────────────────────────┘            │
-```
-
-### Settings ▸ Preferences
-
-`Settings ▸ Preferences` (or `p`) opens every user‑adjustable console setting.
-Text boxes, on/off toggles, and `‹cycle›` choices (radio‑equivalent) as
-appropriate. Persisted to `~/.config/ptorrent/gui.json`.
-
-```
-┌ PTorrent — Settings ─────────────────────────────────────────────────────────┐
-├──────────────────────────────────────────┬───────────────────────────────────┤
-│ Preferences                              │ Item Specific Help                │
-│  ── Notifications ──                     │ bell: terminal \a.  desktop:      │
-│  Enable notifications .: [×] yes          │ notify-send / kdialog popup.      │
-│  Channel .............: ‹ bell ›          │ both: ring and pop. off: neither  │
-│  · on job complete ...: [×] yes           │ (status line only).               │
-│  · on job error .....: [×] yes            │                                   │
-│  · on embargo lifted .: [×] yes           │                                   │
-│  · on access request .: [×] yes           │                                   │
-│  · on grant received .: [×] yes           │                                   │
-│  · on vote received ..: [ ] no            │                                   │
-│  · on phonebook stale : [ ] no            │                                   │
-│  ── Section alarms (heartbeats) ──        │                                   │
-│  Alarm rules .........: [1 rule(s)] (↵)   │                                   │
-│  ── Display ──                            │                                   │
-│  Theme ...............: ‹ bios-blue ›     │                                   │
-│  Help sidebar ........: ‹ auto ›          │                                   │
-│  Tooltips on by defaul: [ ] no            │                                   │
-│  Confirm on quit .....: [×] yes           │                                   │
-│  Unicode glyphs ......: ‹ auto ›          │                                   │
-│  ── Defaults for new .ptorrent ──         │                                   │
-│  Politeness delay (s) : 1.0               │                                   │
-│  User-Agent ..........: Mozilla/5.0 (com… │                                   │
-│  ── Paths ──                              │                                   │
-│  Output directory ....: .                 │                                   │
-│  Engine root .........: ~/.ptorrent       │                                   │
-│  Poll interval (s) ...: 1.0               │                                   │
-│  [ Reset all to defaults ]                │                                   │
-├──────────────────────────────────────────┴───────────────────────────────────┤
-│ ↑↓ move   ←→/↵ change   F10 save   Esc back                                  │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
-
-### Section alarms (heartbeats)
-
-User‑defined periodic / conditional alerts, evaluated against the live
-`snapshot()` while the shell is attached to an engine. The shipped rule
-**still‑alive ping** dings once every 3 hours for as long as any job is
-`RUNNING` — so a 12‑day download keeps reminding you it is still going. `↵` on
-*Alarm rules* opens the rule editor:
-
-```
-┌ Section alarms   a add · d delete · ↵ edit · Esc back ──────────────────────┐
-│ name                on   when                     every     action         │
-│ still-alive ping     yes  periodic_while_running   3h        bell           │
-│ 12-day crawl watch   yes  job_running_longer_than  6h        desktop        │
-│ error storm          yes  error_count_over         30m       desktop        │
-└────────────────────────────────────────────────────────────────────────────┘
-
-┌ alarm: still-alive ping   ↵ edit · Esc done ───────────────────────────────┐
-│ name            : still-alive ping                                         │
-│ enabled         : [×] yes                                                  │
-│ when            : ‹ periodic_while_running ›                               │
-│ every n         : 3                                                        │
-│ every unit      : ‹ hours ›                                                │
-│ threshold n     : 1                                                        │
-│ threshold unit  : ‹ hours ›                                                │
-│ error count     : 5                                                        │
-│ scope           : ‹ any_job ›     (any_job | each_job)                     │
-│ action          : ‹ bell ›        (bell | desktop | status)                │
-│ repeat          : [×] yes                                                  │
-│ when → ding every <interval> for as long as any/each job is RUNNING        │
-└────────────────────────────────────────────────────────────────────────────┘
-```
-
-`when` conditions: `periodic_while_running` · `job_running_longer_than` ·
-`job_idle_for` (progress not advancing) · `error_count_over` · `all_done`.
-`action` is `bell` (terminal `\a`), `desktop` (`notify-send` / `kdialog`), or
-`status` (status‑line only). `scope` fires for `any_job` or `each_job`.
-
-### Keys
-
-`F1` menu · `n` new · `o` open · `p` preferences · `q` quit. In the wizard:
-`Tab` / `1`–`4` section · `↑↓` fields · `←→` change · `↵` edit · `Space` toggle ·
-`s` sidebar · `t` tooltips · `F8` check · `F9` preview · `F10` build & save ·
-`Esc` back.
-
----
-
-## Dataset Phonebook
-
-A dynamically-current, cross-disciplinary index of *where* public datasets live —
-not the data. One `.ptorrent` of type `phonebook` per dataset, machine-readable,
-community-maintained, verified on a schedule. It is populated three ways:
-
-1. the manual seed catalogue — `wiki/dataset_phonebook_seed_list.md`, 400+ entries;
-2. meta-crawlers (Kaggle, HuggingFace, Zenodo, Figshare, data.gov, OpenAlex, …);
-3. **automatically** — every `add()` of any job checks its dataset into the
-   library (the "Alexandrian" intake). A peer that syncs the custody chain
-   rebuilds the whole phonebook.
-
-Advertising *yourself* as a live seed source for an entry is opt-in
-(`distribution.seed_listing`, default `off`).
-
----
-
-## Responsible Disclosure Open Protocol (RDOP)
-
-PTorrent carries a formally-specified protocol for coordinated disclosure of
-security findings made during research. The `.ptorrent` `security` block plus its
-`labels` sub-block normalise **TLP 2.0**, **STIX 2.1 data markings**, **CSAF**,
-**MITRE CWE / CAPEC / ATLAS**, and **CVSS / EPSS / SSVC** into one marking that
-rides every custody transaction and cannot be silently downgraded.
-
-- `CLASSIFY / NOTIFY / ACKNOWLEDGE / DISCLOSE` transaction sequence, ORCID-attributed
-- STIX 2.1 bundle auto-generated; TAXII 2.1 submission to CISA AIS
-- `embargo_until` enforced in `preflight` as a hard block — surfaced as `E_EMBARGO`
-- the "create new `.ptorrent`" wizard's cybersecurity step maps a researcher's
-  self-identification to `classification` / `level` / `labels`, re-checked
-  authoritatively by the core
-
-See [`wiki/Responsible-Disclosure-Protocol.md`](wiki/Responsible-Disclosure-Protocol.md),
-[`wiki/Security-Classification.md`](wiki/Security-Classification.md),
-[`wiki/Agency-Interface.md`](wiki/Agency-Interface.md).
-
-**We invite NIST and CISA to evaluate PTorrent as a machine-readable,
-ORCID-verified, provenance-tracked researcher disclosure intake channel.**
-
----
-
-## Contributing
+### 17.1 Contributing
 
 The bar is low and the scope is narrow.
 
 - **C:** the network gate, `Range:` resume, the `.peval` writer, more `tests/`
-- **Python:** meta-crawlers under a future `crawlers/`, `known_apis.json` entries,
-  evaluation `fn` reductions, the `ptorrentd` JSON-RPC transport, adapters
-  (FITS / HDF5 / TAP)
+- **Python:** meta-crawlers, `known_apis.json` entries, evaluation `fn` reductions, adapters (FITS / HDF5 / TAP)
 - **Protocol:** `.ptorrent` signing and checksums, a lightweight discovery tracker
-- **Curation:** new `phonebook` `.ptorrent` descriptors — simple JSON, lint-checked
+- **Curation:** new `phonebook` `.ptorrent` descriptors: simple JSON, lint-checked
 
-Fork, branch, add your name to `AUTHORS`, open a PR describing what and why. All
-contributions stay LGPL-3.0-or-later; original attribution is preserved.
-*Original code goes with style.*
+Fork, branch, add your name to `AUTHORS`, open a PR describing what and why. All contributions stay LGPL-3.0-or-later; original
+attribution is preserved. *Original code goes with style.*
 
-**Contact:** Cody Michael Allison — <the.wandering.god@gmail.com>
+**Contact:** Cody Michael Allison <the.wandering.god@gmail.com>
 
----
-
-## Related projects
+### 17.2 Related projects
 
 | Project | Description |
 |---------|-------------|
-| [VAPMIP](https://github.com/michaelrendier/VAPMIP) | Ptolemy LSHS engine — the primary consumer of PTorrent bin files |
+| [VAPMIP](https://github.com/michaelrendier/VAPMIP) | Ptolemy LSHS engine: the primary consumer of PTorrent bin files |
 | [Ainulindale](https://github.com/michaelrendier/Ainulindale) | The mathematical framework (σ-face constants d*, Ω_ZS) |
-| [ValaQuenta](https://github.com/michaelrendier/ValaQuenta) | Derivation engine — mathematics, physics, cosmology |
+| [ValaQuenta](https://github.com/michaelrendier/ValaQuenta) | Derivation engine: mathematics, physics, cosmology |
 
----
+### 17.3 Licence
 
-## License
+PTorrent is free software: you can redistribute it and/or modify it under the terms of the **GNU Lesser General Public License**
+as published by the Free Software Foundation, version 3 of the License, or (at your option) any later version.
 
-PTorrent is free software: you can redistribute it and/or modify it under the
-terms of the **GNU Lesser General Public License** as published by the Free
-Software Foundation, version 3 of the License, or (at your option) any later
-version.
+Distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY. See `COPYING` (GPL-3.0 base) and `COPYING.LESSER` (Lesser
+additional permissions), or <https://www.gnu.org/licenses/lgpl-3.0.html>.
 
-Distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY. See
-`COPYING` (GPL-3.0 base) and `COPYING.LESSER` (Lesser additional permissions),
-or <https://www.gnu.org/licenses/lgpl-3.0.html>.
+**Original author:** Cody Michael Allison. **Original code goes with style.** Attribution is non-negotiable.
 
-**Original author:** Cody Michael Allison <the.wandering.god@gmail.com>
-**Original code goes with style.** Attribution is non-negotiable.
+### 17.4 References
 
----
-
-## References
-
-- Cohen, B. (2003). *Incentives Build Robustness in BitTorrent.* — structural ancestor.
-- McMahan et al. (2017). *Communication-Efficient Learning of Deep Networks from
-  Decentralized Data.* AISTATS — the federated-learning paradigm PTorrent supersedes.
-- Li et al. (2014). *Scaling Distributed Machine Learning with the Parameter Server.*
-  OSDI — the architecture PTorrent replaces.
-- FIRST. *Traffic Light Protocol (TLP) 2.0.* — the handling label carried in `security.labels`.
-- OASIS. *STIX 2.1*, *CSAF 2.0.* — data markings and machine-readable advisories.
-- MITRE. *ATLAS* — adversarial-ML taxonomy for poisoned / adversarial datasets.
-- LMFDB Collaboration (2024); Baker et al. (2000) — sources of shipped example descriptors.
+- Cohen, B. (2003). *Incentives Build Robustness in BitTorrent.* Structural ancestor.
+- McMahan et al. (2017). *Communication-Efficient Learning of Deep Networks from Decentralized Data.* AISTATS. The federated-learning paradigm PTorrent supersedes.
+- Li et al. (2014). *Scaling Distributed Machine Learning with the Parameter Server.* OSDI. The architecture PTorrent replaces.
+- FIRST. *Traffic Light Protocol (TLP) 2.0.* The handling label carried in `security.labels`.
+- OASIS. *STIX 2.1*, *CSAF 2.0.* Data markings and machine-readable advisories.
+- MITRE. *ATLAS.* Adversarial-ML taxonomy for poisoned or adversarial datasets.
+- LMFDB Collaboration (2024); Baker et al. (2000). Sources of shipped example descriptors.
+- Transmission 4.0.5 (transmissionbt.com). The window layout of the web face follows its web client.
+- OWASP. Password Storage Cheat Sheet. The scrypt cost used for seed encryption (N = 2^17, r = 8, p = 1) is the floor named in `releases/web/ptorrentd/seedcrypt.py`; not independently re-checked against the current sheet.
