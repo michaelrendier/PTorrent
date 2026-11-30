@@ -536,7 +536,7 @@ class Engine:
             sha = sha256_bytes(body)
             for m in mods:
                 chunks = (body[i:i + _modules.CHUNK] for i in range(0, max(len(body), 1), _modules.CHUNK))
-                r = _modules.run_piece(m, chunks, url, scratch_root=self.roots.tmp_root)
+                r = _modules.run_piece(m, chunks, url, scratch_root=self.roots.tmp_root, size=len(body))
                 self._record_run(job_id, "in_situ", r)
                 runs.append(r)
             ins.append({"name": url, "bytes": len(body), "sha256": sha})
