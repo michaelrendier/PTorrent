@@ -283,3 +283,10 @@ def test_handoff_check_tool(tmp_path, capsys):
     finally:
         sys.stdin = sys_stdin
     assert rc == 0 and "CONFORMS" in capsys.readouterr().out
+
+
+def test_handoff_check_runs_a_relative_program_from_the_users_directory(tmp_path, monkeypatch):
+    from ptorrent_core import handoff_check as H
+    prog = tmp_path / "myprog.sh"; prog.write_text('#!/bin/sh\ncat >/dev/null\necho \'{"ok": 1}\'\n'); prog.chmod(0o755)
+    monkeypatch.chdir(tmp_path)
+    r = H.run_check(["./myprog.sh"], b"x", None, "json", 10); assert r["started"] and r["returncode"] == 0 and r["report"]["results"] == 1
