@@ -200,7 +200,7 @@ python3 -m ptorrent_gui --engine ~/.ptorrent       # --wizard opens File ▸ New
 
 | File | Purpose |
 |------|---------|
-| `ptorrentd.service` | a systemd **user** unit that keeps `ptorrentd` running (token in `~/.config/ptorrent/ptorrentd.token`, mode 600) |
+| `ptorrentd.service` | a systemd **user** unit that keeps `ptorrentd` running (token in `~/.config/ptorrent/ptorrentd.token`, mode 600; `Environment=PTOL_MAIL_FROM=…` makes introduction emails sendable) |
 | `ptorrent.conf` | Apache (loopback only) proxying `http://localhost/PTorrent/` to the daemon; Server-Sent Events unbuffered |
 | `python-sites.conf`, `pyhello_app.wsgi` | the general `mod_wsgi` pattern for other Python sites |
 

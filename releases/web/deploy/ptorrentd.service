@@ -3,6 +3,8 @@ Description=PTorrent ptorrentd (web-api dev server; Apache proxies http://localh
 After=network-online.target
 
 [Service]
+# The From address for introduction emails (PHP mail() -> sendmail). Bounces return here. Use an address your sendmail can send as; to relay through a provider, set Postfix relayhost.
+Environment=PTOL_MAIL_FROM=ptorrent@rendier-yoga.taild74f21.ts.net
 WorkingDirectory=/home/rendier/Projects/ThePlace/PTorrent/releases/web
 ExecStart=/home/rendier/Projects/ThePlace/PTorrent/.venv/bin/python -m ptorrentd --engine %h/.ptorrent-dev --port 8801 --allow-origin http://localhost --allow-origin http://127.0.0.1 --token-file %h/.config/ptorrent/ptorrentd.token --public-url http://localhost/PTorrent/
 Restart=on-failure
