@@ -320,6 +320,10 @@ class Api:
                     r = getattr(self.devices, a)(b.get("id"), me)
                     self.engine._emit("DEVICE_" + a.upper(), {"device": b.get("id"), "by": me}, None)
                     return {**r, "you": me}
+                if a == "primary":
+                    r = self.devices.set_primary(b.get("id") or "", me)
+                    self.engine._emit("DEVICE_PRIMARY", {"device": b.get("id") or "", "by": me}, None)
+                    return {**r, "you": me}
                 if a == "rename":
                     return {**self.devices.rename(b.get("id"), b.get("name"), me), "you": me}
                 if a == "advertise":

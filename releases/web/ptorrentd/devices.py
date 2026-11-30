@@ -112,7 +112,8 @@ class Devices:
                                "created": str(v.get("created", "")), "approved_by": str(v.get("approved_by", "")), "introduced_by": str(v.get("introduced_by", "")),
                                "last_seen": str(v.get("last_seen", "")), "last_ip": str(v.get("last_ip", ""))[:64], "token_sha256": str(v.get("token_sha256", ""))}
         return {"daemon_id": d.get("daemon_id") if isinstance(d.get("daemon_id"), str) and re.fullmatch(r"[0-9a-f]{16}", d.get("daemon_id", "")) else "",
-                "name": str(d.get("name", ""))[:60], "advertise": d.get("advertise") if isinstance(d.get("advertise"), str) else "", "devices": out}
+                "name": str(d.get("name", ""))[:60], "advertise": d.get("advertise") if isinstance(d.get("advertise"), str) else "", "devices": out,
+                "primary": d.get("primary") if isinstance(d.get("primary"), str) and d.get("primary") in out and out[d["primary"]]["status"] == "active" else ""}
 
     def _write(self, st: dict):
         os.makedirs(self.dir, mode=0o700, exist_ok=True)
@@ -139,7 +140,7 @@ class Devices:
     def listing(self) -> dict:
         st = self._read()
         order = {"pending": 0, "active": 1, "revoked": 2}
-        return {"daemon_id": st["daemon_id"], "advertise": st["advertise"],
+        return {"daemon_id": st["daemon_id"], "advertise": st["advertise"], "primary": st["primary"],
                 "devices": sorted((self._view(d) for d in st["devices"].values()), key=lambda d: (order[d["status"]], d["created"]))}
 
     def set_advertise(self, url) -> dict:
@@ -249,6 +250,20 @@ class Devices:
         if not d:
             raise DeviceError("no such device", 404)
         d["status"] = "revoked"; d["token_sha256"] = ""
+        self._write(st)
+        return self.listing()
+
+    def set_primary(self, device_id, by) -> dict:
+        """The account's primary machine (the profile's checkbox): exactly one active device, or none (``""``). A revoked device is never primary."""
+        self._need_trusted(by)
+        st = self._read()
+        if device_id:
+            d = st["devices"].get(device_id)
+            if not d:
+                raise DeviceError("no such device", 404)
+            if d["status"] != "active":
+                raise DeviceError("only an approved device can be the primary machine", 409)
+        st["primary"] = device_id or ""
         self._write(st)
         return self.listing()
 

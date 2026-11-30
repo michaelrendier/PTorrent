@@ -134,3 +134,22 @@ def test_public_address_detection_is_explicit_and_refuses_private_answers():
     def boom(u): raise OSError("no network")
     with pytest.raises(DeviceError) as e: D.detect_public_ip(fetch=boom)
     assert e.value.status == 502
+
+
+def test_primary_machine_is_one_approved_device_and_clears_when_revoked(dv):
+    d, c, tmp = dv
+    assert d.listing()["primary"] == ""
+    assert d.set_primary("host", "host")["primary"] == "host"
+    _, r = join(d, "Phone")
+    with pytest.raises(DeviceError) as e: d.set_primary(r["device_id"], "host")                 # pending: not allowed
+    assert e.value.status == 409
+    d.approve(r["device_id"], "host")
+    assert d.set_primary(r["device_id"], "host")["primary"] == r["device_id"]                   # exactly one: the host is no longer primary
+    assert Devices(str(tmp)).listing()["primary"] == r["device_id"]                              # kept across a restart
+    d.revoke(r["device_id"], "host"); assert d.listing()["primary"] == ""                        # a revoked device is never primary
+    assert d.set_primary("", "host")["primary"] == ""
+    for bad in ["nosuch"]:
+        with pytest.raises(DeviceError) as e: d.set_primary(bad, "host")
+        assert e.value.status == 404
+    with pytest.raises(DeviceError) as e: d.set_primary("host", "stranger")
+    assert e.value.status == 403

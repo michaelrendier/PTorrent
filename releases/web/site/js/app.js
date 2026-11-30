@@ -521,6 +521,20 @@ PAGES.users = {
 };
 
 
+// The primary-machine checkbox on the Profile page: the one machine the account treats as home (the daemon host here). Stored with the device list.
+async function primaryBox() {
+  let st; try { st = await api("devices_api"); } catch { return null; }
+  const host = st.devices.find((x) => x.id === "host"); if (!host) return null;
+  const box = h("input", { type: "checkbox", checked: st.primary === "host" ? "" : null, "aria-label": "primary machine" });
+  const other = st.primary && st.primary !== "host" ? st.devices.find((x) => x.id === st.primary) : null;
+  box.addEventListener("change", async () => {
+    try { await api("devices_api", { method: "POST", json: { action: "primary", id: box.checked ? "host" : "" } }); toast(box.checked ? `${host.name} is now your primary machine` : "no primary machine selected"); }
+    catch (e) { box.checked = !box.checked; toast(e.message, true); }
+  });
+  return h("div", { class: "pf-row", style: "margin:10px 0" }, h("label", {}, box, ` This machine (${host.name}) is my primary machine`),
+    h("div", { class: "note" }, other ? `Currently the primary machine is “${other.name}”; ticking this makes this machine primary instead.` : "The primary machine is the one that holds your files and runs the daemon your other devices talk to. One per account."));
+}
+
 // ── Devices: one account, many devices; each has its own long-lived credential and its own QR code; a trusted device approves a new one ──────────
 function devicesCard() {
   const box = h("div", {}), list = h("div", {}), qrbox = h("div", {});
@@ -535,13 +549,14 @@ function devicesCard() {
     list.replaceChildren(h("dl", { class: "kv" }, [["Daemon id", state.daemon_id], ["You are", byId[state.you] || state.you]].flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])),
       ...state.devices.map((d) => h("div", { class: "dlg-b", style: `border:1px solid var(--line);border-radius:6px;margin:6px 0;padding:8px;${d.status === "pending" ? "background:color-mix(in srgb,var(--warn) 22%,transparent)" : d.status === "revoked" ? "opacity:.55" : ""}` },
         h("b", {}, d.name), ` · ${d.kind} · `, span(d.status.toUpperCase(), d.status === "active" ? "tag-ok" : d.status === "pending" ? "st-QUEUED" : "st-ERROR"),
-        d.id === state.you ? " · this device" : "",
+        d.id === state.you ? " · this device" : "", d.id === state.primary ? span(" ★ PRIMARY", "tag-ok") : "",
         h("div", { class: "note" }, `introduced by ${byId[d.introduced_by] || d.introduced_by || "–"}${d.approved_by ? ", approved by " + (byId[d.approved_by] || d.approved_by) : ""} · requested ${when(d.created)}${d.last_ip ? " from " + d.last_ip : ""} · last seen ${when(d.last_seen)}`),
         h("div", { style: "display:flex;gap:6px;margin-top:4px;flex-wrap:wrap" },
           d.status === "pending" ? h("button", { onclick: async () => { if (await post({ action: "approve", id: d.id })) load(); } }, "Approve") : null,
           d.status === "pending" ? h("button", { onclick: async () => { if (await post({ action: "deny", id: d.id })) load(); } }, "Deny") : null,
           d.status === "active" && d.id !== "host" ? h("button", { onclick: async () => { if (confirm(`Revoke “${d.name}”? Its credential stops working at once.`) && await post({ action: "revoke", id: d.id })) load(); } }, "Revoke") : null,
           d.status !== "revoked" ? h("button", { onclick: async () => { const n = prompt("Device name", d.name); if (n && await post({ action: "rename", id: d.id, name: n })) load(); } }, "Rename") : null,
+          d.status === "active" && d.id !== state.primary ? h("button", { onclick: async () => { if (await post({ action: "primary", id: d.id })) load(); } }, "Make primary") : null,
           d.status === "active" ? h("button", { onclick: () => invite(d.id) }, "QR from this device…") : null))));
     if (document.activeElement !== adv) adv.value = state.advertise || adv.value;
   };
@@ -656,6 +671,7 @@ PAGES.profile = {
           row("emails", "Email(s)", d.emails.join(", ")),
           row("social", "Social / links", d.social.length ? h("span", {}, d.social.map((u) => h("div", {}, h("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, u)))) : ""),
           row("bio", "About", d.bio)),                                  // h() flattens its children: no .flat() here (it threw on a DOM element)
+        await primaryBox(),
         h("div", { class: "note gap" }, "This profile is stored only on this device (", span("~/.ptorrent/profile.settings", "mono"), " and the picture beside it (",span("~/.ptorrent/avatar.*", "mono"),")", "). Peers see the shared fields while this node is online and seeding; there is no account and no password. Public preview: ",
           h("a", { href: "#", onclick: async (e) => { e.preventDefault(); toast(JSON.stringify(await api("profile_public"))); } }, "what peers see")),
         h("div", { class: "note" }, d.updated ? `Last saved ${d.updated}` : "Not saved yet."))));
@@ -694,6 +710,7 @@ PAGES.profile = {
         h("div", { class: "note" }, "Shown as a circle. The page crops it to a centred 256 px square before it is saved."))),
       row("name", "Name"), row("discipline", "Discipline(s)"), row("institution", "Institution"), row("country", "Country (the rules of your country apply to cybersecurity seeds)"), row("orcid", "ORCID"),
       row("emails", "Email(s)"), row("social", "Social media / links"), row("bio", "About"),
+      await primaryBox(),
       h("div", { class: "note" }, "“share” = peers may see this field while you are online and seeding. Email addresses start unshared."),
       h("div", { style: "display:flex;gap:8px;margin:12px 0" },
         h("button", { onclick: save }, "Save / update current profile"),
