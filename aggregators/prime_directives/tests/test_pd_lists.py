@@ -166,3 +166,28 @@ def test_assemble_writes_valid_split_capped_denied_ptorrents(store, tmp_path):
     pd1 = {s["url"] for s in json.load(open(f"{out}/pd1_foundations.ptorrent"))["crawl"]["seeds"]}
     pd2 = {s["url"] for s in json.load(open(f"{out}/pd2_meaning.ptorrent"))["crawl"]["seeds"]}
     assert not (pd1 & pd2)
+
+
+def test_submit_adds_new_jobs_only_and_never_prints_the_token(store, tmp_path, monkeypatch, capsys):
+    out = tmp_path / "out"; out.mkdir()
+    for n in ("pd1_foundations", "pd2_meaning", "pd3_war_001"):
+        (out / f"{n}.ptorrent").write_text(json.dumps({"name": f"Job {n}", "crawl": {"seeds": [{"tag": "T", "url": "https://x.example/"}]}}))
+    tok = tmp_path / "tok"; tok.write_text("SECRET-TOKEN\n")
+    calls = []
+    class R:
+        def __init__(self, body): self.body = body
+        def read(self): return json.dumps({"result": self.body}).encode()
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    def fake_urlopen(req, timeout=0):
+        b = json.loads(req.data); calls.append((b["method"], b["params"], req.headers["X-pTorrent-token"] if "X-pTorrent-token" in req.headers else req.get_header("X-ptorrent-token")))
+        return R({"jobs": [{"name": "Job pd2_meaning"}]} if b["method"] == "snapshot" else {"job_id": "j" + str(len(calls))})
+    monkeypatch.setattr(pd_lists.urllib.request, "urlopen", fake_urlopen)
+    lines = []
+    added = pd_lists.submit(store, str(out), "http://127.0.0.1:8801", str(tok), True, log=lines.append)
+    assert added == ["pd1_foundations.ptorrent", "pd3_war_001.ptorrent"]                       # pd2 was already a job: not duplicated
+    adds = [c for c in calls if c[0] == "add"]
+    assert len(adds) == 2 and all(c[1]["start"] is True and c[2] == "SECRET-TOKEN" for c in adds)
+    assert "SECRET-TOKEN" not in " ".join(lines)                                               # the token is used, never logged
+    calls.clear()
+    assert pd_lists.submit(store, str(out), "http://127.0.0.1:8801", str(tok), False, only={"pd3_war_001"}, log=lambda m: None) == ["pd3_war_001.ptorrent"]

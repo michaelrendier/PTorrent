@@ -282,6 +282,34 @@ def assemble(store, out_dir, part_size=None, pd1_cap=None, pd2_cap=None, validat
     return summary
 
 
+def submit(store, out_dir, web, token_file, start, only=None, log=print):
+    """Add the assembled .ptorrent files to the web API (a running ptorrentd) as jobs, and start them if ``start``. A job with the same name is left alone (not duplicated, not replaced).
+    ``web`` is the daemon's address, ``token_file`` the file holding its session token (read here, never printed or stored); ``only`` limits it to those file stems."""
+    with open(os.path.expanduser(token_file), encoding="utf-8") as f:
+        token = f.read().strip()
+    def rpc(method, params):
+        req = urllib.request.Request(web.rstrip("/") + "/api/rpc", method="POST", data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(),
+                                     headers={"Content-Type": "application/json", "X-PTorrent-Token": token, "Origin": web.rstrip("/")})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            body = json.loads(r.read())
+        if body.get("error"):
+            raise RuntimeError(body["error"].get("message", "rpc error"))
+        return body["result"]
+    have = {j["name"] for j in rpc("snapshot", {})["jobs"]}
+    added = []
+    for fn in sorted(os.listdir(out_dir)):
+        stem = fn[:-len(".ptorrent")] if fn.endswith(".ptorrent") else None
+        if not stem or (only and stem not in only):
+            continue
+        with open(os.path.join(out_dir, fn), encoding="utf-8") as f:
+            doc = json.load(f)
+        if doc["name"] in have:
+            log(f"  {fn}: already a job ({doc['name']}); left as it is"); continue
+        r = rpc("add", {"ptorrent": doc, "start": bool(start)})
+        added.append(fn); log(f"  {fn}: added as job {r.get('job_id')}{' and started' if start else ''} ({len(doc['crawl']['seeds']):,} seeds)")
+    return added
+
+
 def status(store, log=print):
     h, ex, cats, ver = store.load("harvest.json", {"pages": {}}), store.load("expand.json", {}), store.load("categories.json", {}), store.load("verified.json", {})
     filt = store.load("filtered.json", {})
@@ -326,13 +354,16 @@ def import_old(store, src, log=print):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="pd_lists", description=__doc__.split("\n\n")[0])
-    ap.add_argument("cmd", choices=["build", "update", "status", "assemble", "import"])
+    ap.add_argument("cmd", choices=["build", "update", "status", "assemble", "import", "submit"])
     ap.add_argument("src", nargs="?", help="import: the directory holding the older files")
     ap.add_argument("--data", default=DATA)
     ap.add_argument("--max-age-days", type=float, default=30.0, help="update: re-fetch pages and categories older than this (default 30)")
     ap.add_argument("--depth", type=int, default=3, help="category tree depth (default 3)")
     ap.add_argument("--cat-cap", type=int, default=3000, help="at most this many categories (default 3000; at 5 s each that is about 4 hours)")
     ap.add_argument("--part-size", type=int, default=sources.PART_SIZE)
+    ap.add_argument("--submit", metavar="URL", default="", help="after assembling, add the .ptorrent files to this web API as jobs (for example http://127.0.0.1:8801); PD I and II right after `expand`, PD III at the end")
+    ap.add_argument("--token-file", default="~/.config/ptorrent/ptorrentd.token", help="the daemon's session token file (default: the systemd service's)")
+    ap.add_argument("--start", action="store_true", help="with --submit: start the jobs as well as adding them")
     ap.add_argument("--skip", default="", help="comma list of steps to skip: lists,expand,categories,catfilter,verify")
     a = ap.parse_args(argv)
     store, skip = Store(a.data), set(filter(None, a.skip.split(",")))
@@ -341,17 +372,24 @@ def main(argv=None):
         return status(store)
     if a.cmd == "import":
         return import_old(store, os.path.expanduser(a.src or "."))
+    if a.cmd == "assemble":                                        # reads files that are written atomically and writes atomically: safe beside a running build
+        return assemble(store, store.path("out"), a.part_size, log=log)
+    if a.cmd == "submit":
+        return submit(store, store.path("out"), a.submit or "http://127.0.0.1:8801", a.token_file, a.start, log=log)
     with Lock(store):
-        if a.cmd == "assemble":
-            return assemble(store, store.path("out"), a.part_size, log=log)
         age = None if a.cmd == "build" else a.max_age_days
-        for name, fn in (("lists", lambda: step_lists(store, age, log)), ("expand", lambda: step_expand(store, age, log)),
+        for name, fn in (("expand", lambda: step_expand(store, age, log)), ("lists", lambda: step_lists(store, age, log)),
                          ("categories", lambda: step_categories(store, age, a.depth, a.cat_cap, log)), ("catfilter", lambda: step_catfilter(store, log)),
                          ("verify", lambda: step_verify(store, age, log))):
             if name in skip:
                 continue
             log(f"step {name}"); fn()
+            if name == "expand" and a.submit:                    # PD I and PD II are small and complete after `expand`: they start running now, not hours from now
+                assemble(store, store.path("out"), a.part_size, log=log)
+                submit(store, store.path("out"), a.submit, a.token_file, a.start, only={"pd1_foundations", "pd2_meaning"}, log=log)
         log("step assemble"); assemble(store, store.path("out"), a.part_size, log=log)
+        if a.submit:
+            log("step submit"); submit(store, store.path("out"), a.submit, a.token_file, a.start, log=log)
         log("done")
 
 
