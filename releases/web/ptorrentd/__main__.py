@@ -25,6 +25,9 @@ def main(argv=None):
     ap.add_argument("--keep-token", action="store_true", help="reuse the token in --token-file across restarts (if the file is yours, mode 600 and well formed) instead of making a new one each start")
     ap.add_argument("--ptorrent-dir", default="", help="the .ptorrent library directory the page can list, open and save into (default <engine>/ptorrents)")
     ap.add_argument("--download-dir", default="~/Downloads/PTorrent", help="the default folder for a job's files (the 'save where' default; each job remembers its own)")
+    ap.add_argument("--phonebook-interval", type=int, default=900, help="seconds between the daemon's regular phonebook re-verification passes (default 900 = 15 min; 0 = off)")
+    ap.add_argument("--phonebook-batch", type=int, default=20, help="entries verified per pass (default 20: never-verified first, then the oldest)")
+    ap.add_argument("--phonebook-max-age-days", type=int, default=7, help="an entry is due for re-verification after this many days (default 7)")
     ap.add_argument("--public-url", help="the URL the page is reached at, if not http://127.0.0.1:PORT/ (e.g. http://localhost/PTorrent/)")
     a = ap.parse_args(argv)
     eng = os.path.expanduser(a.engine)
@@ -35,7 +38,8 @@ def main(argv=None):
     allowed = list(auth.DEFAULT_ALLOWED_ORIGINS) + list(a.allow_origin)        # a list: listening on the tailnet adds that page's origin
     configure_server(a.port, a.threads)
     redirect = (a.public_url or "").rstrip("/")           # ORCID matches the registered redirect exactly: no trailing slash
-    build_app(a.engine, a.port, token, allowed=allowed, orcid_redirect=redirect if redirect.startswith("https://") else "", ptorrent_dir=a.ptorrent_dir, download_dir=a.download_dir)
+    build_app(a.engine, a.port, token, allowed=allowed, orcid_redirect=redirect if redirect.startswith("https://") else "", ptorrent_dir=a.ptorrent_dir, download_dir=a.download_dir,
+              phonebook_interval=a.phonebook_interval, phonebook_batch=a.phonebook_batch, phonebook_max_age_days=a.phonebook_max_age_days)
     cherrypy.engine.start()
     from . import wizard as _wiz
     tn = _wiz.listen_on_tailnet(a.engine, a.port, a.threads, allowed)

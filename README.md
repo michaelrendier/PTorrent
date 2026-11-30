@@ -433,10 +433,24 @@ version); every grant requires a recorded acknowledgement. Implementation: `core
 
 ### 10.4 The Dataset Phonebook
 
-An index of *where* public datasets live, not the data. **It updates when something triggers it, not on a clock:**
+An index of *where* public datasets live, not the data. **The daemon re-verifies it on a regular schedule, and it also changes when something triggers it:**
 
 | Part | How it changes | Constant or periodic? |
 |------|----------------|-----------------------|
+| Verification (`LIVE` / `DEAD`, with the date) | **the daemon, by itself**: every 15 minutes it verifies up to 20 entries that were never verified, have status `UNKNOWN`, or were last verified 7 or more days ago (never-verified first, then the oldest). Each is one HEAD request (8 s timeout) recorded as a custody-chain transaction. **Verify now** / **Verify all** in the Phonebook page do the same on demand | periodic (default every 900 s) |
+| An entry in the engine's phonebook | created when any job is added (`add()` checks its dataset in) | on that event only |
+| `wiki/dataset_phonebook_seed_list.md` (the 400+ entry catalogue) and the example `.ptorrent` files in `ptorrents/` | edited by hand (the list was last changed 2026-06-02) | no |
+| The page's job list, events and counts | pushed to the browser as server-sent events | constant, while the page is open |
+| Automatic evaluation triggers | checked by the daemon every 30 s | periodic |
+
+The schedule is set with `--phonebook-interval SECONDS` (0 switches it off), `--phonebook-batch N` and `--phonebook-max-age-days N` (§12.1); the Phonebook page shows
+when the last pass ran and how many entries are due, and `/api/phonebook_schedule` reports the same. At 20 entries per 15 minutes a 400-entry phonebook is fully re-checked in
+about two days, and no host is hit in a burst. Implementation: `releases/web/ptorrentd/phonebook_refresh.py` (the core is unchanged).
+
+Meta-crawlers (Kaggle, HuggingFace, Zenodo, Figshare, data.gov and others) and the peer sync that rebuilds a phonebook from the custody chain are **planned, not built**
+(see `TODO.md`). Advertising *yourself* as a live seed source for an entry is opt-in (`distribution.seed_listing`, default `off`).
+
+------|----------------|-----------------------|
 | An entry in the engine's phonebook | created when any job is added (`add()` checks its dataset in) | on that event only |
 | Verification (`LIVE` / `DEAD`, with the date) | **Verify now** / **Verify all** in the Phonebook page (`phonebook_verify`): one HEAD request per entry, 8 s timeout, in sequence; each result is a custody-chain transaction | manual only; nothing re-verifies by itself |
 | `wiki/dataset_phonebook_seed_list.md` (the 400+ entry catalogue) and the example `.ptorrent` files in `ptorrents/` | edited by hand (the list was last changed 2026-06-02) | no |
@@ -504,6 +518,9 @@ Never put these in a `.ptorrent` file, a repository or a URL.
 | `--keep-token` | off | reuse the token in `--token-file` across restarts |
 | `--ptorrent-dir DIR` | `<engine>/ptorrents` | the `.ptorrent` library the page can list and save into |
 | `--download-dir DIR` | `~/Downloads/PTorrent` | default folder for a job's files |
+| `--phonebook-interval SECONDS` | `900` | seconds between the daemon's regular phonebook re-verification passes; `0` = off |
+| `--phonebook-batch N` | `20` | entries verified per pass (never-verified first, then the oldest) |
+| `--phonebook-max-age-days N` | `7` | an entry is due for re-verification after this many days |
 | `--public-url URL` | | the address the page is reached at if not `http://127.0.0.1:PORT/` |
 
 ### 12.2 `ptorrent_gui`
@@ -515,7 +532,7 @@ Never put these in a `.ptorrent` file, a repository or a URL.
 All calls need the session token (`X-PTorrent-Token`) and an allowed `Origin`. JSON-RPC 2.0 is at `/api/rpc`; its methods are the
 `Engine` verbs of `core/python/ptorrent_core/schema/v1.json`. Server-sent events are at `/api/events` (event id = sequence number;
 a reconnect replays). Other endpoints: `/api/downloads_status`, `/api/library_list`, `/api/library_file`, `/api/evaluate_api`,
-`/api/seed_crypt`, `/api/settings_file`, `/api/introductions_api`, `/api/profile`, `/api/profile_public`, `/api/orcid_*`,
+`/api/seed_crypt`, `/api/settings_file`, `/api/introductions_api`, `/api/phonebook_schedule`, `/api/profile`, `/api/profile_public`, `/api/orcid_*`,
 `/api/devices_api`, `/api/files/<hash>` (answers `Range`), `/api/selfcheck`. Each one's behaviour is in the docstring of its method
 in `releases/web/ptorrentd/app.py`.
 

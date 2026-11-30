@@ -13,6 +13,7 @@ Each release is a foundational inclusion — full version increment.
 - **Introductions**: when a seed is downloaded between researchers, an outbox message introduces them (consent-checked); sent by `mail/send_outbox.php` through PHP `mail()` to the system `sendmail` (Postfix, send-only).
 - **Help & getting started** page, a one-line help strip on every page, tooltips.
 - **Background seal**: the Pharos Interface seal (resting and mouseover states) in one SVG, sized in percentages of the browser window's height behind every page; glass panels.
+- **Regular phonebook update**: the daemon re-verifies due phonebook entries by itself (default every 15 min, 20 per pass, due after 7 days; `--phonebook-interval/-batch/-max-age-days`); the Phonebook page shows the schedule; `/api/phonebook_schedule`.
 - **README rewritten as a software manual**; the curses screens moved verbatim to `releases/curses/README.md`.
 
 ---

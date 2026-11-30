@@ -582,3 +582,11 @@ def test_introductions_are_behind_a_verified_orcid(server, monkeypatch):
         assert st == 400 and "mailer is not ready" in json.loads(raw)["detail"]                 # past the ORCID gate; stops at the mailer (no PTOL_MAIL_FROM in the test env)
     finally:
         eng.identity._id = saved
+
+
+def test_phonebook_schedule_endpoint(server):
+    st, _, raw = http(server, "/api/phonebook_schedule")
+    j = json.loads(raw)
+    assert st == 200 and j["enabled"] is True and j["interval_seconds"] == 900 and j["batch"] == 20 and j["max_age_days"] == 7 and "due" in j
+    assert http(server, "/api/phonebook_schedule", {"nothing": 1})[0] == 400
+    assert http(server, "/api/phonebook_schedule", token=False)[0] in (401, 403)             # behind the session token like every /api call

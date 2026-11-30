@@ -479,9 +479,9 @@ fields tied to ORCID; introductions outbox sent through PHP `mail()` -> sendmail
 - [ ] Settings page: SMTP/mail readiness panel (`/api/introductions_api` already reports `mail.problems`)
 
 **Phonebook freshness (found 2026-11-30 while answering "does it update constantly or periodically?")**
-- [ ] Scheduled re-verification: today `phonebook_verify` runs only when someone presses Verify now / Verify all; nothing re-checks on a timer (a background task, per-host politeness, and a staleness age would be needed)
+- [x] Scheduled re-verification (2026-11-30): the daemon verifies due entries every 15 min (`ptorrentd/phonebook_refresh.py`). Still open: per-host politeness across entries that share a host, and a settings page control for the interval
 - [ ] `STALE` is unreachable: `urllib.request.urlopen` raises on any HTTP 4xx/5xx, so `engine.py` `phonebook_verify` records those as `DEAD`; the `status < 400 ... else "STALE"` branch never runs. Decide what STALE means (for example: last verified more than N days ago) and implement it
-- [ ] `phonebook_verify("all")` runs synchronously in the request (8 s timeout each; 400+ entries would take about an hour): make it a background job with progress
+- [ ] The manual `phonebook_verify("all")` runs synchronously in the request (8 s timeout each; 400+ entries would take about an hour): make it a background job with progress
 - [ ] The seed-list catalogue (`wiki/dataset_phonebook_seed_list.md`) is not converted to `phonebook` `.ptorrent` files yet
 
 **Known core issues found while building the face**

@@ -449,7 +449,7 @@ PAGES.phonebook = {
   async mount(main) {
     const q = h("input", { type: "search", placeholder: "⌕ search the phonebook…" });
     const apiOnly = h("input", { type: "checkbox" }), dumpOnly = h("input", { type: "checkbox" });
-    const count = span("", "count");
+    const count = span("", "count"), sched = span("", "count");
     const cols = "minmax(260px,2fr) 170px 60px 60px 90px 110px 90px 80px 60px";
     const t = table(["Name", "Domain", "API", "Dump", "Size GB", "Verified", "Status", "TLP", "Seen"], "pbcols", (e) => [
       span(e.name), span((e.domain_tags || []).join(" ")), span(e.api && Object.keys(e.api).length ? "yes" : "–"),
@@ -469,8 +469,12 @@ PAGES.phonebook = {
     dragSplit(gutter, top, bottom);
     main.replaceChildren(h("section", { class: "page" },
       h("div", { class: "filterbar" }, q, h("label", {}, apiOnly, " has API"), h("label", {}, dumpOnly, " has dump"),
-        h("button", { onclick: () => act("phonebook_verify", { key: "all" }, "verifying all") }, "Verify all"), span("", "grow"), count),
+        h("button", { onclick: () => act("phonebook_verify", { key: "all" }, "verifying all") }, "Verify all"), span("", "grow"), sched, count),
       h("div", { class: "split" }, top, gutter, bottom)));
+    api("phonebook_schedule").then((x) => {                       // the daemon re-verifies the phonebook by itself (ptorrentd/phonebook_refresh.py)
+      sched.textContent = x.enabled ? `auto-verify every ${Math.round(x.interval_seconds / 60)} min · ${x.due} due · last pass ${x.last_run ? fmtTs(x.last_run) : "not yet"}` : "auto-verify is off";
+      sched.title = x.enabled ? `Every ${x.interval_seconds} s the daemon verifies up to ${x.batch} entries that were never verified or were last verified more than ${x.max_age_days} days ago (never-verified first, then the oldest). ${x.checked_total} checked since the daemon started.${x.last_error ? " Last error: " + x.last_error : ""}` : "Start ptorrentd without --phonebook-interval 0 to turn it on";
+    }).catch(() => {});
     const run = async () => {
       const p = { q: q.value }; if (apiOnly.checked) p.api = true; if (dumpOnly.checked) p.dump = true;
       const rows = await rpc("phonebook_search", p).catch((e) => { toast(e.message, true); return []; });

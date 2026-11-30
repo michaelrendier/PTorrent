@@ -27,6 +27,7 @@ from .downloads import Downloads, DownloadsError, EvalError, Evaluation
 from .seedcrypt import SeedCrypt, SeedCryptError
 from .settings import Settings, SettingsError
 from .introductions import IntroError, Introductions
+from .phonebook_refresh import PhonebookRefresher
 from .library import Library, LibraryError
 from .orcid_login import OrcidError, OrcidLogin
 from .profile import Profile, ProfileError
@@ -119,8 +120,9 @@ def _json_error_page(status, message, traceback, version):
 class Api:
     """``/api``: guarded by the session token and the Origin allowlist (see :func:`guard`)."""
 
-    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None, downloads=None, devices=None, totp=None, wizard=None, evaluation=None, seedcrypt=None, settings=None, intros=None):
+    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None, downloads=None, devices=None, totp=None, wizard=None, evaluation=None, seedcrypt=None, settings=None, intros=None, refresher=None):
         self.engine = engine
+        self.refresher = refresher
         self.intros = intros
         self.settings = settings
         self.seedcrypt = seedcrypt
@@ -528,6 +530,23 @@ class Api:
 
     @cherrypy.expose
     @cherrypy.tools.json_out()
+    def phonebook_schedule(self, **_):
+        """``GET`` the regular phonebook re-verification the daemon runs (interval, batch, max age, entries due now, last run). ``POST {run_now: true}`` run one pass now (in the background)."""
+        m = cherrypy.request.method
+        if m == "GET":
+            return self.refresher.status()
+        if m == "POST":
+            b = self._json_body()
+            if isinstance(b, dict) and b.get("run_now") is True:
+                if not self.refresher.interval > 0:
+                    raise cherrypy.HTTPError(409, "the schedule is switched off (--phonebook-interval 0)")
+                threading.Thread(target=self.refresher.tick, name="pt-phonebook-refresh", daemon=True).start()
+                return {"started": True}
+            raise cherrypy.HTTPError(400, "{run_now: true} is required")
+        raise cherrypy.HTTPError(405, "GET or POST")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
     def introductions_api(self, **_):
         """BEHIND ORCID (Cody 2026-11-30): the outbox holds other researchers' email addresses and sending mail speaks for this node's owner, so both need this node's ORCID to be VERIFIED
         (Users & identity). ``GET`` the mailer's readiness always, and the introductions (queued, sent, skipped with the reason) only when verified; ``POST {send: id}`` send a queued one through
@@ -670,7 +689,8 @@ class Root:
 
 
 def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, allowed=auth.DEFAULT_ALLOWED_ORIGINS,
-              orcid_redirect: str = "", ptorrent_dir: str = "", download_dir: str = ""):
+              orcid_redirect: str = "", ptorrent_dir: str = "", download_dir: str = "",
+              phonebook_interval: int = 900, phonebook_batch: int = 20, phonebook_max_age_days: int = 7):
     """Create the Engine and mount the app on the CherryPy tree (the caller starts the engine bus).
 
     :param engine_dir: the Engine's base directory (the host injects every filesystem root)
@@ -678,6 +698,7 @@ def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, 
     :param token: the session token every ``/api`` request must present
     :param ptorrent_dir: the .ptorrent library directory (default ``<engine>/ptorrents``); overwritten files are kept in ``<engine>/ptorrent-history``
     :param download_dir: the default folder for a job's files (the "save where" default); each job remembers its own
+    :param phonebook_interval: seconds between regular phonebook re-verification passes (0 = off); ``phonebook_batch`` entries per pass, an entry is due after ``phonebook_max_age_days`` days
     :param orcid_redirect: the default ORCID redirect URI (https, exactly as registered at ORCID); Settings can override it
     :returns: ``(engine, app)``
     """
@@ -693,7 +714,12 @@ def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, 
     task = cherrypy.process.plugins.BackgroundTask(30, lambda: evaluation.autorun_once())      # the automatic trigger, checked every 30 s while the daemon runs
     cherrypy.engine.subscribe("start", task.start)
     cherrypy.engine.subscribe("stop", task.cancel)
-    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), library, downloads, devices, totp, wizard, evaluation, SeedCrypt(downloads, engine), Settings(engine_dir), Introductions(engine_dir))
+    refresher = PhonebookRefresher(engine, interval=phonebook_interval, batch=phonebook_batch, max_age_days=phonebook_max_age_days)
+    if refresher.interval > 0:                                      # the regular phonebook update: a background task in the daemon, one pass every `interval` seconds
+        ptask = cherrypy.process.plugins.BackgroundTask(refresher.interval, refresher.tick)
+        cherrypy.engine.subscribe("start", ptask.start)
+        cherrypy.engine.subscribe("stop", ptask.cancel)
+    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), library, downloads, devices, totp, wizard, evaluation, SeedCrypt(downloads, engine), Settings(engine_dir), Introductions(engine_dir), refresher)
     own = f"http://127.0.0.1:{port}"
     cherrypy.tools.ptorrent_guard = cherrypy.Tool("before_handler", guard(token, own, allowed, devices), priority=20)
     conf = {
