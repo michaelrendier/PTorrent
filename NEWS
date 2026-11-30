@@ -1,6 +1,16 @@
 PTorrent — What's New
 ======================
 
+Web face (2026-11-30)
+---------------------
+
+The browser face can now encrypt a seed from the queue's right-click menu, keeps
+its settings in ~/.ptorrent/ptorrent.settings (with a default copy), offers four
+themes, ties contact details to a verified ORCID, and can introduce two
+researchers by email when one downloads a seed from the other (sent through
+PHP mail() and the system sendmail). A Help & getting started page and a
+background seal were added, and the README is now a software manual.
+
 Version 2.0 (2026-05-30)
 --------------------------
 

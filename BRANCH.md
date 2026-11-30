@@ -9,3 +9,6 @@ PTorrent keeps one branch per user interface (and, later, one per operating syst
 **Boundaries.** Changes to `core/`, `spec/` or the `.ptorrent` format go to `main` first and are merged into the UI branches, never forked here. The branch is merged to `main` only when its owner says so.
 
 **People.** Written by Yoga Claude on the Yoga laptop; Carbon Claude (the primary session) answers questions and reviews. Sibling branches: `curses-ui`, `android` (directory `android/` on `main` today), then one per OS.
+
+**Status (2026-11-30).** The web face is a working draft. Open items are in `TODO.md` under "Web face". This branch also carries core and spec changes (evaluator modules, disclosure, jurisdiction, handoff) that were made here and on `main` in parallel; with the owner's ruling of 2026-11-30 they are merged into `main` together with this branch.
+

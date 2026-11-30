@@ -4,6 +4,19 @@ Each release is a foundational inclusion — full version increment.
 
 ---
 
+## Web face — 2026-11-30 (branch `web-api`)
+
+- **Queue right-click menu** (Start, Pause/Resume, Stop, Encrypt/Decrypt seed, Set location, Remove).
+- **Seed encryption at rest**: AES-256-GCM in 1 MiB chunks, a fresh key per file wrapped by scrypt(passphrase), `<name>.ptenc`; the plain file is removed only after a verified round trip; events carry hashes, never the passphrase. `ptorrentd/seedcrypt.py`, `/api/seed_crypt`.
+- **Settings file** `~/.ptorrent/ptorrent.settings` with `ptorrent.settings.default` kept beside it (restored if deleted; a damaged file is kept aside). Themes: Red & Blue, Darker Blue, Darker Red, Light.
+- **Contact details tied to ORCID**: email required; school mailbox and phone optional; never public; `Profile.verified_view()` for a verified-ORCID viewer.
+- **Introductions**: when a seed is downloaded between researchers, an outbox message introduces them (consent-checked); sent by `mail/send_outbox.php` through PHP `mail()` to the system `sendmail` (Postfix, send-only).
+- **Help & getting started** page, a one-line help strip on every page, tooltips.
+- **Background seal**: the Pharos Interface seal (resting and mouseover states) in one SVG, sized in percentages of the browser window's height behind every page; glass panels.
+- **README rewritten as a software manual**; the curses screens moved verbatim to `releases/curses/README.md`.
+
+---
+
 ## v8.0 — 2026-06-17
 
 ### In-Situ σ-Face Evaluator

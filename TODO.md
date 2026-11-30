@@ -455,3 +455,35 @@ step itself.*
       is about the bytes themselves (does curl/download-time scanning
       catch an actual RAT/malware payload), not about who's allowed to see
       classified research content.
+
+---
+
+## Web face (`releases/web`, branch `web-api`) — open items, 2026-11-30
+
+Built and tested (283 web tests): right-click queue menu; seed encryption (AES-256-GCM, `.ptenc`); `~/.ptorrent/ptorrent.settings` + default copy; four themes; contact
+fields tied to ORCID; introductions outbox sent through PHP `mail()` -> sendmail; Help page; background seal. What is NOT done or NOT verified:
+
+**Unverified**
+- [ ] Headless-browser test of the right-click menu, the encrypt/decrypt dialog and the profile contact fields (today only the JavaScript syntax was checked)
+- [ ] ORCID sign-in end to end (needs a Public API client id and secret in Settings)
+- [ ] Chrome Private Network Access from the https Pages origin (already noted in `releases/web/README.md`)
+- [ ] Postfix deliveries to external addresses (only local delivery was tested; a home connection is often rejected, so a `relayhost` may be needed)
+- [ ] The live service on localhost must be restarted (`systemctl --user restart ptorrentd`) and `PTOL_MAIL_FROM` set in its unit; then re-probe `/api/settings_file`, `/api/seed_crypt`, `/api/introductions_api`
+
+**Not built**
+- [ ] Window decorations "PTorrent: Ptolemy Seeder" (title tabs redrawn as SVG from `Ptolemy2/Pharos/Interface.py` `title()`), Ghost in the Shell styling
+- [ ] What the background seal does on mouseover (decision pending); `create.html` (framed) still has an opaque background so the seal does not show behind it
+- [ ] Node-to-node serving: serve `Profile.verified_view()` to a verified-ORCID peer; the trigger that queues an introduction when a seed is downloaded from another researcher
+- [ ] Encryption in the core: `RED` forces encrypt-at-rest, decrypt on grant, ciphertext in the seeding path (core and spec work; only the web layer has it today)
+- [ ] Introductions for other notifications (access request, grant, job finished) through the same outbox and `send_outbox.php`
+- [ ] Settings page: SMTP/mail readiness panel (`/api/introductions_api` already reports `mail.problems`)
+
+**Known core issues found while building the face**
+- [ ] No list-of-artifacts query in the core (Seeding only finds artifacts a job names)
+- [ ] Preflight blocks jobs with "[charging] job requires the device to be charging" on a laptop on battery (a phone-era rule)
+- [ ] `core.build` ignores the curses crawler fields (resolution, max_pages, delay, UA, ...)
+
+**Documentation**
+- [ ] ContextPlease: confirm the `claude/hist_prime/PTorrent/` and `hist_wiki/PTorrent/` paths named in the README
+- [ ] A wiki page for the web face (architecture of `ptorrentd`, the seal build, the mailer)
+
