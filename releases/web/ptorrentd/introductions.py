@@ -133,7 +133,7 @@ class Introductions:
                         pass
         return {"mail": self.mail_status(), "introductions": rows}
 
-    def send(self, iid) -> dict:
+    def send(self, iid, sent_by: str = "") -> dict:
         """Send a queued message through PHP's mail() (``mail/send_outbox.php``). ``sent`` means sendmail ACCEPTED it; a bounce returns to PTOL_MAIL_FROM."""
         doc = self.read(iid)
         if doc.get("state") != "queued":
@@ -153,6 +153,6 @@ class Introductions:
             doc.update(last_error=str(res.get("error"))[:300])
             self._write(doc)
             raise IntroError(f"sending failed: {res.get('error')}; the introduction stays queued")
-        doc.update(state="sent", sent=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), via="php mail() -> sendmail", last_error=None)
+        doc.update(state="sent", sent=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), via="php mail() -> sendmail", sent_by=sent_by, last_error=None)
         self._write(doc)
         return doc

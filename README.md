@@ -389,6 +389,7 @@ encourage collaboration.
   default; untick it any time).
 * Only each person's **first email** is used. School mailboxes and phones are not part of the introduction.
 * One introduction per pair per seed; a person is never introduced to themselves.
+* **Behind ORCID:** the outbox lists other researchers' addresses and sending speaks for you, so `/api/introductions_api` shows the outbox and sends only while *this* node's ORCID is verified (Users & identity); otherwise it answers `orcid_required` / 403. The sender's ORCID is recorded on each sent message.
 * Messages are written to `~/.ptorrent/outbox/` first and kept after sending. They are sent by `releases/web/mail/send_outbox.php`, a
   command-line-only PHP script that calls PHP's `mail()`, which hands the message to the system `sendmail`. **Sending needs PHP,
   a `sendmail` program and `PTOL_MAIL_FROM`** (§11.3); until all three are present the message stays `queued`, and

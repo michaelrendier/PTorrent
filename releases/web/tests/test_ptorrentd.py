@@ -557,3 +557,28 @@ def test_contact_fields_are_never_public_only_verified(tmp_path):
         with pytest.raises(Exception):
             p.save(bad)
     assert p.load()["introduce"] is True and p.save({"introduce": False})["introduce"] is False
+
+
+def test_introductions_are_behind_a_verified_orcid(server, monkeypatch):
+    monkeypatch.delenv("PTOL_MAIL_FROM", raising=False)                                          # never let a test send real mail, whatever the shell has set
+    from ptorrent_core.identity import Identity, VERIFIED
+    from ptorrentd.introductions import Introductions
+    eng = server["engine"]
+    A = {"name": "Ada", "orcid": "0000-0002-1825-0097", "verified": True, "emails": ["ada@a.org"]}
+    B = {"name": "Bo", "orcid": "0000-0001-5109-3700", "verified": True, "emails": ["bo@b.org"]}
+    doc = Introductions(eng.roots.base, env={}).queue(A, B, "t", "ab" * 32)
+    saved = eng.identity._id
+    try:
+        eng.identity._id = Identity()                                                           # anonymous
+        st, _, raw = http(server, "/api/introductions_api")
+        j = json.loads(raw)
+        assert st == 200 and j["introductions"] == [] and j["orcid_required"] is True and "mail" in j      # no addresses are shown
+        st, _, _ = http(server, "/api/introductions_api", {"send": doc["id"]})
+        assert st == 403
+        eng.identity._id = Identity(state=VERIFIED, orcid="0000-0002-1825-0097")                # verified
+        st, _, raw = http(server, "/api/introductions_api")
+        assert st == 200 and [r["id"] for r in json.loads(raw)["introductions"]] == [doc["id"]] and "orcid_required" not in json.loads(raw)
+        st, _, raw = http(server, "/api/introductions_api", {"send": doc["id"]})
+        assert st == 400 and "mailer is not ready" in json.loads(raw)["detail"]                 # past the ORCID gate; stops at the mailer (no PTOL_MAIL_FROM in the test env)
+    finally:
+        eng.identity._id = saved

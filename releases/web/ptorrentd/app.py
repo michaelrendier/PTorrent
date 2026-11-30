@@ -529,16 +529,23 @@ class Api:
     @cherrypy.expose
     @cherrypy.tools.json_out()
     def introductions_api(self, **_):
-        """``GET`` the outbox: every introduction (queued, sent, skipped with the reason) and what the mailer lacks (``mail``: PHP, sendmail, From address). ``POST {send: id}`` send a queued one through PHP's mail().
-        Introductions are queued by the node when a seed is downloaded from another researcher, never by a page."""
+        """BEHIND ORCID (Cody 2026-11-30): the outbox holds other researchers' email addresses and sending mail speaks for this node's owner, so both need this node's ORCID to be VERIFIED
+        (Users & identity). ``GET`` the mailer's readiness always, and the introductions (queued, sent, skipped with the reason) only when verified; ``POST {send: id}`` send a queued one through
+        PHP's mail() (403 unless verified; the sender's ORCID is recorded on the message). Introductions are queued by the node when a seed is downloaded from another researcher, never by a page."""
+        ident = self.engine.identity.current()
         m = cherrypy.request.method
         try:
             if m == "GET":
-                return self.intros.listing()
+                out = self.intros.listing()
+                if not ident.is_verified:
+                    out = {"mail": out["mail"], "introductions": [], "orcid_required": True}
+                return out
             if m == "POST":
+                if not ident.is_verified:
+                    raise cherrypy.HTTPError(403, "a verified ORCID is required to send introductions (Users & identity)")
                 b = self._json_body()
                 if isinstance(b, dict) and isinstance(b.get("send"), str):
-                    return self.intros.send(b["send"])
+                    return self.intros.send(b["send"], sent_by=ident.orcid)
                 raise IntroError("{send: id} is required")
         except IntroError as ex:
             raise cherrypy.HTTPError(ex.status, str(ex))
