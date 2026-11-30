@@ -15,11 +15,14 @@ import time
 
 from ptorrent_core import countries
 
-FIELDS = ("name", "discipline", "institution", "country", "orcid", "emails", "social", "bio")
-DEFAULT_PUBLIC = {"name": True, "discipline": True, "institution": True, "country": True, "orcid": True, "emails": False, "social": True,
-                  "bio": True}
+FIELDS = ("name", "discipline", "institution", "country", "orcid", "emails", "school_emails", "phones", "social", "bio")
+CONTACT = ("emails", "school_emails", "phones")        # never shown to the public: only to a verified ORCID holder, and only when the owner ticked "share" (see Profile.verified_view)
+REQUIRED = ("emails",)                                 # the only required field (Cody 2026-11-30): at least one email, so a collaborator can reach you
+DEFAULT_PUBLIC = {"name": True, "discipline": True, "institution": True, "country": True, "orcid": True, "emails": False, "school_emails": False, "phones": False,
+                  "social": True, "bio": True}
 MAX_TEXT, MAX_BIO, MAX_LIST, MAX_AVATAR = 200, 1000, 12, 1_000_000
 _EMAIL = re.compile(r"^[^@\s,;<>]{1,64}@[^@\s,;<>]{1,255}\.[^@\s,;<>]{2,}$")
+_PHONE = re.compile(r"^\+?[0-9][0-9 ()./-]{4,24}[0-9]$")
 _ORCID = re.compile(r"^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$")
 _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 _MAGIC = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF87a", "image/gif"), (b"GIF89a", "image/gif"))
@@ -71,6 +74,11 @@ def _check_email(s):
         raise ProfileError(f"emails: {s!r} is not an email address")
 
 
+def _check_phone(s):
+    if not _PHONE.match(s):
+        raise ProfileError(f"phones: {s!r} is not a phone number (digits, spaces, + ( ) - . / only)")
+
+
 def _check_link(s):
     if not re.match(r"^https?://[^\s<>\"']+$", s, re.I):
         raise ProfileError(f"social: {s!r} must be an http:// or https:// link")
@@ -103,6 +111,9 @@ def clean(doc: dict) -> dict:
         "institution": _text(doc.get("institution"), "institution"),
         "orcid": orcid,
         "emails": _list(doc.get("emails"), "emails", _check_email),
+        "school_emails": _list(doc.get("school_emails"), "school_emails", _check_email),
+        "phones": _list(doc.get("phones"), "phones", _check_phone),
+        "introduce": doc.get("introduce", True) is not False,
         "social": _list(doc.get("social"), "social", _check_link),
         "bio": _text(doc.get("bio"), "bio", MAX_BIO),
         "public": {k: bool(pub.get(k, DEFAULT_PUBLIC[k])) for k in FIELDS},
@@ -135,7 +146,7 @@ class Profile:
                 os.makedirs(self.dir, mode=0o700, exist_ok=True)
                 with open(os.path.join(self.dir, av), "wb") as f:
                     f.write(data)
-            self._write({k: v for k, v in d.items() if k != "country_flag"} if isinstance(d, dict) else {})
+            self._write({k: v for k, v in d.items() if k not in ("country_flag", "missing_required")} if isinstance(d, dict) else {})
         except (OSError, ValueError):
             pass                                              # an unreadable old profile is left alone; a fresh one starts empty
 
@@ -157,10 +168,10 @@ class Profile:
     @staticmethod
     def _with_flag(d: dict) -> dict:
         """The Unicode flag is DERIVED from the country code each time it is shown and never stored, so it cannot disagree with the code."""
-        return {**d, "country_flag": countries.flag(d.get("country", ""))}
+        return {**d, "country_flag": countries.flag(d.get("country", "")), "missing_required": Profile.missing_required(d)}
 
     def _write(self, d: dict):
-        d = {k: v for k, v in d.items() if k != "country_flag"}
+        d = {k: v for k, v in d.items() if k not in ("country_flag", "missing_required")}
         os.makedirs(self.dir, mode=0o700, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=self.dir, prefix=".tmp-")
         with os.fdopen(fd, "wb") as f:
@@ -207,10 +218,22 @@ class Profile:
         mime = _sniff(data)
         return (data, mime) if mime else None
 
-    def public_view(self) -> dict:
-        """What a peer may see: only the fields the owner marked public."""
+    @staticmethod
+    def missing_required(d: dict) -> list:
+        return [k for k in REQUIRED if not d.get(k)]
+
+    def verified_view(self) -> dict:
+        """What a peer holding a VERIFIED ORCID may see: the public view plus the contact fields (emails, school mailboxes, phones) the owner ticked "share" on.
+        The caller (the access layer) is responsible for having checked the viewer's ORCID is verified; an anonymous viewer gets :meth:`public_view`."""
         d = self.load()
-        out = {k: d[k] for k in FIELDS if d["public"].get(k)}
+        out = self.public_view()
+        out.update({k: d[k] for k in CONTACT if d["public"].get(k) and d.get(k)})
+        return out
+
+    def public_view(self) -> dict:
+        """What anyone may see: the fields the owner marked public, never the contact fields (those need a verified ORCID: :meth:`verified_view`)."""
+        d = self.load()
+        out = {k: d[k] for k in FIELDS if d["public"].get(k) and k not in CONTACT}
         if "country" in out:
             out["country_flag"] = d["country_flag"]
         out["has_avatar"] = bool(d.get("avatar"))

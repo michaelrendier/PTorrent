@@ -542,3 +542,18 @@ def test_handoff_info_endpoint_gives_the_creation_page_the_stream_code(server):
     s, h, b = http(server, "/api/handoff_info"); d = json.loads(b)
     assert s == 200 and d["version"] == "1" and "def stream(" in d["helper_source"] and "handoff.run(" in d["shim_template"] and d["spec"].endswith("ptorrent-handoff-v1.md")
     assert http(server, "/api/handoff_info", token=False)[0] == 401
+
+
+def test_contact_fields_are_never_public_only_verified(tmp_path):
+    from ptorrentd.profile import Profile
+    p = Profile(str(tmp_path))
+    p.save({"name": "Ada", "orcid": "0000-0002-1825-0097", "emails": ["ada@example.org"], "school_emails": ["ada@uni.example.edu"], "phones": ["+49 30 1234567"],
+            "public": {"emails": True, "school_emails": True, "phones": False}})
+    pub, ver = p.public_view(), p.verified_view()
+    assert not any(k in pub for k in ("emails", "school_emails", "phones"))                 # even "share" on emails does not make it public
+    assert ver["emails"] == ["ada@example.org"] and ver["school_emails"] == ["ada@uni.example.edu"] and "phones" not in ver   # phones not ticked
+    assert p.load()["missing_required"] == [] and Profile(str(tmp_path / "x")).load()["missing_required"] == ["emails"]
+    for bad in ({"phones": ["call me"]}, {"school_emails": ["nope"]}):
+        with pytest.raises(Exception):
+            p.save(bad)
+    assert p.load()["introduce"] is True and p.save({"introduce": False})["introduce"] is False

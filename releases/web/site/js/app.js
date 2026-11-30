@@ -789,7 +789,7 @@ PAGES.profile = {
         h("dl", { class: "kv pf-view" },
           row("discipline", "Discipline(s)", d.discipline.length ? h("span", { class: "chips" }, d.discipline.map((x) => span(x))) : ""),
           row("institution", "Institution", d.institution), row("country", "Country", d.country ? `${flagOf(d.country)} ${countryName(d.country)}` : ""), row("orcid", "ORCID", orcidLine(d.orcid)),
-          row("emails", "Email(s)", d.emails.join(", ")),
+          row("emails", "Email(s)", d.emails.join(", ")), row("school_emails", "School / institute mailbox(es)", d.school_emails.join(", ")), row("phones", "Phone number(s)", d.phones.join(", ")),
           row("social", "Social / links", d.social.length ? h("span", {}, d.social.map((u) => h("div", {}, h("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, u)))) : ""),
           row("bio", "About", d.bio)),                                  // h() flattens its children: no .flat() here (it threw on a DOM element)
         await primaryBox(),
@@ -803,12 +803,15 @@ PAGES.profile = {
       discipline: h("textarea", { rows: 2, placeholder: "one per line, or comma separated" }, d.discipline.join("\n")),
       country: (() => { const s = h("select", {}, h("option", { value: "" }, "— not set —"), countryList().map((c) => h("option", { value: c.code }, `${flagOf(c.code)}  ${c.name}`))); s.value = d.country || ""; return s; })(),
       orcid: h("input", { type: "text", value: d.orcid, placeholder: "0000-0002-1825-0097", size: 22 }),
-      emails: h("textarea", { rows: 2, placeholder: "one per line" }, d.emails.join("\n")),
+      emails: h("textarea", { rows: 2, placeholder: "one per line (required: at least one)" }, d.emails.join("\n")),
+      school_emails: h("textarea", { rows: 2, placeholder: "optional, one per line" }, d.school_emails.join("\n")),
+      phones: h("textarea", { rows: 2, placeholder: "optional, one per line, e.g. +49 30 1234567" }, d.phones.join("\n")),
       social: h("textarea", { rows: 3, placeholder: "https://github.com/you  (one link per line)" }, d.social.join("\n")),
       bio: h("textarea", { rows: 4, maxlength: 1000 }, d.bio),
     };
     const share = {}; const row = (k, label) => h("div", { class: "pf-row" }, h("label", {}, label), f[k],
       h("label", { class: "share" }, share[k] = h("input", { type: "checkbox", checked: d.public[k] ? "" : null }), " share"));
+    const intro = h("input", { type: "checkbox", checked: d.introduce === false ? null : "" });
     const pick = h("input", { type: "file", accept: "image/*", hidden: "" });
     let newImage = null;
     pick.addEventListener("change", async () => {
@@ -816,7 +819,7 @@ PAGES.profile = {
       catch (e) { toast(e.message, true); }
     });
     const collect = () => ({ name: f.name.value, institution: f.institution.value, country: f.country.value, discipline: lines(f.discipline.value), orcid: f.orcid.value.trim(),
-      emails: lines(f.emails.value), social: lines(f.social.value), bio: f.bio.value,
+      emails: lines(f.emails.value), school_emails: lines(f.school_emails.value), phones: lines(f.phones.value), introduce: intro.checked, social: lines(f.social.value), bio: f.bio.value,
       public: Object.fromEntries(Object.keys(share).map((k) => [k, share[k].checked])) });
     const save = async () => {
       try {
@@ -830,9 +833,11 @@ PAGES.profile = {
       h("div", { class: "profile-head" }, av, h("div", {}, pick, h("button", { onclick: () => pick.click() }, "Upload image…"),
         h("div", { class: "note" }, "Shown as a circle. The page crops it to a centred 256 px square before it is saved."))),
       row("name", "Name"), row("discipline", "Discipline(s)"), row("institution", "Institution"), row("country", "Country (the rules of your country apply to cybersecurity seeds)"), row("orcid", "ORCID"),
-      row("emails", "Email(s)"), row("social", "Social media / links"), row("bio", "About"),
+      row("emails", "Email(s) — required"), row("school_emails", "School / institute mailbox"), row("phones", "Phone number"), row("social", "Social media / links"), row("bio", "About"),
+      h("div", { class: "note" }, "Email is the only required field. Emails, school mailboxes and phone numbers are contact details: they are never shown to the public, only to a researcher with a verified ORCID, and only if you tick “share”. They start unshared."),
+      h("div", { class: "pf-row" }, h("label", {}, "Introductions"), h("label", { class: "share", style: "grid-column:2/-1" }, intro, " when I download a seed from another researcher (or one of mine is downloaded), introduce us to each other by email")),
       await primaryBox(),
-      h("div", { class: "note" }, "“share” = peers may see this field while you are online and seeding. Email addresses start unshared."),
+      h("div", { class: "note" }, "“share” = peers may see this field while you are online and seeding. Contact details start unshared."),
       h("div", { style: "display:flex;gap:8px;margin:12px 0" },
         h("button", { onclick: save }, "Save / update current profile"),
         h("button", { onclick: async () => { PF.editing = false; await loadProfile(); this.mount(main); } }, "Cancel")))));
