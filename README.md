@@ -585,6 +585,7 @@ PTorrent/
 ├── ptorrents/  peval/             example job files and evaluation outputs
 ├── aggregators/medical/           standalone PubMed / ClinicalTrials aggregator
 ├── aggregators/prime_directives/  builds the Prime Directive I / II / III corpus lists (cost of war, testimony) and their .ptorrent files
+├── aggregators/caesar_corpus/     builds the Julius Caesar corpus: one .ptorrent per author, explicit pinned links, Latin/Greek then English
 ├── wiki/                          architecture, disclosure, classification, jurisdiction, phonebook seed list
 ├── releases/
 │   ├── web/                       ptorrentd (CherryPy daemon) + site/ (the browser face) + tests/ + deploy/

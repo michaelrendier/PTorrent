@@ -496,6 +496,14 @@ fields tied to ORCID; introductions outbox sent through PHP `mail()` -> sendmail
 - [ ] Decide whether PD II gets its own Absurdity tag (suggested in `VAPMIP/PRIME_DIRECTIVES_FOR_THE_NEXT_MONAD.md`, not yet Cody's decision)
 - [ ] Fetch the texts: run the `.ptorrent` crawl (5 s per host) for PD III parts; a 10,000-seed part is about 14 hours of requests
 
+**Julius Caesar corpus (`aggregators/caesar_corpus`, 2026-11-30)**
+- [ ] Confirm the three tier weights: 3.0 (Caesar), 2.0 (Cicero, Cato), 1.0 (everyone else) are ASSIGNED placeholders for Cody's order; set them in `sources.py` `WEIGHT`
+- [ ] Caesar's own words quoted inside other people's books (a slightly lower weight than his own works): a later step, extraction not download
+- [ ] English for the works Perseus lacks it for (Bellum Hispaniense, 16 Cicero works, Florus, Valerius Maximus, Nepos): public-domain translations with their licences checked, or Cody's own machine translation
+- [ ] Dio's Greek (First1KGreek holds a 17 KB stub); Velleius Paterculus, Eutropius, Orosius, Varro and Cicero's *De Legibus* are not in the Perseus repositories: find other sources
+- [ ] Optional authors considered and left out: Catullus, Aulus Gellius (quotes Caesar's lost works), Augustus (*Res Gestae*), Tacitus, the elder Pliny
+- [ ] The Thayer pages' public-domain statement is the site's own: check the copyright status independently before any redistribution
+
 **Documentation**
 - [ ] ContextPlease: confirm the `claude/hist_prime/PTorrent/` and `hist_wiki/PTorrent/` paths named in the README
 - [ ] A wiki page for the web face (architecture of `ptorrentd`, the seal build, the mailer)
