@@ -318,6 +318,7 @@ class Engine:
         j.future = None
         j.status, j.error, j.progress = "QUEUED", "", {}
         self.db.execute("DELETE FROM items WHERE job_id=?", (job_id,))
+        self._drop_spool(job_id)                           # "fetch again" means from the start
         self._persist_job(j)
         self._emit("JOB_REQUEUED", {"job_id": job_id, "was": was, "reason": (reason or "")[:200], "artifact": art}, job_id)
         return self._job_view(j)
@@ -361,23 +362,54 @@ class Engine:
                           event=lambda k, p: self._emit(k, p, j.id),
                           cancel=j.cancel, pause=j.pause, trusted=j.trusted)
         studied = skipped = 0
-        blob_chunks: list[bytes] = []
-        rows_out: list[dict] = []
-        for res in crawler.run(j.id):
-            if res.unchanged:
-                skipped += 1
-            elif res.text is not None:
-                blob_chunks.append(res.text.encode("utf-8"))
-                studied += 1
-            elif res.rows is not None:
-                rows_out.extend(res.rows)
-                studied += 1
-            else:
-                skipped += 1
-            counts = crawler.summary_counts(j.id)
-            j.progress = {"studied": studied, "skipped": skipped,
-                          "items": counts}
-            self._persist_job(j)
+        chunks: dict[int, bytes] = {}                      # idx -> page text: the artifact is these in idx order
+        rows_by_idx: dict[int, list] = {}
+        # A crawl is RESUMABLE: every fetched item is appended to a spool file as it arrives, so a daemon restart or a crash loses at most the item in flight, not hours of fetching. A restarted
+        # job reads the spool, keeps those items and fetches only the rest. (Before 2026-11-30 the pages lived only in memory until the job finished: a restart threw them all away.)
+        spool = self._spool_path(j.id)
+        done: set[int] = set()
+        try:
+            with open(spool, encoding="utf-8") as f:
+                for line in f:
+                    try:
+                        rec = json.loads(line)
+                        idx = int(rec["idx"])
+                    except (ValueError, KeyError, TypeError):
+                        continue                           # a torn last line from a crash: that item is simply fetched again
+                    done.add(idx)
+                    if rec.get("unchanged"):
+                        skipped += 1
+                    elif rec.get("text") is not None:
+                        chunks[idx] = rec["text"].encode("utf-8"); studied += 1
+                    elif rec.get("rows") is not None:
+                        rows_by_idx[idx] = rec["rows"]; studied += 1
+        except OSError:
+            pass
+        os.makedirs(os.path.dirname(spool), exist_ok=True)
+        with open(spool, "a", encoding="utf-8") as sp:
+            for res in crawler.run(j.id, skip=done):
+                idx = res.item.idx
+                if res.unchanged:
+                    skipped += 1
+                    rec = {"idx": idx, "unchanged": True}
+                elif res.text is not None:
+                    chunks[idx] = res.text.encode("utf-8"); studied += 1
+                    rec = {"idx": idx, "text": res.text}
+                elif res.rows is not None:
+                    rows_by_idx[idx] = res.rows; studied += 1
+                    rec = {"idx": idx, "rows": res.rows}
+                else:
+                    skipped += 1
+                    rec = {"idx": idx, "unchanged": True}
+                sp.write(json.dumps(rec, ensure_ascii=False) + "\n"); sp.flush()
+                counts = crawler.summary_counts(j.id)
+                j.progress = {"studied": studied, "skipped": skipped,
+                              "items": counts}
+                self._persist_job(j)
+        blob_chunks = [chunks[i] for i in sorted(chunks)]
+        rows_out = [r for i in sorted(rows_by_idx) for r in rows_by_idx[i]]
+        if j.cancel.is_set():                               # aborted: keep the spool so the job can be started again and carry on
+            return
 
         # artifact-before-stream: write the accumulated payload, then ACQUIRE
         payload = (b"\n\n".join(blob_chunks) if blob_chunks
@@ -395,6 +427,16 @@ class Engine:
                                 file_size=art.size, marking=marking,
                                 note=f"job={j.id}")
             j.progress["artifact"] = art.file_hash
+        self._drop_spool(j.id)                             # the artifact now holds everything the spool did
+
+    def _spool_path(self, job_id: str) -> str:
+        return os.path.join(self.roots.tmp_root, f"{job_id}.spool.jsonl")
+
+    def _drop_spool(self, job_id: str) -> None:
+        try:
+            os.remove(self._spool_path(job_id))
+        except OSError:
+            pass
 
     def _run_eval(self, j: _Job):
         pf = j.pf

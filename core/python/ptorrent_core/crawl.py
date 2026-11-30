@@ -108,15 +108,19 @@ class Crawler:
             (job_id, it.idx, it.tag, it.url, None, it.status, it.resolved_via,
              it.robots_state, it.detail))
 
-    def run(self, job_id: str):
-        """Generator of CrawlResult. Updates items + emits events as it goes."""
+    def run(self, job_id: str, skip=frozenset()):
+        """Generator of CrawlResult. Updates items + emits events as it goes. ``skip``: item indexes already fetched by an earlier run of this job (the engine's spool): their stored
+        status is kept and they are not fetched again."""
         items = self._seeds()
         total = len(items)
         for it in items:
-            self._persist(job_id, it)
+            if it.idx not in skip:
+                self._persist(job_id, it)
         max_pages = int(self.spec["scope"].get("max_pages", 500))
 
         for n, it in enumerate(items):
+            if it.idx in skip:
+                continue
             if self.cancel.is_set():
                 return
             while self.pause.is_set() and not self.cancel.is_set():
