@@ -183,14 +183,19 @@ async function removeFromQueue(j) {
   try { await DL.post({ remove: j.id }); toast(`removed ${j.name} from the queue`); Store.refresh(); return true; } catch (e) { toast(e.message, true); return false; }
 }
 // A job's files are missing: one dialog per job, never silent. Ignore leaves it red to deal with later; Remove takes it out of the queue.
+// Asked once per job per visit: a job the owner has answered (Start…, Remove, Ignore, or closed) is not asked about again until its files come back. Never two dialogs at once.
 let missingOpen = false;
+const handledMissing = new Set();
 function checkMissing() {
-  if (missingOpen || !DL.data || !Store.snap) return;
-  const j = Store.snap.jobs.find((x) => { const d = DL.of(x.id); return d?.problem && !d.ignored && x.status !== "RUNNING"; });
+  if (!DL.data || !Store.snap) return;
+  for (const x of Store.snap.jobs) if (DL.of(x.id)?.complete) handledMissing.delete(x.id);        // files are back: ask again if they go missing later
+  if (missingOpen || document.querySelector(".dlg-back")) return;
+  const j = Store.snap.jobs.find((x) => { const d = DL.of(x.id); return d?.problem && !d.ignored && x.status !== "RUNNING" && !handledMissing.has(x.id); });
   if (!j) return;
+  handledMissing.add(j.id);
   const d = DL.of(j.id); missingOpen = true;
   const next = () => { dlg.remove(); missingOpen = false; setTimeout(checkMissing, 50); };
-  const dlg = h("div", { class: "dlg-back", role: "alertdialog", "aria-label": "Seed files missing" }, h("div", { class: "dlg" },
+  const dlg = h("div", { class: "dlg-back", role: "alertdialog", "aria-label": "Seed files missing", onclick: (e) => { if (e.target === dlg) next(); } }, h("div", { class: "dlg" },
     h("h2", { style: "color:var(--bad)" }, "Seed files are missing"),
     h("p", { class: "note" }, `“${j.name}” expects its files in ${d.location}, and some are not there (moved or lost). It is pulled from seeding until they are back.`), fileList(d),
     h("div", { style: "display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap" },
