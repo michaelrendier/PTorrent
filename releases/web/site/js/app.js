@@ -493,7 +493,7 @@ PAGES.users = {
     };
     const id = Store.snap?.identity || {};
     const orcid = h("input", { placeholder: "0000-0002-1825-0097", value: id.orcid || "", size: 22 });
-    const dev = devicesCard();
+    const dev = h("div", {}, devicesCard(), totpCard());
     main.replaceChildren(h("section", { class: "page" }, h("div", { class: "scrollbox" },
       h("h2", {}, "Users & identity"),
       h("h3", {}, "Sign in with ORCID"),
@@ -535,6 +535,61 @@ async function primaryBox() {
     h("div", { class: "note" }, other ? `Currently the primary machine is “${other.name}”; ticking this makes this machine primary instead.` : "The primary machine is the one that holds your files and runs the daemon your other devices talk to. One per account."));
 }
 
+// Read the QR code in a picture file (a photo that came by a messenger, a screenshot, a file copied over): in this browser, nothing is uploaded.
+async function readQrFromFile(file) {
+  if (!window.jsQR) throw new Error("the QR reader did not load");
+  const bmp = await createImageBitmap(file);
+  for (const maxSide of [Math.max(bmp.width, bmp.height), 1400, 900, 600]) {
+    const k = Math.min(1, maxSide / Math.max(bmp.width, bmp.height)), w = Math.max(1, Math.round(bmp.width * k)), h2 = Math.max(1, Math.round(bmp.height * k));
+    const cv = document.createElement("canvas"); cv.width = w; cv.height = h2;
+    const cx = cv.getContext("2d", { willReadFrequently: true }); cx.drawImage(bmp, 0, 0, w, h2);
+    const r = window.jsQR(cx.getImageData(0, 0, w, h2).data, w, h2, { inversionAttempts: "attemptBoth" });
+    if (r && r.data) return r.data;
+  }
+  throw new Error("no QR code found in that picture: try a sharper or larger one");
+}
+// A picture of an invite QR -> go to the invite link it holds (that opens the join screen).
+function pictureJoinButton() {
+  const pick = h("input", { type: "file", accept: "image/*", hidden: "" }), msg = h("span", { class: "note", style: "margin-left:8px" });
+  pick.addEventListener("change", async () => {
+    try { const t = await readQrFromFile(pick.files[0]); if (!/^https?:\/\/[^\s]+#enroll=/.test(t)) throw new Error("that QR code is not a PTorrent invite"); location.href = t; }
+    catch (e) { msg.textContent = e.message; }
+    pick.value = "";
+  });
+  return h("div", { style: "margin:10px 0" }, pick, h("button", { onclick: () => pick.click() }, "Join with a picture of a QR code…"), msg);
+}
+
+// ── Six-digit authenticator codes (Google Authenticator and the like): PTorrent shows a QR to add, a new device must then give the current six digits ──
+function totpCard() {
+  const box = h("div", {}), body = h("div", {});
+  const call = async (json) => { try { return await api("totp_api", { method: "POST", json }); } catch (e) { toast(e.message, true); return null; } };
+  const draw = async () => {
+    let st; try { st = await api("totp_api"); } catch (e) { body.textContent = e.message; return; }
+    if (st.enabled) {
+      const code = h("input", { type: "text", size: 14, placeholder: "6 digits or recovery code", autocomplete: "off", "aria-label": "code to turn off" });
+      return body.replaceChildren(h("div", {}, span("ON", "tag-ok"), ` A new device must give the six-digit code. ${st.recovery_left} recovery codes left.`),
+        h("div", { style: "display:flex;gap:6px;margin:8px 0;flex-wrap:wrap" }, code,
+          h("button", { onclick: async () => { if (await call({ action: "disable", code: code.value.trim() })) { toast("authenticator turned off"); draw(); } } }, "Turn off")));
+    }
+    if (st.pending) { /* an unfinished setup: start again */ }
+    body.replaceChildren(h("div", { class: "note" }, "Not set up. Turn it on and a new device must also give the current six digits from your authenticator app."),
+      h("button", { onclick: async () => {
+        const r = await call({ action: "begin" }); if (!r) return;
+        const code = h("input", { type: "text", size: 8, maxlength: 7, inputmode: "numeric", placeholder: "123456", autocomplete: "one-time-code", "aria-label": "six digits" });
+        const img = h("img", { src: r.png, alt: "QR code to add to your authenticator", style: "width:260px;height:260px;background:#fff;padding:6px;border-radius:6px;display:block" });
+        body.replaceChildren(h("b", {}, "1. Add it to your authenticator"), h("div", { class: "note" }, "In Google Authenticator: + ▸ Scan a QR code. Or type this key by hand:"),
+          img, h("div", { class: "mono", style: "word-break:break-all;margin:6px 0" }, r.secret),
+          h("b", {}, "2. Type the six digits it shows now"), h("div", { style: "display:flex;gap:6px;margin:6px 0;flex-wrap:wrap" }, code,
+            h("button", { onclick: async () => {
+              const c = await call({ action: "confirm", code: code.value.trim() }); if (!c) return;
+              body.replaceChildren(span("ON", "tag-ok"), h("b", {}, " Saved. Keep these recovery codes somewhere safe: each works once if you lose the phone. They are not shown again."),
+                h("pre", { class: "mono", style: "user-select:all" }, c.recovery_codes.join("\n")), h("button", { onclick: draw }, "I saved them"));
+            } }, "Turn on")));
+      } }, "Set up an authenticator…"));
+  };
+  box.append(h("h3", {}, "Six-digit code (2FA)"), body); draw(); return box;
+}
+
 // ── Devices: one account, many devices; each has its own long-lived credential and its own QR code; a trusted device approves a new one ──────────
 function devicesCard() {
   const box = h("div", {}), list = h("div", {}), qrbox = h("div", {});
@@ -567,9 +622,11 @@ function devicesCard() {
     const left = h("span", {}), t0 = Date.now();
     const tick = () => { const s = Math.max(0, r.expires_in - Math.round((Date.now() - t0) / 1000)); left.textContent = s ? `valid ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}, once` : "EXPIRED: make a new one"; if (!s) clearInterval(tk); };
     const tk = setInterval(tick, 1000); tick();
-    const img = h("div", { style: "background:#fff;padding:8px;display:inline-block;border-radius:6px" }); img.innerHTML = r.svg;       // our own generated SVG
+    const img = h("img", { src: r.png, alt: "QR code", style: "width:280px;height:280px;background:#fff;padding:8px;border-radius:6px;display:block" });   // the QR with the Ptolemy mark in the middle; it can also be saved as a picture and sent
     qrbox.replaceChildren(h("div", { class: "dlg", style: "width:auto;max-width:360px;margin:8px 0" }, h("b", {}, "Scan this on the new device"), img,
-      h("div", { class: "note", style: "word-break:break-all" }, r.url), left, h("button", { onclick: () => { clearInterval(tk); qrbox.replaceChildren(); } }, "Close")));
+      h("div", { class: "note", style: "word-break:break-all" }, r.url), left,
+      h("div", { style: "display:flex;gap:6px;flex-wrap:wrap" }, h("a", { href: r.png, download: "ptorrent-invite-qr.png" }, h("button", {}, "Save as a picture")), h("button", { onclick: () => { clearInterval(tk); qrbox.replaceChildren(); } }, "Close")),
+      h("div", { class: "note" }, "A picture of this code can be sent by a messenger and read on a computer with no camera (Join with a picture, or python -m ptorrentd.enroll --image). It works once, for ten minutes.")));
   };
   const detect = async () => {
     try { const n = await api("network_status", { method: "POST", json: { detect: true } });
@@ -997,6 +1054,7 @@ async function orcidReturn() {
 async function enrolScreen(code) {
   const name = h("input", { type: "text", value: (navigator.userAgentData?.platform || navigator.platform || "device").slice(0, 40), size: 24, "aria-label": "device name" });
   const kind = h("select", {}, ["phone", "browser", "desktop"].map((k) => h("option", {}, k)));
+  const otp = h("input", { type: "text", size: 8, maxlength: 7, inputmode: "numeric", placeholder: "123456", autocomplete: "one-time-code", "aria-label": "six-digit code" });
   const msg = h("p", { class: "note" }), btn = h("button", {}, "Request access");
   const wait = (cred) => {
     msg.textContent = "Waiting for a trusted device to approve this one…"; btn.disabled = true;
@@ -1012,7 +1070,7 @@ async function enrolScreen(code) {
   };
   btn.onclick = async () => {
     try {
-      const r = await api("device_enroll", { method: "POST", json: { code, name: name.value.trim(), kind: kind.value } });
+      const r = await api("device_enroll", { method: "POST", json: { code, name: name.value.trim(), kind: kind.value, otp: otp.value.trim() } });
       const cred = { id: r.device_id, token: r.token, daemon: r.daemon_id };
       try { localStorage.setItem("ptorrent.device", JSON.stringify(cred)); } catch { msg.textContent = "This browser cannot keep the credential (private window?): it will work for this tab only."; }
       wait(cred);
@@ -1020,7 +1078,8 @@ async function enrolScreen(code) {
   };
   $("#main").replaceChildren(h("div", { class: "scrollbox" }, h("h2", {}, "Join this PTorrent"),
     h("p", {}, "You scanned a QR code from a trusted device. This device gets its own credential; a trusted device then approves it."),
-    h("div", { class: "field" }, h("label", {}, "Name this device"), name, kind), btn, msg));
+    h("div", { class: "field" }, h("label", {}, "Name this device"), name, kind),
+    h("div", { class: "field" }, h("label", {}, "Six-digit code from your authenticator (if you set one up)"), otp), btn, msg));
 }
 
 (async () => {
@@ -1028,10 +1087,15 @@ async function enrolScreen(code) {
   const fragp = new URLSearchParams(location.hash.slice(1));
   if (fragp.get("enroll")) { const code = fragp.get("enroll"); history.replaceState(null, "", location.pathname + location.search); return enrolScreen(code); }
   // A new token pasted into a tab that is already open only changes the #fragment, which does not reload the page: take it and reload.
-  addEventListener("hashchange", () => { if (new URLSearchParams(location.hash.slice(1)).get("token")) { Session.init(); location.reload(); } });
+  addEventListener("hashchange", () => {
+    const f = new URLSearchParams(location.hash.slice(1));
+    if (f.get("token")) { Session.init(); location.reload(); }
+    else if (f.get("enroll")) location.reload();                 // an invite link opened in this tab (e.g. from a picture of its QR): the boot code shows the join screen
+  });
   if (!Session.init()) {
     $("#main").replaceChildren(h("div", { class: "scrollbox" }, h("h2", {}, "No session token"),
-      h("p", {}, "Open this page as …/PTorrent/#token=<token>. The token is in ~/.config/ptorrent/ptorrentd.token on the machine running ptorrentd.")));
+      h("p", {}, "Open this page as …/PTorrent/#token=<token>. The token is in ~/.config/ptorrent/ptorrentd.token on the machine running ptorrentd."),
+      h("p", {}, "Or join from a QR code another device shows you:"), pictureJoinButton()));
     return;
   }
   try { await Store.refresh(); } catch (e) {

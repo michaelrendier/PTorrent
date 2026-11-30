@@ -480,3 +480,59 @@ def test_profile_lives_in_the_engine_directory_and_migrates_the_old_place(tmp_pa
     assert q.load()["name"] == "Grace" and q.avatar() and (old / "profile.settings").is_file() and (old / "profile" / "profile.json").exists()   # copied, old kept
     q.save({"name": "Grace H"}); assert Profile(str(old)).load()["name"] == "Grace H"
     (old / "profile" / "profile.json").write_text(json.dumps({"name": "STALE"})); assert Profile(str(old)).load()["name"] == "Grace H"           # the new file wins
+
+
+def test_http_totp_setup_gates_enrolment_and_qr_endpoints(server):
+    import base64, time
+    from ptorrentd import totp as T
+    tok = server["token"]
+    s, st = hj(server, "/api/totp_api", token=tok); assert s == 200 and st["enabled"] is False
+    s, inv = hj(server, "/api/devices_api", {"action": "invite", "base": BASE}, token=tok)
+    assert inv["png"].startswith("data:image/png;base64,")
+    png = base64.b64decode(inv["png"].split(",", 1)[1])
+    req = urllib.request.Request(server["base"] + "/api/qr_decode", data=png, method="POST", headers={auth.TOKEN_HEADER: tok, "Content-Type": "application/octet-stream"})
+    assert json.loads(urllib.request.urlopen(req, timeout=10).read())["text"] == inv["url"]               # the logo QR reads back as its own link
+    assert hj(server, "/api/qr_decode", {"x": 1})[0] == 401                                                  # not without a session
+    s, b = hj(server, "/api/totp_api", {"action": "begin"}, token=tok)
+    assert s == 200 and b["uri"].startswith("otpauth://totp/PTorrent%3A") and b["png"].startswith("data:image/png;base64,")
+    key = base64.b32decode(b["secret"]); now = int(time.time() // 30)
+    assert hj(server, "/api/totp_api", {"action": "confirm", "code": "000000"}, token=tok)[0] == 403
+    s, r = hj(server, "/api/totp_api", {"action": "confirm", "code": T.hotp(key, now)}, token=tok)
+    assert s == 200 and len(r["recovery_codes"]) == 8
+    code = re.search(r"#enroll=([^&]+)", inv["url"]).group(1)
+    s, _ = hj(server, "/api/device_enroll", {"code": code, "name": "Phone", "kind": "phone"}); assert s == 403           # six digits missing
+    s, inv2 = hj(server, "/api/devices_api", {"action": "invite", "base": BASE}, token=tok)
+    code2 = re.search(r"#enroll=([^&]+)", inv2["url"]).group(1)
+    s, _ = hj(server, "/api/device_enroll", {"code": code2, "name": "Phone", "otp": T.hotp(key, now + 1)}); assert s == 200
+    s, inv3 = hj(server, "/api/devices_api", {"action": "invite", "base": BASE}, token=tok)
+    code3 = re.search(r"#enroll=([^&]+)", inv3["url"]).group(1)
+    s, _ = hj(server, "/api/device_enroll", {"code": code3, "name": "Again", "otp": T.hotp(key, now + 1)}); assert s == 403   # the same digits cannot be used twice
+    s, _ = hj(server, "/api/device_enroll", {"code": code3, "name": "Rec", "otp": r["recovery_codes"][0]}); assert s == 200  # a recovery code works once
+    assert hj(server, "/api/totp_api", {"action": "disable", "code": "123456"}, token=tok)[0] in (403, 429)
+    s, _ = hj(server, "/api/totp_api", {"action": "disable", "code": r["recovery_codes"][1]}, token=tok); assert s == 200
+    assert hj(server, "/api/totp_api", token=tok)[1]["enabled"] is False
+
+
+def test_enrol_from_a_picture_file_like_a_messenger_photo(server, tmp_path):
+    import base64, io
+    from PIL import Image
+    from ptorrentd import enroll as E
+    tok = server["token"]
+    s, inv = hj(server, "/api/devices_api", {"action": "invite", "base": server["base"] + "/"}, token=tok)
+    img = Image.open(io.BytesIO(base64.b64decode(inv["png"].split(",", 1)[1])))
+    pic = tmp_path / "IMG_0001.jpg"; img.resize((img.width // 3, img.height // 3)).save(pic, "JPEG", quality=50)       # what a messenger leaves of the photo
+    eng = tmp_path / ".ptorrent"; eng.mkdir()
+    with pytest.raises(E.EnrolError, match="does not exist"):
+        E.enroll_from_image(str(pic), str(tmp_path / "nowhere"), name="Desk PC", wait=False)
+    s, inv = hj(server, "/api/devices_api", {"action": "invite", "base": server["base"] + "/"}, token=tok)
+    img = Image.open(io.BytesIO(base64.b64decode(inv["png"].split(",", 1)[1]))); img.resize((img.width // 3, img.height // 3)).save(pic, "JPEG", quality=50)
+    r = E.enroll_from_image(str(pic), str(eng), name="Desk PC", wait=False)
+    assert r["status"] == "pending" and r["daemon"] == server["base"] + "/"
+    cred = json.load(open(eng / "device_credential.json")); assert oct(os.stat(eng / "device_credential.json").st_mode & 0o777) == "0o600"
+    assert hj(server, "/api/device_enroll_status", {"id": cred["device_id"], "token": cred["token"]})[1]["status"] == "pending"
+    hj(server, "/api/devices_api", {"action": "approve", "id": cred["device_id"]}, token=tok)
+    assert hj(server, "/api/devices_api", token=cred["token"])[0] == 200                                                    # the stored credential works
+    with pytest.raises(E.EnrolError, match="unknown, used or expired"):
+        E.enroll_from_image(str(pic), str(eng), wait=False)                                                                  # the same picture cannot be used twice
+    with pytest.raises(E.EnrolError, match="not a PTorrent invite"):
+        E.parse_invite("https://example.org/#other=1")

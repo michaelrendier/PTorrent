@@ -19,7 +19,9 @@ from ptorrent_core import sigma as _sigma
 from ptorrent_core.errors import PtError
 
 from . import auth
+from . import qr as _qr
 from .devices import DeviceError, Devices, detect_public_ip, lan_address
+from .totp import Totp, TotpError
 from .downloads import Downloads, DownloadsError
 from .library import Library, LibraryError
 from .orcid_login import OrcidError, OrcidLogin
@@ -113,11 +115,12 @@ def _json_error_page(status, message, traceback, version):
 class Api:
     """``/api``: guarded by the session token and the Origin allowlist (see :func:`guard`)."""
 
-    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None, downloads=None, devices=None):
+    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None, downloads=None, devices=None, totp=None):
         self.engine = engine
         self.library = library
         self.downloads = downloads
         self.devices = devices
+        self.totp = totp
         self._public = None                                  # (address, time) of the last explicit detection
         self.dispatcher = dispatcher
         self.store = profile
@@ -314,6 +317,7 @@ class Api:
                 a = b.get("action")
                 if a == "invite":
                     r = self.devices.invite(me, base=b.get("base") or "", name_hint=b.get("name") or "")
+                    r["png"] = _qr.data_uri(_qr.qr_png(r["url"]))                    # the QR with the Ptolemy mark in the middle; "svg" stays the plain one
                     self.engine._emit("DEVICE_INVITE", {"issued_by": me}, None)
                     return r
                 if a in ("approve", "deny", "revoke"):
@@ -345,11 +349,55 @@ class Api:
             b = self._json_body()
             if not isinstance(b, dict):
                 raise DeviceError("an object is required")
+            if self.totp is not None and self.totp.enabled and not self.totp.verify(b.get("otp")):
+                raise DeviceError("the six-digit authenticator code is missing or not right", 403)
             r = self.devices.enroll(b.get("code"), b.get("name"), b.get("kind") or "browser", ip=cherrypy.request.remote.ip)
             self.engine._emit("DEVICE_ENROLL_REQUEST", {"device": r["device_id"]}, None)
             return r
         except DeviceError as ex:
             raise cherrypy.HTTPError(ex.status, str(ex))
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def totp_api(self, **_):
+        """Six-digit authenticator codes. ``GET``: status. ``POST {action}``: ``begin`` (the secret, the otpauth link and a QR picture with the Ptolemy mark to add to Google Authenticator),
+        ``confirm {code}`` (turns it on, returns the one-time recovery codes), ``disable {code}``."""
+        m = cherrypy.request.method
+        try:
+            if m == "GET":
+                return self.totp.status()
+            if m == "POST":
+                b = self._json_body()
+                if not isinstance(b, dict):
+                    raise TotpError("an object is required")
+                a = b.get("action")
+                if a == "begin":
+                    name = (self.devices.listing()["devices"][0]["name"] if self.devices else "device")
+                    r = self.totp.begin(name)
+                    return {**r, "png": _qr.data_uri(_qr.qr_png(r["uri"]))}
+                if a == "confirm":
+                    r = self.totp.confirm(b.get("code"))
+                    self.engine._emit("TOTP_ENABLED", {}, None)
+                    return r
+                if a == "disable":
+                    r = self.totp.disable(b.get("code"))
+                    self.engine._emit("TOTP_DISABLED", {}, None)
+                    return r
+                raise TotpError("unknown action")
+        except TotpError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+        raise cherrypy.HTTPError(405, "GET or POST")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def qr_decode(self, **_):
+        """``POST`` the bytes of a picture: the text of the QR code in it (zxing-cpp). For a device with no camera: the picture came by a messenger, the network or a USB stick."""
+        if cherrypy.request.method != "POST":
+            raise cherrypy.HTTPError(405, "POST")
+        try:
+            return {"text": _qr.decode(cherrypy.request.body.read(_qr.MAX_IMAGE_BYTES + 1))}
+        except _qr.QrError as ex:
+            raise cherrypy.HTTPError(422, str(ex))
 
     @cherrypy.expose
     @cherrypy.tools.json_out()
@@ -505,7 +553,8 @@ def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, 
     if downloads._read()["default"] or download_dir:                 # the .ptorrent folder is the stored setting, else --download-dir, else --ptorrent-dir
         library._dir_fn = downloads.default_dir
     devices = Devices(engine_dir)
-    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), library, downloads, devices)
+    totp = Totp(engine_dir)
+    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), library, downloads, devices, totp)
     own = f"http://127.0.0.1:{port}"
     cherrypy.tools.ptorrent_guard = cherrypy.Tool("before_handler", guard(token, own, allowed, devices), priority=20)
     conf = {
