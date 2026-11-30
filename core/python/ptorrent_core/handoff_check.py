@@ -70,6 +70,8 @@ def run_check(cmd, data: bytes | None, file_path: str | None, parse: str, timeou
         env["PTORRENT_INPUT_BYTES"] = str(os.path.getsize(file_path))
     elif data is not None:
         env["PTORRENT_INPUT_BYTES"] = str(len(data))
+    if "/" in argv[0] and not os.path.isabs(argv[0]):
+        argv[0] = os.path.abspath(argv[0])             # here ./mean means the program in YOUR directory (inside PTorrent it is the scratch directory the build wrote to)
     t0 = time.time()
     try:
         p = subprocess.Popen(argv, cwd=work, env=env, stdin=subprocess.PIPE if not file_path else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
