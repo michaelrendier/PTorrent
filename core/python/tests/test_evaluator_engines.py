@@ -151,3 +151,20 @@ def test_in_situ_with_an_injected_fetch_and_a_failing_piece(eng):
     r = e.evaluate_in_situ(jid, fetch=lambda u: b"x,1\n", urls=["mem://1", "mem://2"])
     assert r["pieces"] == 2 and r["runs"] == 4 and r["ok"] == 2                                                              # failures are recorded per piece, the run goes on
     assert sum(1 for x in e.module_runs(jid) if x["status"] == "FAILED") == 2
+
+
+def test_evaluation_auto_flag_must_be_boolean():
+    d = doc([M1]); d["evaluation"]["auto"] = True
+    assert ptfile.parse(json.dumps(d)).evaluation["auto"] is True
+    for bad in ("yes", 1, None, []):
+        d["evaluation"]["auto"] = bad
+        with pytest.raises(PtError): ptfile.parse(json.dumps(d))
+
+
+def test_handoff_info_carries_the_stream_code_and_the_run_another_file_template():
+    from ptorrent_core import modules as M
+    i = M.handoff_info()
+    assert i["version"] == "1" and "def stream(" in i["helper_source"] and "def build(" in i["helper_source"] and i["spec"].endswith("ptorrent-handoff-v1.md")
+    assert "import ptorrent_handoff as handoff" in i["shim_template"] and "handoff.run(" in i["shim_template"]
+    # the template, as given, is a valid shim: it parses as a module
+    M.parse_module({"name": "t", "language": "shim", "source": i["shim_template"], "files": {"mean.f90": "x"}})

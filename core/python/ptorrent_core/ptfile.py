@@ -228,6 +228,8 @@ def _validate(pf: PtFile) -> None:
     if pf.type == JobType.CORPUS:
         if not pf.txt and not pf.urls and not pf.crawl.get("seeds"):
             raise PtError(PtErr.E_PARSE, "corpus job has neither `txt`, `urls`, nor `crawl.seeds`")
+    if "auto" in pf.evaluation and not isinstance(pf.evaluation["auto"], bool):
+        raise PtError(PtErr.E_PARSE, "evaluation.auto must be true or false (run the evaluation automatically when the data has arrived)")
     if pf.type == JobType.EVALUATION and pf.evaluation.get("modules") is not None:
         from . import modules as _modules
         _modules.parse_modules(pf.evaluation)                         # fail-closed: every module is validated at parse time
