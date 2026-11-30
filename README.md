@@ -584,6 +584,7 @@ PTorrent/
 ├── spec/                          .ptorrent format v1 and v1.2, custody chain, handoff, evaluation template
 ├── ptorrents/  peval/             example job files and evaluation outputs
 ├── aggregators/medical/           standalone PubMed / ClinicalTrials aggregator
+├── aggregators/prime_directives/  builds the Prime Directive I / II / III corpus lists (cost of war, testimony) and their .ptorrent files
 ├── wiki/                          architecture, disclosure, classification, jurisdiction, phonebook seed list
 ├── releases/
 │   ├── web/                       ptorrentd (CherryPy daemon) + site/ (the browser face) + tests/ + deploy/

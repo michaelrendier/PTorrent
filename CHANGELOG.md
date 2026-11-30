@@ -14,6 +14,7 @@ Each release is a foundational inclusion — full version increment.
 - **Help & getting started** page, a one-line help strip on every page, tooltips.
 - **Background seal**: the Pharos Interface seal (resting and mouseover states) in one SVG, sized in percentages of the browser window's height behind every page; glass panels.
 - **Regular phonebook update**: the daemon re-verifies due phonebook entries by itself (default every 15 min, 20 per pass, due after 7 days; `--phonebook-interval/-batch/-max-age-days`); the Phonebook page shows the schedule; `/api/phonebook_schedule`.
+- **Prime Directive list builder fixed and rebuilt** (`aggregators/prime_directives`): one orchestrator with a `flock` (the chained `pgrep -f` watchers never fired), bullet-list pages no longer silently empty ("List of sieges" 0 -> 1,906 titles), failures shown and retried, `continue` followed, category-tree harvest for a huge PD III with the cost of war, PD I (analytical mind) and PD II (thinking mind) small and separate, `.ptorrent` files assembled and validated by the core.
 - **README rewritten as a software manual**; the curses screens moved verbatim to `releases/curses/README.md`.
 
 ---

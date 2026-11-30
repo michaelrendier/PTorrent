@@ -1,0 +1,17 @@
+# TAG | LABEL | URL   (the COST of war: human and economic. Every URL is checked (HTTP status) before it goes into a .ptorrent; one that fails is listed by `status`, never guessed around.
+# The core honours robots.txt when it crawls; a paywall or login page is a stop. Public sources only.)
+COST|HUMAN_COST|https://ucdp.uu.se/
+COST|HUMAN_COST|https://correlatesofwar.org/data-sets/
+COST|HUMAN_COST|https://ourworldindata.org/war-and-peace
+COST|HUMAN_COST|https://ourworldindata.org/war-and-peace-data
+COST|HUMAN_COST|https://www.iraqbodycount.org/
+COST|HUMAN_COST|https://www.icrc.org/en/war-and-law
+COST|REFUGEES|https://www.unhcr.org/refugee-statistics/
+COST|REFUGEES|https://www.unhcr.org/what-we-do/reports-and-publications
+COST|ECONOMIC_COST|https://watson.brown.edu/costsofwar/
+COST|ECONOMIC_COST|https://www.sipri.org/databases/milex
+COST|ECONOMIC_COST|https://data.worldbank.org/indicator/MS.MIL.XPND.GD.ZS
+COST|ECONOMIC_COST|https://data.worldbank.org/indicator/MS.MIL.XPND.CD
+COST|ECONOMIC_COST|https://www.cbo.gov/topics/defense-and-national-security
+COST|VETERANS_AND_SURVIVORS|https://www.ptsd.va.gov/understand/what/ptsd_basics.asp
+COST|VETERANS_AND_SURVIVORS|https://www.icrc.org/en/what-we-do/assisting-victims-war

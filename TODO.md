@@ -489,6 +489,13 @@ fields tied to ORCID; introductions outbox sent through PHP `mail()` -> sendmail
 - [ ] Preflight blocks jobs with "[charging] job requires the device to be charging" on a laptop on battery (a phone-era rule)
 - [ ] `core.build` ignores the curses crawler fields (resolution, max_pages, delay, UA, ...)
 
+**Prime Directive lists (`aggregators/prime_directives`, 2026-11-30)**
+- [ ] Review the finished `out/pd1_foundations.ptorrent`, `pd2_meaning.ptorrent`, `pd3_war_NNN.ptorrent` and decide which to add as jobs (the builder never writes into `ptorrents/`)
+- [ ] `status` lists every page that failed or came back empty and every candidate URL that was not included: work through them
+- [ ] Gutenberg text URLs returned 503 on 2026-11-29: re-run `update` later and check
+- [ ] Decide whether PD II gets its own Absurdity tag (suggested in `VAPMIP/PRIME_DIRECTIVES_FOR_THE_NEXT_MONAD.md`, not yet Cody's decision)
+- [ ] Fetch the texts: run the `.ptorrent` crawl (5 s per host) for PD III parts; a 10,000-seed part is about 14 hours of requests
+
 **Documentation**
 - [ ] ContextPlease: confirm the `claude/hist_prime/PTorrent/` and `hist_wiki/PTorrent/` paths named in the README
 - [ ] A wiki page for the web face (architecture of `ptorrentd`, the seal build, the mailer)
