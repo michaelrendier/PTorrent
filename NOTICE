@@ -59,3 +59,11 @@ Tailscale client licence, reproduced verbatim from github.com/tailscale/tailscal
     CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
     OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
     OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+QR codes (web face; installed or vendored, 2026-11-29)
+------------------------------------------------------
+- jsQR 1.4.0 (Apache License 2.0, Copyright Cosmo Wolfe), reads a QR code from a picture inside the browser; vendored unmodified as releases/web/site/js/vendor/jsQR.js with its licence beside it
+  (jsQR.LICENSE; source: the npm package "jsqr").
+- zxing-cpp 3.2 (Apache License 2.0; a C++ port of ZXing), reads a QR code from a picture on the daemon (pip package "zxing-cpp"); not vendored.
+- segno 1.6 (BSD licence), draws the QR codes (pip package "segno"); not vendored.
+The Ptolemy mark in the middle of PTorrent's QR codes is the project's own favicon (releases/web/site/favicon.svg).
