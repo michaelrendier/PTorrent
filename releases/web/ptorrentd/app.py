@@ -467,6 +467,13 @@ class Api:
 
     @cherrypy.expose
     @cherrypy.tools.json_out()
+    def handoff_info(self, **_):
+        """For the .ptorrent creation page: the Python code that pipes the stream to other programs (added to whatever the author writes), the run-another-file template, and the spec's name."""
+        from ptorrent_core import modules as _mod
+        return _mod.handoff_info()
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
     def evaluate_api(self, job=None, **_):
         """The evaluator engines. ``GET ?job=``: the modules the job declares, its data state (DOWNLOADED, EVALUATING, USED, FAILED), and the module runs. ``POST {job, which}``:
         ``local`` (over the job's files in their folder; the data is kept; USED when every run finishes) or ``in_situ`` (fetch each crawl seed, use it, discard it); both run in the background."""
@@ -611,6 +618,9 @@ def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, 
     totp = Totp(engine_dir)
     wizard = _wiz.WizardState(engine_dir)
     evaluation = Evaluation(engine, downloads)
+    task = cherrypy.process.plugins.BackgroundTask(30, lambda: evaluation.autorun_once())      # the automatic trigger, checked every 30 s while the daemon runs
+    cherrypy.engine.subscribe("start", task.start)
+    cherrypy.engine.subscribe("stop", task.cancel)
     api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), library, downloads, devices, totp, wizard, evaluation)
     own = f"http://127.0.0.1:{port}"
     cherrypy.tools.ptorrent_guard = cherrypy.Tool("before_handler", guard(token, own, allowed, devices), priority=20)

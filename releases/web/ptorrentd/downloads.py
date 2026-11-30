@@ -244,6 +244,7 @@ class Evaluation:
         self.engine = engine
         self.dl = downloads
         self._running = {}
+        self._autotried = set()
         self._lock = __import__("threading").Lock()
 
     def _job(self, job):
@@ -262,11 +263,30 @@ class Evaluation:
             mods = []
         d = self.dl.status()["jobs"].get(job, {})
         seeds = j.pf.crawl_seeds() if hasattr(j.pf, "crawl_seeds") else []
-        return {"job": job, "declared": [{"name": m.name, "language": m.language, "mode": m.mode, "sha256": m.sha256} for m in mods],
+        return {"job": job, "auto": bool((j.pf.evaluation or {}).get("auto") is True), "declared": [{"name": m.name, "language": m.language, "mode": m.mode, "sha256": m.sha256} for m in mods],
                 "data_state": (self.engine.datastate.get(job) or {}).get("state"), "detail": (self.engine.datastate.get(job) or {}).get("detail", ""),
                 "files_complete": bool(d.get("complete")), "has_seeds": bool(seeds), "running": self._running.get(job, ""),
                 "can_local": bool(mods) and bool(d.get("complete")), "can_in_situ": bool(mods) and bool(seeds),
                 "runs": self.engine.module_runs(job)[-100:]}
+
+    def autorun_once(self) -> list:
+        """The AUTOMATIC trigger: every job whose .ptorrent says ``evaluation.auto: true`` and whose data has all arrived (every file it names is in its folder) and has not been
+        evaluated yet (no data state, or DOWNLOADED) is started on the local engine, once. A job that was evaluated (USED) or failed is left alone: a failure is never retried on its own.
+        The manual trigger (the button) works for every job, whatever ``auto`` says."""
+        started = []
+        for jid in list((getattr(self.engine, "_jobs", None) or {}).keys()):
+            if jid in self._autotried:
+                continue
+            try:
+                st = self.status(jid)
+                if st["auto"] and st["can_local"] and not st["running"] and st["data_state"] in (None, "DOWNLOADED"):
+                    self._autotried.add(jid)
+                    self.start(jid, "local")
+                    self.engine._emit("EVALUATE_AUTO", {"job_id": jid}, jid)
+                    started.append(jid)
+            except (EvalError, Exception):
+                continue
+        return started
 
     def start(self, job, which) -> dict:
         st = self.status(job)

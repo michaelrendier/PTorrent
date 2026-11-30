@@ -536,3 +536,9 @@ def test_enrol_from_a_picture_file_like_a_messenger_photo(server, tmp_path):
         E.enroll_from_image(str(pic), str(eng), wait=False)                                                                  # the same picture cannot be used twice
     with pytest.raises(E.EnrolError, match="not a PTorrent invite"):
         E.parse_invite("https://example.org/#other=1")
+
+
+def test_handoff_info_endpoint_gives_the_creation_page_the_stream_code(server):
+    s, h, b = http(server, "/api/handoff_info"); d = json.loads(b)
+    assert s == 200 and d["version"] == "1" and "def stream(" in d["helper_source"] and "handoff.run(" in d["shim_template"] and d["spec"].endswith("ptorrent-handoff-v1.md")
+    assert http(server, "/api/handoff_info", token=False)[0] == 401

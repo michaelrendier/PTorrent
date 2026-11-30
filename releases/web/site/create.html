@@ -260,6 +260,40 @@ function validateLabels(l) {                              // labels.validate
 const tlpOf = (sec) => (!sec || !truthy(sec)) ? "CLEAR" : ((sec.labels || {}).tlp || ((sec.classification || "public") === "public" ? "CLEAR" : "AMBER"));
 
 // ── validate: errors flagged core:true are the core's own parse rules; core:false are the spec's "required" fields / sanity ────
+// evaluation.modules / evaluation.auto: the same rules as ptorrent_core/modules.py parse_module and ptfile._validate
+const MOD_NAME = /^[A-Za-z0-9_][A-Za-z0-9_ .\-]{0,79}$/, MOD_FILE = /^[A-Za-z0-9_][A-Za-z0-9_.\-]{0,63}$/;
+function moduleErrors(ev) {
+  const bad = []; const b = (m) => bad.push("evaluation.modules: " + m);
+  if ("auto" in ev && typeof ev.auto !== "boolean") bad.push("evaluation.auto must be true or false (run the evaluation automatically when the data has arrived)");
+  if (!("modules" in ev) || ev.modules === null || ev.modules === undefined) return bad;
+  if (!Array.isArray(ev.modules) || ev.modules.length > 32) { b("a list of up to 32 modules"); return bad; }
+  const names = [];
+  for (const d of ev.modules) {
+    if (!isObj(d)) { b("each module is an object"); continue; }
+    if (typeof d.name !== "string" || !MOD_NAME.test(d.name)) b("`name` is 1 to 80 characters: letters, digits, space . _ -");
+    names.push(d.name);
+    const lang = d.language === undefined ? "python" : d.language;
+    if (!["python", "shim", "external"].includes(lang)) b("`language` is python, shim or external");
+    if (lang === "external") {
+      for (const [k, req] of [["build", false], ["run", true]]) { const v = d[k] === undefined ? [] : d[k];
+        if (!Array.isArray(v) || v.length > 32 || !v.every((a) => typeof a === "string" && a.length > 0 && a.length <= 500 && !a.includes("\u0000")) || (req && !v.length)) b(`\`${k}\` is a command: a list of up to 32 short strings${req ? " (required)" : ""}`); }
+      if (d.parse !== undefined && !["json", "lines", "raw"].includes(d.parse)) b("`parse` is json, lines or raw");
+      if (d.source !== undefined && d.source !== null && d.source !== "") b("an `external` module has no `source`");
+    } else if (typeof d.source !== "string" || !d.source.trim() || d.source.length > 1000000 || d.source.includes("\u0000")) b("`source` is the Python 3 code (up to 1 MB)");
+    if (d.mode !== undefined && !["stream", "file"].includes(d.mode)) b("`mode` is stream or file");
+    const files = d.files === undefined ? {} : d.files;
+    if (!isObj(files) || Object.keys(files).length > 16) b("`files` is an object of at most 16 files");
+    else { let total = 0; for (const [k, v] of Object.entries(files)) { if (!MOD_FILE.test(k) || k === "module.py") b(`file name ${k} is not allowed (one plain name, no directory)`); if (typeof v !== "string" || v.includes("\u0000")) b(`file ${k} must be text`); else total += v.length; } if (total > 5000000) b("`files` are larger than 5 MB in total"); }
+    const a = d.args === undefined ? [] : d.args;
+    if (!Array.isArray(a) || a.length > 32 || !a.every((x) => typeof x === "string" && x.length <= 500 && !x.includes("\u0000"))) b("`args` is a list of up to 32 short strings");
+    const t = d.timeout_s === undefined ? 600 : d.timeout_s, m = d.memory_mb === undefined ? 2048 : d.memory_mb;
+    if (!Number.isInteger(t) || t < 1 || t > 86400) b("`timeout_s` is an integer from 1 to 86400");
+    if (!Number.isInteger(m) || m < 64 || m > 262144) b("`memory_mb` is an integer from 64 to 262144");
+    if (d.network !== undefined && typeof d.network !== "boolean") b("`network` is true or false");
+  }
+  if (new Set(names).size !== names.length) b("names must be unique");
+  return bad;
+}
 function validate(doc) {
   const E = [], W = []; const core = (m) => E.push({ msg: m, core: true }), extra = (m) => E.push({ msg: m, core: false });
   if (!isObj(doc)) { core("top-level value must be an object"); return { errors: E, warnings: W }; }
@@ -271,7 +305,8 @@ function validate(doc) {
   if (t === "corpus" || t === "transfer") if (!doc.bin && !doc.requires_bin) core("corpus/transfer job needs `bin` (or `requires_bin`)");
   if (t === "corpus" && !doc.txt && !urls.length && !seeds.length) core("corpus job has neither `txt`, `urls`, nor `crawl.seeds`");
   const ev = isObj(doc.evaluation) ? doc.evaluation : {};
-  if (t === "evaluation" && !(ev.j_col || (ev.j_num_col && ev.j_den_col) || ev.j_expr || ev.fn)) core("evaluation job declares no J method (j_col / j_num_col+j_den_col / j_expr / fn)");
+  if (t === "evaluation") moduleErrors(ev).forEach((m) => core(m));
+  if (t === "evaluation" && !(ev.j_col || (ev.j_num_col && ev.j_den_col) || ev.j_expr || ev.fn || (Array.isArray(ev.modules) && ev.modules.length))) core("evaluation job declares no J method (j_col / j_num_col+j_den_col / j_expr / fn)");
   if (t === "phonebook" && !(isObj(doc.phonebook) && doc.phonebook.dataset_url)) core("phonebook entry needs phonebook.dataset_url");
   const s = isObj(doc.security) ? doc.security : {};
   if (truthy(s)) {
@@ -378,7 +413,7 @@ const MODELLED = {
   top: ["ptorrent_version","type","name","description","color","bin","requires_bin","primary_tags","source","crawl","distribution","security","resources","evaluation","phonebook","data_model"],
   source: ["mode","endpoint","format","query","url","value_col","pagination","total_known"],
   data_model: ["type","dimensions","units","native_format","access"],
-  evaluation: ["methodology","j_col","j_num_col","j_den_col","j_expr","j_expr_cols","fn","fn_params","prediction","J_ambient","max_rows","σ_table"],
+  evaluation: ["methodology","j_col","j_num_col","j_den_col","j_expr","j_expr_cols","fn","fn_params","prediction","J_ambient","max_rows","σ_table","modules","auto"],
   phonebook: ["dataset_url","license","citation","maintainer","size_records","size_gb"],
   resources: ["storage_gb","min_free_storage_gb","min_ram_gb","requires_wifi","requires_charging","warning"],
   distribution: ["seed_listing","trackers"],
@@ -403,6 +438,7 @@ function build(a) {
   const dm = clean(a.data_model); if (dm) doc.data_model = dm;
   if (t === "evaluation") {
     const ev = clean(a.evaluation) || {};
+    if (Array.isArray(ev.modules)) ev.modules = ev.modules.map((m) => (isObj(m) && m.language !== "external" ? { ...m, language: /ptorrent_handoff/.test(m.source || "") ? "shim" : "python", mode: m.mode || "stream" } : m));
     if (ev.j_expr) { try { ev.j_expr_cols = exprVars(parseExpr(ev.j_expr)); } catch (x) { /* reported by validate() */ } }
     doc.evaluation = { ...ev, σ_table: SIGMA_TABLE };
   }
@@ -459,6 +495,10 @@ async function lib(path, json) {                        // the daemon's library 
 }
 const store = { get() { try { return localStorage.getItem(DRAFT); } catch { return null; } }, set(v) { try { localStorage.setItem(DRAFT, v); } catch {} }, del() { try { localStorage.removeItem(DRAFT); } catch {} } };
 
+// The handoff code (from the daemon when this page is opened from PTorrent; otherwise the short template only).
+const HO = { helper: "", shim: 'import ptorrent_handoff as handoff\n\nhandoff.build(["gfortran", "-O2", "-o", "mean", "mean.f90"])   # compile your program with this machine\'s own toolchain\nhandoff.run(["./mean"])                                       # hand it the data; one JSON object per line out\n', spec: "spec/ptorrent-handoff-v1.md", loaded: false };
+lib("handoff_info").then((d) => { HO.helper = d.helper_source; HO.shim = d.shim_template; HO.spec = d.spec; HO.loaded = true; if (S.type === "evaluation") render(); }).catch(() => {});
+
 function toast(msg, bad = false) { const t = h("div", { class: "toast" + (bad ? " bad" : ""), role: "status" }, msg); document.body.append(t); setTimeout(() => t.remove(), bad ? 6500 : 3000); }
 const val = (p) => p.split(".").reduce((o, k) => (o == null ? undefined : o[k]), S);
 function put(p, v) {
@@ -504,6 +544,43 @@ function chips(get, set, ph, check) {                     // type, press Enter o
 }
 const setArr = (p) => (a) => { const ks = p.split("."); let o = S; for (const k of ks.slice(0, -1)) o = o[k]; o[ks[ks.length - 1]] = a; changed(); };
 const getArr = (p) => () => val(p) || [];
+// ── your own code: the code box (Python), the run-another-file box, the stream code (added automatically), the files shipped with it, the auto-run checkbox ──
+function modulesCards() {
+  const ev = S.evaluation; const mods = Array.isArray(ev.modules) ? ev.modules : [];
+  const out = [];
+  const autoBox = () => { const i = h("input", { type: "checkbox" }); i.checked = ev.auto === true; i.addEventListener("change", () => { ev.auto = i.checked; changed(); });
+    return h("label", { class: "check", style: "margin-top:10px" }, i, h("span", {}, "Run this evaluation automatically when the data has arrived", h("div", { class: "help" }, "Leave it off and you start it yourself with the Evaluate button. Either way you can start it by hand later."))); };
+  if (mods.length > 1 || mods.some((m) => PT.isObj(m) && m.language === "external")) {
+    out.push(card("Your own code", null, h("div", { class: "note" }, `This file has ${mods.length} module${mods.length === 1 ? "" : "s"}, some of which run other programs. They are kept exactly as they are; edit them in the file itself.`), autoBox()));
+    return out;
+  }
+  const m0 = () => { if (!Array.isArray(ev.modules) || !ev.modules.length) ev.modules = [{ name: "my evaluation", language: "python", source: "", mode: "stream", files: {} }]; return ev.modules[0]; };
+  const cur = mods[0] || {};
+  const code = h("textarea", { class: "code", rows: 12, spellcheck: "false", autocapitalize: "off", placeholder: "# Python 3. The data arrives on standard input (stream) or as a file path in sys.argv[1] (file).\n# Print one JSON object per line: print(json.dumps({\"rows\": n}))" }); code.value = cur.source || "";
+  code.addEventListener("input", () => { m0().source = code.value; changed(); });
+  const name = h("input", { type: "text", value: cur.name || "my evaluation", maxlength: 80, "aria-label": "module name" }); name.addEventListener("input", () => { m0().name = name.value; changed(); });
+  const mode = (k, label) => { const i = h("input", { type: "radio", name: "modmode" }); i.checked = (cur.mode || "stream") === k; i.addEventListener("change", () => { m0().mode = k; changed(); }); return h("label", { class: "check" }, i, h("span", {}, label)); };
+  const filesBox = h("div", {});
+  const drawFiles = () => { const m = m0(); m.files = m.files || {}; filesBox.replaceChildren(...Object.entries(m.files).map(([fn, tx]) => {
+    const n = h("input", { type: "text", value: fn, "aria-label": "file name", class: "mono" }), t = h("textarea", { class: "code", rows: 6, spellcheck: "false", "aria-label": `text of ${fn}` }); t.value = tx;
+    n.addEventListener("change", () => { const f = m0().files; const v = f[fn]; delete f[fn]; f[n.value] = v; changed(); drawFiles(); }); t.addEventListener("input", () => { m0().files[fn] = t.value; changed(); });
+    return h("div", { style: "margin:8px 0" }, n, " ", h("button", { type: "button", onclick: () => { delete m0().files[fn]; changed(); drawFiles(); } }, "Remove"), t); }),
+    h("button", { type: "button", onclick: () => { const f = m0().files; let k = "program.f90", n = 1; while (k in f) k = `file${n++}.txt`; f[k] = ""; changed(); drawFiles(); } }, "Add a file")); };
+  drawFiles();
+  const shim = h("textarea", { class: "code", rows: 6, readonly: "", "aria-label": "run another file template" }); shim.value = HO.shim;
+  out.push(card("Your own code (optional)", "Python 3 that reads the data and prints one JSON object per line. It runs on the machine that holds the data, with no network. Leave this empty to use only the J-ratio above.",
+    h("div", { class: "row" }, field("Name", null, name), field("The data arrives", null, h("div", {}, mode("stream", "as a stream on standard input"), mode("file", "as a file path (for FITS and anything you must seek in)")))),
+    field("Python code", "the top box: this is what runs", code), autoBox()));
+  out.push(card("Run another file (Python)", "Your program may be Fortran, C, Haskell, anything. Python on the machine hands it the data. This is the Python that does it: insert it into the code box, then edit the two commands. The program's source goes in the files below.",
+    shim, h("div", { style: "display:flex;gap:8px;margin:8px 0;flex-wrap:wrap" },
+      h("button", { type: "button", onclick: () => { const cur2 = m0(); if (!(cur2.source || "").includes("handoff.run(")) { cur2.source = ((cur2.source || "").trimEnd() + "\n\n" + HO.shim).trimStart(); code.value = cur2.source; changed(); toast("added to the code box"); } } }, "Insert into the code box"),
+      h("button", { type: "button", onclick: async () => { try { await navigator.clipboard.writeText(HO.shim); toast("copied"); } catch { toast("copy failed: select the text and copy it", true); } } }, "Copy")),
+    h("b", {}, "Files shipped with the code"), h("div", { class: "help" }, "Your Fortran, C or other source, as text. It travels with the output so anyone can see what was done to the data."), filesBox));
+  out.push(card("The stream code (added automatically)", "This is the Python that pipes the stream into other programs. It is added to whatever is in the code box when it runs, so write your other program to accept this stream. The full rules are in " + HO.spec + ".",
+    h("details", {}, h("summary", {}, HO.loaded ? "Show the stream code" : "Show (open this page from PTorrent to see the full code)"),
+      h("pre", { class: "code", style: "max-height:320px;overflow:auto;white-space:pre-wrap" }, HO.helper || "stream(cmd): pipes this program's standard input into cmd's standard input in 1 MiB chunks and reads its output;\nfile(cmd): runs cmd on the input file ({input} is the path);\nbuild(cmd): compiles; run(cmd): picks stream or file by the mode; emit(obj): prints one result line."))));
+  return out;
+}
 const card = (title, help, ...kids) => h("section", { class: "card" }, h("h2", {}, title), help ? h("p", { class: "help" }, help) : null, ...kids);
 
 // ── the steps ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -633,6 +710,7 @@ const VIEWS = {
     const D = PT.D_STAR, W = PT.OMEGA_ZS, r = (x) => x.toFixed(3);
     out.push(card("The σ-face table", "Fixed constants cited from the format spec §6.4 (d* = " + D + ", Ω_ZS = " + W + "). They are not settings.", h("details", {}, h("summary", {}, "Show the table"), h("pre", { class: "json" },
       `J < ${D}                    ∞  BH interior (compressible limit)\n${D} ≤ J < 1               ½  causality\n1 ≤ J < ${r(1 / D)}            1  Yang-Mills\n${r(1 / D)} ≤ J < ${r(1 / D + W)}      2  gravity\nJ ≥ ${r(1 / D + W)}                ∞  BH interior (force extreme)\nNaN / infinite             undefined (counted, in no face)`))));
+    out.push(...modulesCards());
     out.push(card("Before you run it", null,
       field("Prediction", "what do you expect, and what would falsify it? Write it BEFORE the evaluation runs; failed predictions stay in the data.", area("evaluation.prediction", { ph: "I expect … If instead … then the idea fails." })),
       field("One-line description of J", "optional, for display", text("evaluation.J_ambient")), field("Most records to evaluate", "blank = 50 000", text("evaluation.max_rows", { type: "number", inputmode: "numeric" }))));

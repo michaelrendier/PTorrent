@@ -333,3 +333,57 @@ def test_every_type_is_covered_by_the_page():
     for t in ("corpus", "dataset", "transfer", "phonebook", "evaluation"):
         assert f'  {t}:' in html
     assert set(ptfile.JobType) == {ptfile.JobType(t) for t in ("corpus", "dataset", "transfer", "phonebook", "evaluation")}
+
+
+# ── evaluation modules and the auto flag: the page's rules are the core's ─────────────────────────────────────────────────────────────
+def _ev(**kw):
+    return {"ptorrent_version": "1.2", "type": "evaluation", "name": "Eval", "output": "x.peval", "color": "gold", "evaluation": kw}
+
+
+GOOD_M = {"name": "my evaluation", "language": "python", "source": "import sys\nprint('{}')", "mode": "stream"}
+MODULE_DOCS = [
+    _ev(modules=[GOOD_M]), _ev(modules=[GOOD_M], auto=True), _ev(modules=[GOOD_M], auto=False), _ev(j_expr="a/b", modules=[GOOD_M]),
+    _ev(modules=[{**GOOD_M, "mode": "file"}]), _ev(modules=[{**GOOD_M, "language": "shim", "files": {"mean.f90": "program x\nend program"}}]),
+    _ev(modules=[{"name": "ext", "language": "external", "build": ["gfortran", "x.f90"], "run": ["./a.out"], "parse": "lines"}]),
+    _ev(modules=[{"name": "ext", "language": "external", "run": ["awk", "1"]}]),
+    _ev(modules=[GOOD_M, {**GOOD_M, "name": "second"}]), _ev(modules=[{**GOOD_M, "timeout_s": 5, "memory_mb": 512, "network": True, "args": ["--k", "3"]}]),
+    # refused
+    _ev(auto="yes"), _ev(auto=1), _ev(modules=[GOOD_M], auto="true"), _ev(modules="nope"), _ev(modules=[5]), _ev(modules=[{**GOOD_M, "name": ""}]), _ev(modules=[{**GOOD_M, "name": "a/b"}]),
+    _ev(modules=[{**GOOD_M, "source": ""}]), _ev(modules=[{**GOOD_M, "source": "   "}]), _ev(modules=[{**GOOD_M, "language": "fortran"}]), _ev(modules=[{**GOOD_M, "mode": "pipe"}]),
+    _ev(modules=[{**GOOD_M, "files": {"../x": "y"}}]), _ev(modules=[{**GOOD_M, "files": {"module.py": "y"}}]), _ev(modules=[{**GOOD_M, "files": {"a": 5}}]),
+    _ev(modules=[{**GOOD_M, "args": "x"}]), _ev(modules=[{**GOOD_M, "args": [1]}]), _ev(modules=[{**GOOD_M, "timeout_s": 0}]), _ev(modules=[{**GOOD_M, "timeout_s": True}]),
+    _ev(modules=[{**GOOD_M, "memory_mb": 1}]), _ev(modules=[{**GOOD_M, "network": "yes"}]), _ev(modules=[GOOD_M, GOOD_M]),
+    _ev(modules=[{"name": "e", "language": "external"}]), _ev(modules=[{"name": "e", "language": "external", "run": []}]), _ev(modules=[{"name": "e", "language": "external", "run": ["x"], "source": "print(1)"}]),
+    _ev(modules=[{"name": "e", "language": "external", "run": ["x"], "parse": "xml"}]), _ev(modules=[{"name": "e", "language": "external", "run": ["x"], "build": "make"}]),
+    _ev(), _ev(modules=[]), _ev(auto=True),
+]
+
+
+def test_module_and_auto_rules_agree_between_the_page_and_the_core(run):
+    got = run([{"op": "validate", "doc": d} for d in MODULE_DOCS])
+    disagree = []
+    for d, g in zip(MODULE_DOCS, got):
+        try:
+            ptfile.parse(json.dumps(d)); core_ok = True
+        except PtError:
+            core_ok = False
+        page = [e["msg"] for e in g["errors"] if e["core"]]
+        if core_ok != (not page):
+            disagree.append((json.dumps(d.get("evaluation"))[:120], core_ok, page[:2]))
+    assert not disagree, f"{len(disagree)} disagreements, first: {disagree[:3]}"
+
+
+def test_the_page_builds_a_module_the_core_accepts_and_derives_its_language(run):
+    base = {"type": "evaluation", "name": "With code", "description": "d", "color": "gold", "primary_tags": ["X"], "requires_bin": "monad_physics.bin"}
+    shim = "import ptorrent_handoff as handoff\nhandoff.run(['./mean'])"
+    states = [{**base, "evaluation": {"modules": [{"name": "plain", "source": "print('{}')"}], "auto": True}},
+              {**base, "evaluation": {"modules": [{"name": "via fortran", "source": shim, "mode": "stream", "files": {"mean.f90": "program m\nend program"}}], "auto": False}},
+              {**base, "evaluation": {"modules": [{"name": "file mode", "source": "import sys\nprint('{}')", "mode": "file"}]}}]
+    built = run([{"op": "build", "a": a} for a in states])
+    for g in built:
+        assert g["ok"], g
+        ptfile.parse(json.dumps(g["doc"]))                                           # the core accepts exactly what the page wrote
+    mods = [g["doc"]["evaluation"]["modules"][0] for g in built]
+    assert [m["language"] for m in mods] == ["python", "shim", "python"] and [m["mode"] for m in mods] == ["stream", "stream", "file"]
+    assert built[0]["doc"]["evaluation"]["auto"] is True and built[1]["doc"]["evaluation"]["auto"] is False and "auto" not in built[2]["doc"]["evaluation"]
+    assert mods[1]["files"] == {"mean.f90": "program m\nend program"}

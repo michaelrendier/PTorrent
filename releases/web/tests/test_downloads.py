@@ -180,3 +180,29 @@ def test_evaluation_status_and_local_run_through_the_web_layer(dl):
     assert ev.status(plain)["declared"] == []
     with pytest.raises(EvalError) as e: ev.start(plain, "local")
     assert e.value.status == 409
+
+
+def test_automatic_trigger_runs_once_when_the_data_has_arrived_and_leaves_failures_alone(dl):
+    import time
+    from ptorrentd.downloads import Evaluation
+    d, eng, tmp = dl
+    ev = Evaluation(eng, d)
+    seeds = tmp / "Downloads" / "seeds"; seeds.mkdir(parents=True)
+    auto = eng.add({**EVMOD, "name": "auto one", "output": "a.peval", "evaluation": {"modules": [MOD], "auto": True}})["job_id"]
+    manual = eng.add({**EVMOD, "name": "manual one", "output": "m.peval", "evaluation": {"modules": [MOD]}})["job_id"]
+    bad = eng.add({**EVMOD, "name": "failing auto", "output": "f.peval", "evaluation": {"modules": [{"name": "bad", "language": "python", "source": "import sys\nsys.stdin.read()\nraise SystemExit(1)"}], "auto": True}})["job_id"]
+    assert ev.status(auto)["auto"] is True and ev.status(manual)["auto"] is False
+    assert ev.autorun_once() == []                                                                       # no data yet: nothing starts
+    for n in ("a.peval", "m.peval", "f.peval"): (seeds / n).write_text("1\n2\n")
+    assert sorted(ev.autorun_once()) == sorted([auto, bad])                                              # the data arrived: the two auto jobs start; the manual one does not
+    for _ in range(100):
+        if all(ev.status(j)["data_state"] in ("USED", "FAILED") and not ev.status(j)["running"] for j in (auto, bad)): break
+        time.sleep(0.1)
+    assert ev.status(auto)["data_state"] == "USED" and ev.status(bad)["data_state"] == "FAILED" and ev.status(manual)["data_state"] is None
+    assert ev.autorun_once() == []                                                                       # once only: a USED job is not redone and a FAILED one is not retried on its own
+    ev.start(manual, "local")                                                                            # the manual trigger works whatever auto says
+    for _ in range(100):
+        if ev.status(manual)["data_state"] == "USED": break
+        time.sleep(0.1)
+    assert ev.status(manual)["data_state"] == "USED"
+    assert any(e["kind"] == "EVALUATE_AUTO" and e["job_id"] == auto for e in eng.events())
