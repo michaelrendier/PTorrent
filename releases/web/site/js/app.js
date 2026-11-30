@@ -723,7 +723,7 @@ function orcidLine(typed) {
 // "back" link because this window's menu is above it. Same origin and same tab: it finds the session token in sessionStorage and talks to api/library_*.
 const EDIT = { frame: null };
 const editSrc = (mode) => {
-  const q = new URLSearchParams({ framed: "1", theme: localTheme() === "light" ? "light" : "dark" });
+  const q = new URLSearchParams({ framed: "1", theme: localTheme() === "red-blue" ? "dark" : localTheme() });
   if (mode === "new") q.set("new", "1"); else if (mode === "library") q.set("library", "1");
   else if (mode?.startsWith("open:")) q.set("open", mode.slice(5)); else if (mode?.startsWith("job:")) q.set("job", mode.slice(4));
   return `create.html?${q}`;
@@ -873,10 +873,12 @@ PAGES.settings = {
     const packFile = h("input", { type: "file", accept: ".json,application/json", hidden: "" });
     packFile.addEventListener("change", async () => { if (packFile.files[0]) packBox.value = await packFile.files[0].text(); });
     const importPack = async () => { try { const r = await rpc("jurisdiction_import", { pack: JSON.parse(packBox.value), activate: true }); toast(`pack ${r.version} imported and active: ${r.rules} rules, ${r.reviewed_rules} reviewed`); this.mount(main); } catch (e) { toast(e.message, true); } };
-    const theme = h("select", { onchange: (e) => setTheme(e.target.value) }, [["red-blue", "Red & Blue"], ["light", "Light"]].map(([k, label]) => h("option", { value: k, selected: localTheme() === k ? "" : null }, label)));
+    const theme = h("select", { onchange: (e) => setTheme(e.target.value) }, THEMES.map(([k, label]) => h("option", { value: k, selected: localTheme() === k ? "" : null }, label)));
     main.replaceChildren(h("section", { class: "page" }, h("div", { class: "scrollbox" },
       h("h2", {}, "Settings"),
-      h("h3", {}, "Display (this browser only)"), h("div", { class: "field" }, h("label", {}, "Theme"), theme),
+      h("h3", {}, "Display"), h("div", { class: "field" }, h("label", {}, "Theme"), theme),
+      h("div", { class: "note" }, "Kept in ~/.ptorrent/ptorrent.settings. A copy of the defaults, ptorrent.settings.default, sits beside it: if the settings file is deleted or damaged it is restored from the default (a damaged one is kept aside, never thrown away). ",
+        h("button", { onclick: async () => { try { const s = await api("settings_file", { method: "POST", json: { reset: true } }); paintTheme(s.theme); toast("settings reset to the defaults"); this.mount(main); } catch (e) { toast(e.message, true); } } }, "Reset to defaults")),
       h("h3", {}, "ORCID (your own ORCID API client)"),
       h("div", { class: "field" }, h("label", {}, "Client id"), oc.id),
       h("div", { class: "field" }, h("label", {}, "Client secret"), oc.secret),
@@ -908,8 +910,13 @@ PAGES.settings = {
   },
 };
 // "bios-blue" was the old name of the default theme; a browser that stored it now gets "Red & Blue".
-const localTheme = () => { try { const t = localStorage.getItem("ptorrent.theme"); return t === "light" ? "light" : "red-blue"; } catch { return "red-blue"; } };
-function setTheme(t) { document.documentElement.dataset.theme = t === "light" ? "light" : ""; try { localStorage.setItem("ptorrent.theme", t); } catch {} }
+// The authority is ~/.ptorrent/ptorrent.settings (the engine keeps it, with a default copy); the browser only caches the theme so the page does not flash before the engine answers.
+const THEMES = [["red-blue", "Red & Blue"], ["darker-blue", "Darker Blue"], ["darker-red", "Darker Red"], ["light", "Light"]];
+const goodTheme = (t) => (THEMES.some(([k]) => k === t) ? t : "red-blue");
+const localTheme = () => { try { return goodTheme(localStorage.getItem("ptorrent.theme")); } catch { return "red-blue"; } };
+function paintTheme(t) { t = goodTheme(t); document.documentElement.dataset.theme = t === "red-blue" ? "" : t; try { localStorage.setItem("ptorrent.theme", t); } catch {} return t; }
+function setTheme(t) { t = paintTheme(t); api("settings_file", { method: "POST", json: { theme: t } }).catch((e) => toast(`theme not saved to ptorrent.settings: ${e.message}`, true)); }
+async function loadSettings() { try { const s = await api("settings_file"); paintTheme(s.theme); } catch { /* offline: the cached theme stays */ } }
 
 // ═══ Event log (auto-scroll archetype: follow-tail pinned to the bottom) ════════════════════════════════════════════
 PAGES.log = {
@@ -1099,7 +1106,7 @@ async function doAct(a) {
     case "resume_all": return act("resume_all", {}, "all resumed");
     case "seed": return need() && (j.progress?.artifact ? act("seed", { file_hash: j.progress.artifact, list_mode: "off" }, "seeding (unlisted)") : toast("this job has no artifact yet", true));
     case "inspector": UI.inspector = !UI.inspector; return UI.page === "jobs" && PAGES.jobs.mount($("#main"));
-    case "theme": return setTheme(localTheme() === "light" ? "red-blue" : "light");
+    case "theme": { const i = THEMES.findIndex(([k]) => k === localTheme()); return setTheme(THEMES[(i + 1) % THEMES.length][0]); }
     case "export": return go("custody");
     case "selftest": return runSelftest();
     case "keys": return toast("↑↓ PgUp PgDn Home End move · Enter inspector · Space pause/resume · s start · Del abort · n new · o open · / search · i inspector · F1 menu");
@@ -1342,7 +1349,7 @@ async function enrolScreen(code) {
 }
 
 (async () => {
-  setTheme(localTheme());
+  paintTheme(localTheme()); loadSettings();
   const fragp = new URLSearchParams(location.hash.slice(1));
   if (fragp.get("enroll")) { const code = fragp.get("enroll"); history.replaceState(null, "", location.pathname + location.search); return enrolScreen(code); }
   // A new token pasted into a tab that is already open only changes the #fragment, which does not reload the page: take it and reload.

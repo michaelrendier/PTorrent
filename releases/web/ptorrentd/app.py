@@ -25,6 +25,7 @@ from .totp import Totp, TotpError
 from . import wizard as _wiz
 from .downloads import Downloads, DownloadsError, EvalError, Evaluation
 from .seedcrypt import SeedCrypt, SeedCryptError
+from .settings import Settings, SettingsError
 from .library import Library, LibraryError
 from .orcid_login import OrcidError, OrcidLogin
 from .profile import Profile, ProfileError
@@ -117,8 +118,9 @@ def _json_error_page(status, message, traceback, version):
 class Api:
     """``/api``: guarded by the session token and the Origin allowlist (see :func:`guard`)."""
 
-    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None, downloads=None, devices=None, totp=None, wizard=None, evaluation=None, seedcrypt=None):
+    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None, downloads=None, devices=None, totp=None, wizard=None, evaluation=None, seedcrypt=None, settings=None):
         self.engine = engine
+        self.settings = settings
         self.seedcrypt = seedcrypt
         self.library = library
         self.downloads = downloads
@@ -524,6 +526,24 @@ class Api:
 
     @cherrypy.expose
     @cherrypy.tools.json_out()
+    def settings_file(self, **_):
+        """``GET`` the user's settings (``<engine>/ptorrent.settings``; a missing or damaged file is restored from ``ptorrent.settings.default``). ``POST {theme: …}`` change some;
+        ``POST {reset: true}`` go back to the default copy (the old file is kept aside)."""
+        m = cherrypy.request.method
+        try:
+            if m == "GET":
+                return {**self.settings.get(), "themes": list(__import__("ptorrentd.settings", fromlist=["THEMES"]).THEMES)}
+            if m == "POST":
+                b = self._json_body()
+                if isinstance(b, dict) and b.get("reset") is True:
+                    return self.settings.reset()
+                return self.settings.patch(b)
+        except SettingsError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+        raise cherrypy.HTTPError(405, "GET or POST")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
     def seed_crypt(self, job=None, **_):
         """``GET ?job=`` which of the job's seed files are plain / encrypted. ``POST {job, action: "encrypt", passphrase, remove_plain?}`` seal each present seed file as ``<name>.ptenc``
         (AES-256-GCM, per-seed data key wrapped by scrypt(passphrase); the plain file is removed only if ``remove_plain`` is true and the round trip matched);
@@ -646,7 +666,7 @@ def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, 
     task = cherrypy.process.plugins.BackgroundTask(30, lambda: evaluation.autorun_once())      # the automatic trigger, checked every 30 s while the daemon runs
     cherrypy.engine.subscribe("start", task.start)
     cherrypy.engine.subscribe("stop", task.cancel)
-    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), library, downloads, devices, totp, wizard, evaluation, SeedCrypt(downloads, engine))
+    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), library, downloads, devices, totp, wizard, evaluation, SeedCrypt(downloads, engine), Settings(engine_dir))
     own = f"http://127.0.0.1:{port}"
     cherrypy.tools.ptorrent_guard = cherrypy.Tool("before_handler", guard(token, own, allowed, devices), priority=20)
     conf = {

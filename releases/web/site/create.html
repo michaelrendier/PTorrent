@@ -15,6 +15,10 @@
   --ok:#7ad37a; --warn:#f2c14e; --bad:#ff8f8f; color-scheme:dark; }
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --bg:#eef2f8; --panel:#fff; --panel2:#f4f7fc; --fg:#0b1d3a; --mut:#4d6180;
   --line:#c9d5e8; --acc:#0a6fb3; --sel:#cfe3ff; --ok:#2e7d32; --warn:#8a5a00; --bad:#b3261e; color-scheme:light; } }
+:root[data-theme="darker-blue"] { --bg:#00001a; --panel:#030333; --panel2:#07074d; --fg:#e8e8ff; --mut:#a9a9f0; --line:#4d4dff; --acc:#7a8cff; --sel:#0a0a8c;
+  --ok:#7ad37a; --warn:#f2c14e; --bad:#ff9a9a; color-scheme:dark; }
+:root[data-theme="darker-red"] { --bg:#1a0000; --panel:#330303; --panel2:#4d0707; --fg:#ffe8e8; --mut:#f0a9a9; --line:#ff3a3a; --acc:#ff8a8a; --sel:#8c0a0a;
+  --ok:#7ad37a; --warn:#f2c14e; --bad:#ffb0b0; color-scheme:dark; }
 :root[data-theme="light"] { --bg:#eef2f8; --panel:#fff; --panel2:#f4f7fc; --fg:#0b1d3a; --mut:#4d6180; --line:#c9d5e8; --acc:#0a6fb3; --sel:#cfe3ff;
   --ok:#2e7d32; --warn:#8a5a00; --bad:#b3261e; color-scheme:light; }
 * { box-sizing:border-box; }
@@ -878,8 +882,8 @@ function refresh() {
 }
 $("#back").addEventListener("click", () => { step--; render(); window.scrollTo(0, 0); });
 $("#next").addEventListener("click", () => { if (step === stepList().length - 1) { save(); return; } step++; render(); window.scrollTo(0, 0); });
-$("#theme").addEventListener("click", () => { const r = document.documentElement; const dark = getComputedStyle(r).colorScheme.includes("dark"); r.dataset.theme = dark ? "light" : "dark"; try { localStorage.setItem("ptorrent.theme", r.dataset.theme); } catch {} });
-try { const t = localStorage.getItem("ptorrent.theme"); if (t) document.documentElement.dataset.theme = t === "light" ? "light" : "dark"; } catch {}
+$("#theme").addEventListener("click", () => { const r = document.documentElement; const order = ["dark", "darker-blue", "darker-red", "light"]; r.dataset.theme = order[(order.indexOf(r.dataset.theme) + 1) % order.length]; try { localStorage.setItem("ptorrent.theme", r.dataset.theme); } catch {} });
+try { const t = localStorage.getItem("ptorrent.theme"); if (t) document.documentElement.dataset.theme = ["light", "darker-blue", "darker-red"].includes(t) ? t : "dark"; } catch {}
 document.body.append(Object.assign(h("input", { type: "file", id: "open", accept: ".ptorrent,.peval,.json,application/json", hidden: true }), {}));
 $("#open").addEventListener("change", async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) openText(await f.text(), f.name); });
 window.addEventListener("beforeunload", () => store.set(JSON.stringify(S)));
@@ -889,7 +893,7 @@ async function prefillCountry() {                        // opened from ptorrent
   try { const r = await fetch("api/profile", { headers: { "X-PTorrent-Token": tok } }); if (r.ok) { const c = (await r.json()).country; if (c && PT.COUNTRY_CODES.has(c) && !S.country) { S.country = c; changed(); } } } catch {}
 }
 (async function boot() {
-  if (params.get("theme") === "light" || params.get("theme") === "dark") document.documentElement.dataset.theme = params.get("theme");
+  if (["light", "dark", "darker-blue", "darker-red"].includes(params.get("theme"))) document.documentElement.dataset.theme = params.get("theme");
   if (params.get("open") || params.get("job")) { render(); await loadFromLibrary(params.get("open"), params.get("job")); prefillCountry(); return; }        // File > Open: a file that already exists
   if (params.get("new") === "1") { S = fresh(); store.del(); render(); prefillCountry(); return; }                                                     // File > New: a blank file
   if (params.get("library") === "1") { render(); openLibrary(); prefillCountry(); return; }
