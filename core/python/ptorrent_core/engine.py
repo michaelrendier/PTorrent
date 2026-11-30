@@ -26,7 +26,9 @@ from . import preflight as _preflight
 from . import disclosure as _disclosure
 from . import ptfile as _ptfile
 from . import wizard as _wizard
-from ._util import now_iso, sha256_canonical, sha256_text, slugify
+from . import modules as _modules
+from .datastate import DataState
+from ._util import now_iso, sha256_bytes, sha256_canonical, sha256_text, slugify
 from .access import AccessManager
 from .artifacts import BinaryArtifactStore
 from .crawl import Crawler, ItemState
@@ -88,6 +90,7 @@ class Engine:
         self.phonebook = _pb.Phonebook(self.db, self.custody)
         self.votes = Votes(self.db, self.custody, self.artifacts)
         self.access = AccessManager(self.db, self.custody, self.identity, _labels)
+        self.datastate = DataState(self.db)
 
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="pt-job")
         self._jobs: dict[str, _Job] = {}
@@ -431,6 +434,117 @@ class Engine:
                                   f"half={result['tally']['sigma_half_frac']}")
         j.progress = {"row_count": result["row_count"],
                       "tally": result["tally"], "artifact": art.file_hash}
+
+    # ══ evaluation modules: the local evaluator engine and the in situ engine ═══════════════════════════════════════════
+    def data_state(self, job_id: str) -> dict:
+        self._require_job(job_id)
+        return self.datastate.get(job_id) or {"job_id": job_id, "state": None, "updated": "", "detail": ""}
+
+    def data_downloaded(self, job_id: str, detail: str = "") -> dict:
+        """The data of this job is on this machine. Idempotent: a data set already past DOWNLOADED keeps its state."""
+        self._require_job(job_id)
+        if self.datastate.state(job_id) in (None, "DISCARDED"):
+            r = self.datastate.set(job_id, "DOWNLOADED", detail)
+            self._emit("DATA_STATE", {"job_id": job_id, "state": "DOWNLOADED"}, job_id)
+            return r
+        return self.datastate.get(job_id)
+
+    def module_runs(self, job_id: str) -> list[dict]:
+        return [dict(r) for r in self.db.query("SELECT * FROM module_runs WHERE job_id=? ORDER BY id", (job_id,))]
+
+    def _record_run(self, job_id: str, engine: str, r) -> None:
+        self.db.execute("INSERT INTO module_runs(job_id,engine,module,module_sha256,input_name,input_sha256,input_bytes,status,returncode,output_sha256,seconds,detail,ts) "
+                        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (job_id, engine, r.module, r.module_sha256, r.input_name, r.input_sha256, r.input_bytes, r.status, r.returncode, r.output_sha256, r.seconds,
+                         (r.detail or (r.stderr[-300:] if r.status != "OK" else "")), now_iso()))
+        self._emit("MODULE_RUN", {"job_id": job_id, "engine": engine, "module": r.module, "input": r.input_name, "status": r.status, "input_sha256": r.input_sha256}, job_id)
+
+    def _modules_bundle(self, j, engine: str, mods, runs, inputs) -> dict:
+        """The output with its machinery: the code of every module (and its files), what each run read (hashes), and what it produced. Anyone can see what was done to the data."""
+        marking = _custody.marking_of(j.pf.security)
+        bundle = {"ptorrent_modules_bundle": 1, "job": j.id, "name": j.pf.name, "engine": engine, "made": now_iso(),
+                  "modules": [m.to_record() for m in mods], "inputs": inputs, "runs": [r.to_record() for r in runs]}
+        blob = json.dumps(bundle, ensure_ascii=False, indent=2).encode("utf-8")
+        art = self.artifacts.acquire(blob, kind="peval", job_id=j.id, producer_orcid=self.identity.peer_id(), file_name=f"{slugify(j.pf.name)}.{engine}.modules.peval",
+                                     marking=marking, retain=True, ext=".peval")
+        ok = sum(1 for r in runs if r.status == "OK")
+        self.custody.add_tx(_chain.EVALUATE, actor=self.identity.peer_id(), object_hash=art.file_hash, file_name=art.file_name, file_size=art.size, marking=marking,
+                            note=f"job={j.id} engine={engine} modules={len(mods)} runs={len(runs)} ok={ok}")
+        return {"artifact": art.file_hash, "file_name": art.file_name}
+
+    def evaluate_local(self, job_id: str, inputs: dict) -> dict:
+        """The LOCAL EVALUATOR ENGINE: run every module the .ptorrent declares over every input file (``{name: path}``), in whole, on this machine. The data is KEPT.
+        When every run has finished OK the data is marked USED; otherwise FAILED, and the failed runs stay on record."""
+        j = self._require_job(job_id)
+        mods = _modules.parse_modules(j.pf.evaluation)
+        if not mods:
+            raise PtError(PtErr.E_PARSE, "this job declares no evaluation modules")
+        if not isinstance(inputs, dict) or not inputs:
+            raise PtError(PtErr.E_PARSE, "inputs is {name: path} with at least one file")
+        for n, p in inputs.items():
+            if not isinstance(p, str) or not os.path.isfile(p):
+                raise PtError(PtErr.E_NOTFOUND, f"input {n!r} is not a file on this machine")
+        self.data_downloaded(job_id, "inputs present")
+        self.datastate.set(job_id, "EVALUATING", f"{len(mods)} module(s) over {len(inputs)} file(s)")
+        self._emit("DATA_STATE", {"job_id": job_id, "state": "EVALUATING"}, job_id)
+        runs, ins = [], []
+        for n, p in inputs.items():
+            for m in mods:
+                r = _modules.run_file(m, p, n)
+                self._record_run(job_id, "local", r)
+                runs.append(r)
+            ins.append({"name": n, "bytes": os.path.getsize(p), "sha256": next((r.input_sha256 for r in runs if r.input_name == n), "")})
+        out = self._modules_bundle(j, "local", mods, runs, ins)
+        ok = all(r.status == "OK" for r in runs)
+        st = self.datastate.set(job_id, "USED" if ok else "FAILED",
+                                f"{len(runs)} run(s) finished" if ok else "; ".join(f"{r.module} on {r.input_name}: {r.status}" for r in runs if r.status != "OK")[:300])
+        self._emit("DATA_STATE", {"job_id": job_id, "state": st["state"]}, job_id)
+        j.progress = {**(j.progress or {}), "modules_artifact": out["artifact"], "data_state": st["state"]}
+        self._persist_job(j)
+        return {"job_id": job_id, "state": st["state"], "runs": len(runs), "ok": sum(1 for r in runs if r.status == "OK"), "kept": True, **out}
+
+    def evaluate_in_situ(self, job_id: str, fetch=None, urls=None) -> dict:
+        """The IN SITU engine: each piece (a URL from the job's crawl seeds) is fetched politely (robots, per-host delay), sent through every module, and DISCARDED at once. Only its hash
+        (what was read), the results and the module code are kept. ``fetch(url)`` returns the bytes (or None) and is injectable; the default is the crawler's robots-gated, rate-limited GET."""
+        j = self._require_job(job_id)
+        mods = _modules.parse_modules(j.pf.evaluation)
+        if not mods:
+            raise PtError(PtErr.E_PARSE, "this job declares no evaluation modules")
+        marking = _custody.marking_of(j.pf.security)
+        crawler = None
+        if fetch is None:
+            crawler = Crawler(j.pf, db=self.db, event=lambda k, p: self._emit(k, p, j.id), cancel=threading.Event(), pause=threading.Event(), trusted=j.trusted)
+
+            def fetch(url):
+                if crawler.respect_robots:
+                    ok, _st = crawler.robots.can_fetch(crawler.robots_ua, url, crawler.on_unreachable)
+                    if not ok:
+                        return None
+                crawler.gate.wait(crawler.cancel)
+                crawler.sched.set_host_delay(url, crawler.robots.info(url).crawl_delay)
+                with crawler.sched.slot(url):
+                    r = crawler.http.get(url, accept=["*/*"])
+                return r.body if r.status == 200 and r.body else None
+        pieces = list(urls) if urls is not None else [s["url"] for s in j.pf.crawl_seeds()]
+        runs, ins, skipped = [], [], 0
+        for url in pieces:
+            body = fetch(url)
+            if body is None:
+                skipped += 1
+                self._emit("MODULE_PIECE_SKIPPED", {"job_id": job_id, "url": url}, job_id)
+                continue
+            sha = sha256_bytes(body)
+            for m in mods:
+                chunks = (body[i:i + _modules.CHUNK] for i in range(0, max(len(body), 1), _modules.CHUNK))
+                r = _modules.run_piece(m, chunks, url, scratch_root=self.roots.tmp_root)
+                self._record_run(job_id, "in_situ", r)
+                runs.append(r)
+            ins.append({"name": url, "bytes": len(body), "sha256": sha})
+            self.custody.add_tx(_chain.ACQUIRE, actor=self.identity.peer_id(), object_hash=sha, marking=marking, file_size=len(body), note=f"kind=piece retained=0 src={url}", commit=False)
+            del body                                                          # discarded: nothing of the piece is kept
+        self.custody.commit()
+        out = self._modules_bundle(j, "in_situ", mods, runs, ins)
+        return {"job_id": job_id, "pieces": len(ins), "skipped": skipped, "runs": len(runs), "ok": sum(1 for r in runs if r.status == "OK"), "discarded": True, **out}
 
     # ══ seeding ════════════════════════════════════════════════════════════
     def seed(self, file_hash: str, list_mode: str = "off") -> dict:

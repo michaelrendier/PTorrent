@@ -129,6 +129,28 @@ CREATE TABLE IF NOT EXISTS disclosure_releases (
     doc         TEXT NOT NULL,
     released_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS data_state (
+    job_id  TEXT PRIMARY KEY,
+    state   TEXT NOT NULL,
+    updated TEXT NOT NULL,
+    detail  TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS module_runs (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id        TEXT NOT NULL,
+    engine        TEXT NOT NULL,            -- local | in_situ
+    module        TEXT NOT NULL,
+    module_sha256 TEXT NOT NULL,
+    input_name    TEXT NOT NULL,
+    input_sha256  TEXT NOT NULL,
+    input_bytes   INTEGER NOT NULL,
+    status        TEXT NOT NULL,            -- OK | FAILED | TIMEOUT | ERROR
+    returncode    INTEGER,
+    output_sha256 TEXT NOT NULL,
+    seconds       REAL NOT NULL,
+    detail        TEXT NOT NULL DEFAULT '',
+    ts            TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS config (
     k TEXT PRIMARY KEY,
     v TEXT NOT NULL
