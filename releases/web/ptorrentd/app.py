@@ -529,7 +529,7 @@ class Api:
     @cherrypy.expose
     @cherrypy.tools.json_out()
     def introductions_api(self, **_):
-        """``GET`` the outbox: every introduction (queued, sent, skipped with the reason) and whether SMTP is configured. ``POST {send: id}`` send a queued one (only if SMTP is configured).
+        """``GET`` the outbox: every introduction (queued, sent, skipped with the reason) and what the mailer lacks (``mail``: PHP, sendmail, From address). ``POST {send: id}`` send a queued one through PHP's mail().
         Introductions are queued by the node when a seed is downloaded from another researcher, never by a page."""
         m = cherrypy.request.method
         try:

@@ -121,7 +121,7 @@ ambient paths.
 | web face | a current Firefox or Chrome |
 | the daemon `ptorrentd` | Python packages `cherrypy`, `cryptography`, `segno`, `pycountry`, `pillow`, `zxing-cpp` (all listed in `requirements.txt`) |
 | the C core (optional) | a C99 compiler and `make` (`sudo apt install build-essential`) |
-| sending introduction emails (optional) | an SMTP account (§9.3) |
+| sending introduction emails (optional) | `php-cli` and a system `sendmail` (Postfix: `sudo apt install php-cli postfix`); PHP's `mail()` hands each message to it (§9.3) |
 | ORCID sign-in (optional) | a free ORCID Public API client from orcid.org ▸ Developer tools |
 
 Use the repository's own virtual environment. Do not use the system Python.
@@ -375,8 +375,13 @@ encourage collaboration.
   default; untick it any time).
 * Only each person's **first email** is used. School mailboxes and phones are not part of the introduction.
 * One introduction per pair per seed; a person is never introduced to themselves.
-* Messages are written to `~/.ptorrent/outbox/` first and kept after sending. They are **sent only if SMTP is configured**
-  (§11.3); otherwise they stay `queued` and can be read through `/api/introductions_api`.
+* Messages are written to `~/.ptorrent/outbox/` first and kept after sending. They are sent by `releases/web/mail/send_outbox.php`, a
+  command-line-only PHP script that calls PHP's `mail()`, which hands the message to the system `sendmail`. **Sending needs PHP,
+  a `sendmail` program and `PTOL_MAIL_FROM`** (§11.3); until all three are present the message stays `queued`, and
+  `/api/introductions_api` lists exactly what is missing. `sent` means sendmail accepted the message; a bounce returns to `PTOL_MAIL_FROM`.
+* On the development machine Postfix is installed send-only (`inet_interfaces = loopback-only`, IPv4), so it does not accept mail from outside.
+  Mail sent directly from a home connection is often rejected or marked as spam by the receiving server; to relay through a provider
+  instead, set Postfix's `relayhost` (or install `msmtp-mta`) without changing anything in PTorrent.
 * The trigger is a completed peer-to-peer download. Node-to-node serving is not built yet, so nothing queues an introduction
   today. Implementation: `releases/web/ptorrentd/introductions.py`.
 
@@ -450,7 +455,8 @@ default without rewriting your file. Implementation: `releases/web/ptorrentd/set
 | Variable | Used for |
 |----------|----------|
 | `PTOL_ORCID_CLIENT_ID`, `PTOL_ORCID_CLIENT_SECRET` | ORCID API client (or set them in Settings) |
-| `PTOL_SMTP_HOST`, `PTOL_SMTP_PORT` (587), `PTOL_SMTP_USER`, `PTOL_SMTP_FROM`, `PTOL_SMTP_PASS` | sending introductions; all but the port are required |
+| `PTOL_MAIL_FROM` | the From address for introduction emails (required to send; bounces return to it) |
+| `PTOL_PHP`, `PTOL_SENDMAIL` | optional: the `php` program, and a `sendmail` to use instead of php.ini's `sendmail_path` |
 | `PTOL_NIST_API_KEY`, `PTOL_VIRUSTOTAL_KEY` | vulnerability and hash lookups |
 
 Never put these in a `.ptorrent` file, a repository or a URL.
@@ -519,7 +525,7 @@ The verb names are the JSON-RPC methods. The module map and the full surface are
 | Files shown as missing | Job ▸ Set location… and point it at the folder they are in now; nothing was deleted |
 | *Encrypted (locked)* | the files are sealed: right-click ▸ Decrypt seed… |
 | *wrong passphrase (or the header was altered)* | the passphrase is wrong or the `.ptenc` file was changed; there is no recovery |
-| Introduction stays `queued` | SMTP is not configured (§11.3), or a party lacks a verified ORCID, an email, or has Introductions off |
+| Introduction stays `queued` | the mailer is not ready (`/api/introductions_api` ▸ `mail.problems`: PHP, `sendmail` or `PTOL_MAIL_FROM` missing), or a party lacks a verified ORCID, an email, or has Introductions off |
 | Preflight blocks with *requires the device to be charging* | a phone-era rule on a laptop on battery; a known issue |
 | Theme resets | the settings file was deleted; it is restored from `ptorrent.settings.default` |
 

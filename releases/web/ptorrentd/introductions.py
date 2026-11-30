@@ -4,18 +4,21 @@ Rules (nothing here is guessed):
   * both people must have a **verified ORCID**, **at least one email**, and ``introduce`` not switched off in their profile (the profile page says what it does);
   * only each person's FIRST email is used (never the school mailbox or phone: those are shared only by ``Profile.verified_view`` when ticked);
   * one introduction per pair per seed hash (a repeat download does not send another); a person cannot be introduced to themselves;
-  * the message is written to the **outbox** first (``<engine>/outbox/intro-<id>.json``, kept after sending: nothing is deleted); it is SENT only if SMTP is configured
-    (``PTOL_SMTP_HOST``, ``PTOL_SMTP_PORT``, ``PTOL_SMTP_USER``, ``PTOL_SMTP_FROM``, ``PTOL_SMTP_PASS``); otherwise it stays ``queued`` and the page shows it;
+  * the message is written to the **outbox** first (``<engine>/outbox/intro-<id>.json``, kept after sending: nothing is deleted); it is SENT only when the mailer is ready:
+    PHP is installed, the system ``sendmail`` exists, and ``PTOL_MAIL_FROM`` is set (Cody 2026-11-30: "use sendmail() for notifications ... php will need to be present").
+    Sending runs ``mail/send_outbox.php`` on the command line, which calls PHP's ``mail()``; otherwise the message stays ``queued`` and :meth:`mail_status` says what is missing;
   * one message addressed to both, so each sees the other's address (that is the introduction); the text names the seed and how to stop introductions.
 The trigger (a completed peer-to-peer download) is node-to-node serving, which is not built yet; until then this is called with the two people's profile views.
 """
 import hashlib
 import json
 import os
-import smtplib
+import shutil
+import subprocess
 import tempfile
 import time
-from email.message import EmailMessage
+
+MAILER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mail", "send_outbox.php")
 
 
 class IntroError(ValueError):
@@ -40,10 +43,37 @@ def pair_id(a_orcid: str, b_orcid: str, seed_hash: str) -> str:
 
 
 class Introductions:
-    def __init__(self, engine_dir: str, env=None, smtp_factory=None):
+    def __init__(self, engine_dir: str, env=None, run=None):
         self.dir = os.path.join(os.path.expanduser(engine_dir), "outbox")
         self.env = env if env is not None else os.environ
-        self.smtp_factory = smtp_factory or smtplib.SMTP
+        self.run = run or subprocess.run                          # injectable so tests need no PHP and no sendmail
+
+    def _php(self):
+        return shutil.which(self.env.get("PTOL_PHP") or "php")
+
+    def _sendmail_path(self, php):
+        """The program PHP's mail() will call: PTOL_SENDMAIL (a path, for tests or a relay wrapper) or php.ini's ``sendmail_path`` (first word)."""
+        if self.env.get("PTOL_SENDMAIL"):
+            return self.env["PTOL_SENDMAIL"]
+        try:
+            r = self.run([php, "-r", 'echo ini_get("sendmail_path");'], capture_output=True, text=True, timeout=10)
+            return (r.stdout or "").split()[0] if (r.stdout or "").split() else ""
+        except (OSError, subprocess.SubprocessError):
+            return ""
+
+    def mail_status(self) -> dict:
+        """What stands between a queued introduction and an email: PHP, the mailer script, the system sendmail, and the From address."""
+        problems, php = [], self._php()
+        if not php:
+            problems.append("PHP is not installed (sudo apt install php-cli)")
+        if not os.path.isfile(MAILER):
+            problems.append("mail/send_outbox.php is missing")
+        sm = self._sendmail_path(php) if php else ""
+        if php and not (sm and os.path.isfile(sm) and os.access(sm, os.X_OK)):
+            problems.append(f"sendmail is not installed or not executable ({sm or 'php.ini sendmail_path is empty'}): install an MTA that provides it (postfix, or msmtp-mta / nullmailer to relay through an account)")
+        if not self.env.get("PTOL_MAIL_FROM"):
+            problems.append("PTOL_MAIL_FROM is not set (the From address; bounces return to it)")
+        return {"php": php or "", "sendmail": sm, "from_set": bool(self.env.get("PTOL_MAIL_FROM")), "ready": not problems, "problems": problems}
 
     def _path(self, iid):
         return os.path.join(self.dir, iid + ".json")
@@ -54,9 +84,6 @@ class Introductions:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(doc, f, indent=2, ensure_ascii=False)
         os.replace(tmp, self._path(doc["id"]))
-
-    def smtp_configured(self) -> bool:
-        return all(self.env.get(k) for k in ("PTOL_SMTP_HOST", "PTOL_SMTP_USER", "PTOL_SMTP_FROM", "PTOL_SMTP_PASS"))
 
     def queue(self, downloader: dict, owner: dict, seed_name: str, seed_hash: str) -> dict:
         """Queue the introduction of ``downloader`` and ``owner`` (each ``{name, orcid, verified, institution, emails, introduce}``). Returns the outbox record
@@ -104,24 +131,28 @@ class Introductions:
                         rows.append(self.read(n[:-5]))
                     except IntroError:
                         pass
-        return {"smtp_configured": self.smtp_configured(), "introductions": rows}
+        return {"mail": self.mail_status(), "introductions": rows}
 
     def send(self, iid) -> dict:
+        """Send a queued message through PHP's mail() (``mail/send_outbox.php``). ``sent`` means sendmail ACCEPTED it; a bounce returns to PTOL_MAIL_FROM."""
         doc = self.read(iid)
         if doc.get("state") != "queued":
             raise IntroError(f"this introduction is {doc.get('state')}, not queued")
-        if not self.smtp_configured():
-            raise IntroError("SMTP is not configured (PTOL_SMTP_HOST, PTOL_SMTP_USER, PTOL_SMTP_FROM, PTOL_SMTP_PASS); the introduction stays queued")
-        m = EmailMessage()
-        m["From"], m["To"], m["Subject"] = self.env["PTOL_SMTP_FROM"], ", ".join(doc["to"]), doc["subject"]
-        m.set_content(doc["body"])
+        st = self.mail_status()
+        if not st["ready"]:
+            raise IntroError("the mailer is not ready: " + "; ".join(st["problems"]) + ". The introduction stays queued")
+        cmd = [st["php"]] + (["-d", f"sendmail_path={st['sendmail']} -t -i"] if self.env.get("PTOL_SENDMAIL") else []) + [MAILER, self.dir, iid]
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PTOL_MAIL_FROM": self.env["PTOL_MAIL_FROM"]}        # nothing else (no keys, no tokens) reaches the child
         try:
-            with self.smtp_factory(self.env["PTOL_SMTP_HOST"], int(self.env.get("PTOL_SMTP_PORT") or 587), timeout=30) as s:
-                s.starttls(); s.login(self.env["PTOL_SMTP_USER"], self.env["PTOL_SMTP_PASS"]); s.send_message(m)
-        except (OSError, smtplib.SMTPException) as ex:
-            doc.update(last_error=f"{type(ex).__name__}: {ex}")
+            r = self.run(cmd, capture_output=True, text=True, timeout=60, env=env)
+            line = (r.stdout or "").strip().splitlines()[-1] if (r.stdout or "").strip() else ""
+            res = json.loads(line) if line else {"ok": False, "error": (r.stderr or "no output from the mailer").strip()[:300]}
+        except (OSError, subprocess.SubprocessError, ValueError) as ex:
+            res = {"ok": False, "error": f"{type(ex).__name__}: {ex}"}
+        if not res.get("ok"):
+            doc.update(last_error=str(res.get("error"))[:300])
             self._write(doc)
-            raise IntroError(f"sending failed ({type(ex).__name__}); the introduction stays queued")
-        doc.update(state="sent", sent=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), last_error=None)
+            raise IntroError(f"sending failed: {res.get('error')}; the introduction stays queued")
+        doc.update(state="sent", sent=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), via="php mail() -> sendmail", last_error=None)
         self._write(doc)
         return doc
