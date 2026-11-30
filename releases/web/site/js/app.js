@@ -359,6 +359,7 @@ async function renderInspector() {
     body.append(t.head, t.body); t.vl.setItems(txs);
   } else if (UI.tab === "security") {
     const s = j.security || {};
+    body.append(h("div", { class: "scrollbox" }, jurisdictionPanel(j)));
     body.append(h("div", { class: "scrollbox" }, kv([
       ["TLP", span(s.tlp || "CLEAR", `tlp tlp-${s.tlp || "CLEAR"}`)], ["Level", s.level], ["Classification", s.classification],
       ["Embargo until", s.embargo_until || "–"], ["Contact ORCID", s.contact_orcid || "–"],
@@ -491,21 +492,55 @@ function download(name, text) {
   document.body.append(a); a.click(); a.remove();
 }
 
+// ── jurisdiction: where the seed sits, where it is going, and the road between (rules are data; see Settings ▸ Jurisdiction) ──────────────
+const DEC = { allow: ["ALLOW", "tag-ok"], conditional: ["CONDITIONAL", "st-QUEUED"], hold: ["HOLD", "st-QUEUED"], refuse: ["REFUSE", "st-ERROR"] };
+function decisionView(d) {
+  if (!d) return h("div", { class: "note" }, "no decision");
+  const [lab, cls] = DEC[d.decision] || [d.decision, ""]; const ctry = (c) => (c ? `${flagOf(c)} ${c}` : "unknown");
+  return h("div", {}, h("div", {}, span(lab, cls), `  ${ctry(d.from)} → ${ctry(d.to)}`, d.classes?.length ? span(`  ${d.classes.join(", ")}`, "", "color:var(--mut)") : "", d.unreviewed ? span("  (rules not yet reviewed)", "", "color:var(--mut)") : ""),
+    (d.reasons || []).map((x) => h("div", { class: "note", style: "margin:3px 0" }, span(`${x.side} · ${x.rule} · ${x.effect.toUpperCase()}${x.status === "reviewed" ? "" : " · unreviewed"}`, "mono"), " ", x.text || "", x.citation ? h("div", { style: "color:var(--mut)" }, x.citation) : null)),
+    d.conditions?.length ? h("div", { class: "note" }, h("b", {}, "Conditions: "), d.conditions.join("; ")) : null,
+    h("div", { class: "note", style: "color:var(--mut)" }, `rules pack ${d.pack_version}. A refusal cannot be overridden; a hold or condition needs a recorded acknowledgement. Not legal advice.`));
+}
+// the Security tab: "where can this go?"
+function jurisdictionPanel(j) {
+  const hash = (j.progress || {}).artifact; const box = h("div", {}, h("h3", {}, "Where can this go?"));
+  if (!hash) { box.append(h("div", { class: "note" }, "No seed yet: once this job has produced a seed, check here where it may be sent.")); return box; }
+  const sel = h("select", { "aria-label": "recipient country" }, h("option", { value: "" }, "— the recipient's country —"), countryList().map((c) => h("option", { value: c.code }, `${flagOf(c.code)}  ${c.name}`)));
+  const out = h("div", {});
+  const go = async () => { try { out.replaceChildren(decisionView(await rpc("jurisdiction_check", { file_hash: hash, to_country: sel.value }))); } catch (e) { out.textContent = e.message; } };
+  sel.addEventListener("change", go); box.append(h("div", { class: "note" }, "Judged on both ends and the road between: where this machine is (Settings ▸ Jurisdiction) and where the recipient is."), sel, out); go();
+  return box;
+}
+
 // ═══ Access requests ═════════════════════════════════════════════════════════════════════════════════════════════════
 PAGES.requests = {
   async mount(main, dir = "incoming") {
     const rows = await rpc("requests", { direction: dir }).catch(() => []);
-    const cols = "140px 150px 170px 120px minmax(260px,1fr)";
-    const t = table(["Request", "State", "Target", "From / to", "Message"], "rq", (r) => [span(r.id || r.request_id), span(r.state),
-      span(r.target), span(r.requester_orcid || r.owner_orcid || ""), span(r.message || "")],
-      { emptyText: `No ${dir} requests.` });
+    const cols = "120px 100px 150px 150px 90px 120px minmax(200px,1fr)";
+    const detail = h("div", { class: "scrollbox", style: "max-height:42vh" }, h("div", { class: "note" }, "Select a request to see its jurisdiction decision."));
+    const showReq = (r) => {
+      const d = r.jurisdiction; const acts = [];
+      const act = (label, fn) => acts.push(h("button", { onclick: async () => { try { await fn(); this.mount(main, dir); } catch (e) { toast(e.message, true); } } }, label));
+      if (dir === "incoming" && (r.state === "OPEN" || r.state === "CLARIFY")) {
+        if (d && d.needs_ack) act("Acknowledge the jurisdiction decision…", async () => { const n = prompt((d.conditions?.length ? `Conditions: ${d.conditions.join("; ")}\nWrite “conditions met” and what you did.\n\n` : "") + "Your note for the record (it goes on the custody chain as a hash):"); if (n === null) return; await rpc("jurisdiction_ack", { request_id: r.id, note: n }); toast("acknowledged and recorded"); });
+        if (!d || d.can_grant) act("Grant…", async () => { const sec = prompt("The key or secret to deliver to the requester (passed personally):"); if (!sec) return; await rpc("grant_access", { request_id: r.id, secret: sec }); toast("granted"); });
+        act("Deny…", async () => { const why = prompt("Reason:"); if (why === null) return; await rpc("deny_access", { request_id: r.id, reason: why }); toast("denied"); });
+      }
+      detail.replaceChildren(h("div", {}, h("b", {}, `Request ${r.id}`), ` · ${r.state} · from ${r.requester_orcid} · recipient country ${r.requester_country ? flagOf(r.requester_country) + " " + r.requester_country : "not stated"}`),
+        decisionView(d), h("div", { style: "display:flex;gap:8px;margin-top:8px;flex-wrap:wrap" }, acts));
+    };
+    const t = table(["Request", "State", "Target", "From", "Country", "Jurisdiction", "Message"], "rq", (r) => [span(r.id || r.request_id), span(r.state),
+      span((r.target || "").slice(0, 16)), span(r.requester_orcid || r.owner_orcid || ""), span(r.requester_country ? `${flagOf(r.requester_country)} ${r.requester_country}` : "–"),
+      span(r.jurisdiction ? (DEC[r.jurisdiction.decision] || [r.jurisdiction.decision])[0] : "–", r.jurisdiction ? (DEC[r.jurisdiction.decision] || [])[1] : ""), span(r.message || (r.thread && r.thread[0] ? r.thread[0].text : ""))],
+      { emptyText: `No ${dir} requests.`, onSelect: (i, r) => showReq(r) });
     t.head.querySelector(".cols").style.gridTemplateColumns = cols;
     t.vl.renderRow = ((o) => (a, i) => { const r = o(a, i); r.style.gridTemplateColumns = cols; return r; })(t.vl.renderRow);
     main.replaceChildren(h("section", { class: "page" },
       h("div", { class: "pagehead" }, h("h2", {}, "Access requests"),
         h("p", {}, "request → clarify ↔ respond → grant / deny. A grant delivers its secret only to the caller over this live transport; the chain records sha256(secret).")),
       h("div", { class: "tabs" }, ["incoming", "outgoing"].map((d) => h("button", { class: d === dir ? "on" : "", onclick: () => this.mount(main, d) }, d))),
-      t.head, t.body));
+      t.head, t.body, detail));
     t.vl.setItems(rows);
   },
 };
@@ -830,6 +865,14 @@ PAGES.settings = {
         toast("folders saved on this device's engine"); await DL.load(); this.mount(main);
       } catch (e) { toast(`folders: ${e.message}`, true); }
     };
+    const jr = (await rpc("jurisdiction_rules").catch(() => null)) || { active: {}, history: [], node_country: "" };
+    const loc = h("select", { "aria-label": "this machine is located in" }, h("option", { value: "" }, "— unknown (restricted seeds are held for review) —"), countryList().map((c) => h("option", { value: c.code }, `${flagOf(c.code)}  ${c.name}`)));
+    loc.value = jr.node_country || "";
+    loc.addEventListener("change", async () => { try { await rpc("config_set", { patch: { "node.country": loc.value } }); toast(loc.value ? `this machine is in ${loc.value}` : "location cleared"); } catch (e) { toast(e.message, true); } });
+    const packBox = h("textarea", { rows: 5, placeholder: "paste a jurisdiction rules pack (JSON) here, or choose a file", style: "width:100%", class: "mono" });
+    const packFile = h("input", { type: "file", accept: ".json,application/json", hidden: "" });
+    packFile.addEventListener("change", async () => { if (packFile.files[0]) packBox.value = await packFile.files[0].text(); });
+    const importPack = async () => { try { const r = await rpc("jurisdiction_import", { pack: JSON.parse(packBox.value), activate: true }); toast(`pack ${r.version} imported and active: ${r.rules} rules, ${r.reviewed_rules} reviewed`); this.mount(main); } catch (e) { toast(e.message, true); } };
     const theme = h("select", { onchange: (e) => setTheme(e.target.value) }, [["red-blue", "Red & Blue"], ["light", "Light"]].map(([k, label]) => h("option", { value: k, selected: localTheme() === k ? "" : null }, label)));
     main.replaceChildren(h("section", { class: "page" }, h("div", { class: "scrollbox" },
       h("h2", {}, "Settings"),
@@ -847,6 +890,13 @@ PAGES.settings = {
       h("div", { style: "margin:6px 0" }, h("label", {}, fd.mk, " create a folder that does not exist "), h("button", { onclick: saveFolders }, "Save folders")),
       h("div", { class: "note gap" }, "Where the .ptorrent files are kept, and where the files they name (the seeds) are saved and looked for. The engine keeps this, not the browser: the engine is the one that touches the disk. " +
         "Each job can also have its own seeds folder (Job ▸ Set location…). An install program will set both."),
+      h("h3", {}, "Jurisdiction (where this machine is, and the rules for crossing borders)"),
+      h("div", { class: "note" }, "A restricted seed is judged on both ends and the road between: where it sits (here) and where it is going (the recipient). The rules are a pack your legal reviewer maintains; the built-in baseline only restricts."),
+      h("div", { class: "field" }, h("label", {}, "This machine is in"), loc),
+      h("dl", { class: "kv" }, [["Rules pack", jr.active.version], ["Rules", `${jr.active.rules ?? 0} (${jr.active.reviewed_rules ?? 0} reviewed, ${jr.active.unreviewed_rules ?? 0} not yet)`], ["Maintainer", jr.active.maintainer], ["History", (jr.history || []).join(", ") || "baseline only"]]
+        .flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v || "–")])),
+      h("div", { class: "note" }, "Only a REVIEWED rule (a named reviewer and a date) can allow anything; an unreviewed rule can only hold or refuse. A pack is never overwritten: a changed pack needs a new version."),
+      packFile, packBox, h("div", { style: "margin:6px 0;display:flex;gap:8px;flex-wrap:wrap" }, h("button", { onclick: () => packFile.click() }, "Choose a pack file…"), h("button", { onclick: importPack }, "Import and activate")),
       h("h3", {}, "Engine config (config / config_set)"), ta,
       h("div", { style: "margin:6px 0" }, h("button", { onclick: () => { let p; try { p = JSON.parse(ta.value); } catch (e) { return toast("not JSON: " + e.message, true); } act("config_set", { patch: p }, "config saved"); } }, "Save config")),
       h("h3", {}, "Curses preferences not yet mapped here"),
