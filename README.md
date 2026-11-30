@@ -433,10 +433,19 @@ version); every grant requires a recorded acknowledgement. Implementation: `core
 
 ### 10.4 The Dataset Phonebook
 
-A current, cross-disciplinary index of *where* public datasets live, not the data. It is populated from the manual seed catalogue
-(`wiki/dataset_phonebook_seed_list.md`, 400+ entries), from meta-crawlers, and automatically from every `add()`. A peer that syncs
-the custody chain rebuilds the whole phonebook. Advertising *yourself* as a live seed source for an entry is opt-in
-(`distribution.seed_listing`, default `off`).
+An index of *where* public datasets live, not the data. **It updates when something triggers it, not on a clock:**
+
+| Part | How it changes | Constant or periodic? |
+|------|----------------|-----------------------|
+| An entry in the engine's phonebook | created when any job is added (`add()` checks its dataset in) | on that event only |
+| Verification (`LIVE` / `DEAD`, with the date) | **Verify now** / **Verify all** in the Phonebook page (`phonebook_verify`): one HEAD request per entry, 8 s timeout, in sequence; each result is a custody-chain transaction | manual only; nothing re-verifies by itself |
+| `wiki/dataset_phonebook_seed_list.md` (the 400+ entry catalogue) and the example `.ptorrent` files in `ptorrents/` | edited by hand (the list was last changed 2026-06-02) | no |
+| The page's job list, events and counts | pushed to the browser as server-sent events | constant, while the page is open |
+| Automatic evaluation triggers | checked by the daemon every 30 s | periodic |
+
+Meta-crawlers (Kaggle, HuggingFace, Zenodo, Figshare, data.gov and others), scheduled re-verification and the peer sync that rebuilds a
+phonebook from the custody chain are **planned, not built** (see `TODO.md`). Advertising *yourself* as a live seed source for an entry is
+opt-in (`distribution.seed_listing`, default `off`).
 
 ---
 
