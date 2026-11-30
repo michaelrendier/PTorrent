@@ -170,3 +170,26 @@ Export-control review is explicitly outside PTorrent (RDOP §1.2; Security-Class
 7. The engine verb exists in the core; curses and Android faces do not call it yet.
 
 *Sources fetched or read 2026-11-29:* CNA Rules v4.2.1 PDF; RBP Policy v2.0.0 PDF; NIST SP 800-216 PDF; cveawg.mitre.org API responses; CVE Record Format JSON; MITRE CNA-LR pages (via fetch agent). Search-result sources are marked [SEARCH] above and are listed by name there.
+
+## 7. Jurisdiction: both ends and the road between (built 2026-11-30)
+
+The researchers are international: a seed sits in one jurisdiction and is going to another. Something legal to hold in the EU may be refused in the US. A transfer is therefore judged on **both ends and the corridor**:
+the country that **holds** the seed (this node, setting `node.country`, Settings ▸ Jurisdiction), the country the **recipient** is in (`requester_country` on the access request), and **pair** rules for a corridor such as EU → US.
+
+**The rules are data, not code.** A *rules pack* (JSON, `format: 1`) is maintained by a legal reviewer and imported by the owner. The engine ships an **unreviewed baseline that only restricts**.
+A pack is versioned, validated fail-closed, and **never overwritten** (an old pack stays; a changed pack needs a new version). Fields: `groups` (for example `EU` with the 27 member states), `rules[]`
+(`id`, `side` = `from` | `to` | `pair`, `where` or `from`/`to`, `classes` = the hazard classes, `effect` = `allow` | `conditional` | `hold` | `refuse`, `conditions`, `citation`, `note`,
+`status` = `unverified` | `reviewed`, and for `reviewed` the `reviewed_by` and `reviewed_on`), `defaults` (`unknown_location` and `unlisted`, each `hold` or `refuse`: a default can never allow).
+
+**Principles (each is a test).**
+1. *Strictest wins.* refuse > hold > conditional > allow, over every matching rule on both ends and the corridor.
+2. *No rule, no door.* Every hazard class must be covered by a rule on each end; a class with no rule for that country, or an unknown location, is **HOLD** (a human decides), never allow.
+3. *An unreviewed rule can only close doors.* An `unverified` allow or conditional counts as hold. Only a **reviewed** rule (a named reviewer and a date) can open anything.
+4. *REFUSE cannot be overridden.* HOLD and CONDITIONAL need an explicit **recorded acknowledgement** (`jurisdiction_ack`, a chain entry naming the countries, the decision and the pack version) before a grant; it counts only for that request, that decision and that pack version.
+   Conditions must be confirmed in the note ("conditions met").
+5. Ordinary data (no hazard class, not the cybersecurity track) is not touched.
+
+**Where it applies.** `jurisdiction_check(file_hash, to_country)` is read-only and shown on the Security tab ("Where can this go?") and on every access request; `grant_access` calls the same gate. The grant's chain entry carries `jurisdiction=<decision>:<pack>:<from>-><to>`.
+
+**What is not covered yet (for the reviewer).** The baseline holds a handful of pointers (US export controls on intrusion software, DE §202c, UK CMA, EU NIS2) as **unverified holds**; none was checked against statute text. The data-protection classes (`pii`, `phi`, `financial-records`) have **no rules at all**
+(GDPR Chapter V transfers, HIPAA, and others are for the reviewer), so they are held everywhere. Countries beyond those named have no notes. Signing of packs (so an update can be verified as the reviewer's) is not built. This is a mechanism, not legal advice: what the rules say is for the lawyers to write.
