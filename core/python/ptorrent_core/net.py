@@ -135,6 +135,18 @@ class RobotsCache:
 
 # ── per-host scheduler ─────────────────────────────────────────────────────
 
+_SHARED_SEM: dict = {}
+_SHARED_NEXT_OK: dict = {}
+_SHARED_DELAY: dict = {}
+_SHARED_LOCK = threading.Lock()
+
+
+def reset_shared_host_state() -> None:
+    """Forget every host's pacing (for tests; a running daemon never needs this)."""
+    with _SHARED_LOCK:
+        _SHARED_SEM.clear(); _SHARED_NEXT_OK.clear(); _SHARED_DELAY.clear()
+
+
 class HostQueue:
     """One delay clock per host + a per-host concurrency semaphore + a global cap.
 
@@ -151,10 +163,12 @@ class HostQueue:
         self.per_host = max(1, per_host)
         self.jitter = jitter
         self._global = threading.BoundedSemaphore(max(1, global_concurrency))
-        self._host_sem: dict[str, threading.BoundedSemaphore] = {}
-        self._next_ok: dict[str, float] = {}
-        self._host_delay: dict[str, float] = {}
-        self._lock = threading.Lock()
+        # Host pacing is PROCESS-WIDE: every HostQueue (one per crawl job) shares one clock, one slot and one delay per host, so N jobs aimed at the same host together keep the host's
+        # delay (5 s means one request every 5 s to that host, not one per job). Before 2026-11-30 each job had its own and four jobs hit one host four times as often.
+        self._host_sem = _SHARED_SEM
+        self._next_ok = _SHARED_NEXT_OK
+        self._host_delay = _SHARED_DELAY
+        self._lock = _SHARED_LOCK
 
     def _host(self, url: str) -> str:
         return urllib.parse.urlparse(url).netloc.lower()
@@ -163,7 +177,7 @@ class HostQueue:
         h = self._host(url)
         d = self.default_delay if not crawl_delay else min(float(crawl_delay), self.max_delay)
         with self._lock:
-            self._host_delay[h] = d
+            self._host_delay[h] = max(d, self._host_delay.get(h, 0.0))               # the slowest wish of any job on this host wins
 
     def penalise(self, url: str, seconds: float) -> None:
         h = self._host(url)
@@ -188,7 +202,7 @@ class HostQueue:
         h = self._host(url)
         with self._lock:
             sem = self._host_sem.setdefault(h, threading.BoundedSemaphore(self.per_host))
-            delay = self._host_delay.get(h, self.default_delay)
+            delay = max(self._host_delay.get(h, 0.0), self.default_delay)
         self._global.acquire()
         sem.acquire()
         while True:

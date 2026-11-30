@@ -9,6 +9,7 @@ Nothing is dropped: every seed becomes an Item with a terminal status.
 """
 from __future__ import annotations
 
+import http.client
 import re
 import time
 import urllib.parse
@@ -162,11 +163,11 @@ class Crawler:
                             on_unreachable=self.on_unreachable, extract=self.spec["extract"],
                             source=self.pf.source, api=self.pf.phonebook.get("api"))
                     break
-                except NetError as e:
+                except (NetError, http.client.HTTPException, OSError) as e:       # IncompleteRead, resets, timeouts: this page is retried, then marked ERROR; the job goes on
                     attempt += 1
                     if attempt > self._backoff.get("give_up_after", 5):
                         it.status = ItemState.ERROR
-                        it.detail = f"net: {e}"
+                        it.detail = f"net: {type(e).__name__}: {e}"[:200]
                         self._persist(job_id, it)
                         self.event("ITEM_ERROR", {"idx": it.idx, "detail": it.detail})
                         res = None
