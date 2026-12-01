@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script>/* ORCID sends the browser back to this page (the registered redirect address) with ?code=&state=; the app lives in app/, so pass it on untouched. */
+if (/[?&](code|state|error)=/.test(location.search)) location.replace("app/" + location.search);</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PTorrent: Ptolemy Seeder</title>
@@ -74,13 +76,12 @@ footer ul { padding-left: 18px; }
 <main>
 <section id="app">
   <h2>Open the web app</h2>
-  <p>The app runs on <b>your</b> computer, served by <code>ptorrentd</code> on <code>127.0.0.1</code>. This button opens it there.</p>
+  <p>The app is on this site. Your <b>data and your daemon</b> (<code>ptorrentd</code>) stay on <b>your</b> computer: the first time, the app asks where your daemon is (<code>127.0.0.1:8801</code> on the same computer, or its Tailscale or public address) and for its session token. Nothing is installed to use this page, and there is no account: you sign in with your ORCID.</p>
   <p class="launch">
-    <a class="btn pri" id="open-app" href="http://127.0.0.1:8801/" target="_blank" rel="noopener">Open the web app</a>
-    <label>port <input id="port" type="number" min="1" max="65535" value="8801" aria-label="ptorrentd port"></label>
-    <span id="daemon" class="chip">checking for ptorrentd on this computer&hellip;</span>
+    <a class="btn pri" id="open-app" href="app/">Open the web app</a>
+    <span id="daemon" class="chip">you will be asked where your daemon is</span>
   </p>
-  <p class="note" id="daemon-help">The first time, open the address <code>ptorrentd</code> prints in its terminal: it ends in <code>#token=&hellip;</code>, and your browser keeps the token for that tab. If the app says <i>missing or wrong session token</i>, open it again that way, or run <code>releases/web/tools/open_app.sh</code> from the repository. Not installed yet? <a href="#run">Run it</a> (four commands).</p>
+  <p class="note" id="daemon-help">No daemon yet? Install it once on the computer that will hold your data: see <a href="#run">Run it</a>. Researchers each run their own; friends in the app talk daemon to daemon, end-to-end encrypted, with nothing in the middle.</p>
 </section>
 
 <section id="what">
@@ -143,23 +144,10 @@ cd releases/web
   </ul>
 </footer>
 <script>
-/* Is ptorrentd running on THIS computer? A no-cors request to the loopback address only tells us whether something answered (the response is opaque); no data is read and nothing leaves
-   the computer. The port is remembered in this browser only. Some browsers ask before a public page may reach a local address: declining just leaves the button as a plain link. */
+/* The daemon address is kept in this browser only (localStorage). Nothing is contacted from this page. */
 (function () {
-  var btn = document.getElementById("open-app"), port = document.getElementById("port"), chip = document.getElementById("daemon");
-  try { var p = localStorage.getItem("ptorrent.port"); if (p && /^\d{1,5}$/.test(p)) port.value = p; } catch (e) {}
-  function check() {
-    var n = parseInt(port.value, 10);
-    if (!(n >= 1 && n <= 65535)) { chip.className = "chip down"; chip.textContent = "enter a port from 1 to 65535"; return; }
-    try { localStorage.setItem("ptorrent.port", String(n)); } catch (e) {}
-    btn.href = "http://127.0.0.1:" + n + "/";
-    chip.className = "chip"; chip.textContent = "checking for ptorrentd on 127.0.0.1:" + n + "\u2026";
-    var ctl = ("AbortController" in window) ? new AbortController() : null, t = setTimeout(function () { if (ctl) ctl.abort(); }, 2500);
-    fetch(btn.href, { mode: "no-cors", cache: "no-store", signal: ctl ? ctl.signal : undefined })
-      .then(function () { clearTimeout(t); chip.className = "chip up"; chip.textContent = "ptorrentd is running on 127.0.0.1:" + n; })
-      .catch(function () { clearTimeout(t); chip.className = "chip down"; chip.textContent = "ptorrentd not found on 127.0.0.1:" + n + " (start it below, or check the port)"; });
-  }
-  port.addEventListener("change", check); check();
+  var chip = document.getElementById("daemon");
+  try { var d = localStorage.getItem("ptorrent.daemon"); if (d) { chip.className = "chip up"; chip.textContent = "last connected daemon: " + d; } } catch (e) {}
 })();
 </script>
 </body>

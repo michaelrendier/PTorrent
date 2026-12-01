@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PTorrent</title>
+<!-- PTorrent's own favicon (Cody, 2026-11-28): the PTOL cipher from PtolemyDesktop images/Pharos/ptolemysymbol.svg,
+     the symbol on the Pharos menu button (blue circle #0000FF, red line #FF0000). PTorrent only; other pages keep the shared favicon. -->
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
+<link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="css/ptorrent.css">
+</head>
+<body>
+<!-- PTorrent web face: ROUGH DRAFT (2026-11-28, branch web-api). Layout: Transmission's window (menu, toolbar, filter
+     bar, list, docked details, status bar) + the curses face's menu and four-tab wizard + the Android app's corpus card
+     fields. Every pane is its own viewport (Yoga-nes-viewport skill); ?selftest=1 runs the acceptance test on them.
+     All behaviour comes from ptorrent_core over api/rpc; this page only renders and dispatches. -->
+<div id="seal" aria-hidden="true"></div>
+<div id="app">
+  <nav id="menubar" aria-label="menu">
+    <div class="m"><button>File</button><div class="drop">
+      <button data-act="new">New .ptorrent… <kbd>n</kbd></button><button data-act="open">Open .ptorrent to edit… <kbd>o</kbd></button>
+      <button data-act="add_job">Add .ptorrent as a job…</button>
+      <button data-act="wizard">Setup wizard…</button>
+      <button data-act="adopt">Add all .ptorrents from the download folder</button>
+      <button data-act="export">Export custody chain…</button></div></div>
+    <div class="m"><button>Job</button><div class="drop">
+      <button data-act="start">Start <kbd>s</kbd></button><button data-act="pause">Pause / resume <kbd>Space</kbd></button>
+      <button data-act="encrypt">Encrypt seed…</button><button data-act="decrypt">Decrypt seed…</button><button data-act="locate">Set location…</button><button data-act="remove">Remove from queue…</button><button data-act="abort">Abort <kbd>Del</kbd></button><button data-act="pause_all">Pause all</button>
+      <button data-act="resume_all">Resume all</button></div></div>
+    <div class="m"><button>Tools</button><div class="drop">
+      <button data-act="move_seed" title="Move the selected job's seed files to another folder and point the job at it">Move Seed…</button></div></div>
+    <div class="m"><button>View</button><div class="drop">
+      <button data-act="inspector">Inspector <kbd>i</kbd></button><button data-act="theme">Theme: Red &amp; Blue / Light</button>
+      <button data-act="selftest">Run viewport self-test</button></div></div>
+    <div class="m"><button>Help</button><div class="drop">
+      <button data-act="help">Getting started</button><button data-act="keys">Keys</button><button data-act="security">Security &amp; reporting</button><button data-act="about">About</button></div></div>
+    <span class="grow"></span><span id="conn" class="offline">offline</span>
+    <div class="m um"><button id="usermenu" aria-label="User menu" title="Your profile"><span class="avatar" id="avatar-top">?</span></button><div class="drop">
+      <button data-act="profile"><b id="um-name">Your profile</b></button><button data-act="profile_edit">Edit profile</button>
+      <button data-act="identity">ORCID &amp; identity</button><button data-act="friends">Friends</button><button data-act="settings">Settings</button></div></div>
+  </nav>
+  <div id="toolbar">
+    <button data-act="new" title="New .ptorrent (opens the editor)">＋ New</button>
+    <button data-act="open" title="Open a .ptorrent that already exists, to look at or change it">Open</button>
+    <button data-act="add_job" title="Add a .ptorrent from this device as a job (it is not started)">＋ Job</button>
+    <span class="sep"></span>
+    <button data-act="start" title="Start">▶ Start</button>
+    <button data-act="pause" title="Pause or resume">⏸ Pause</button>
+    <button data-act="abort" title="Abort">✕ Abort</button>
+    <span class="sep"></span>
+    <button data-act="seed" title="Seed the selected job's artifact">⇅ Seed</button>
+    <span class="grow"></span>
+    <button data-act="inspector" title="Toggle the inspector">ⓘ Inspector</button>
+    <input type="file" id="openfile" accept=".ptorrent,.json,application/json" hidden>
+  </div>
+  <aside id="sidebar" aria-label="sections"></aside>
+  <main id="main"></main>
+  <footer id="statusbar"></footer>
+</div>
+<dialog id="wizard" aria-label="New .ptorrent"></dialog>
+<div id="selftest" hidden></div>
+<script src="js/vendor/jsQR.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
