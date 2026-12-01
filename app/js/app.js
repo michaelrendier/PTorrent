@@ -582,7 +582,7 @@ function connectScreen() {
     let base; try { base = Daemon.normalize(addr.value); } catch (e) { return say(e.message, true); }
     say(Daemon.blockedAsMixed(base) ? "This page is https, so the browser refuses a plain http address that is not this machine. Trying anyway… (if it fails, give the daemon an https address: see below)" : "connecting…");
     try {
-      const r = await fetch(base + "api/selfcheck", { headers: { "X-PTorrent-Token": tok.value.trim() } });
+      const r = await fetch(base + "api/presence_api", { headers: { "X-PTorrent-Token": tok.value.trim() } });          // any cheap call that needs the token
       if (r.status === 401) return say("The daemon answered, but it does not accept that token.", true);
       if (!r.ok) return say(`The daemon answered HTTP ${r.status}.`, true);
       Daemon.set(base); try { sessionStorage.setItem("ptorrent.token", tok.value.trim()); } catch { /* the page asks again on reload */ }
