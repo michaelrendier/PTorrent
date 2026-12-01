@@ -178,10 +178,14 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .dlg-b { text-align: left; padding: 10px; } .dlg-b b { display: block; } .dlg-b span { color: var(--mut); font-size: 12px; }
 
 /* job rows (Transmission): downloading light red, finished light blue, files missing red */
-.cols.tint-run { background: color-mix(in srgb, #ff7a90 22%, transparent); }
-.cols.tint-done { background: color-mix(in srgb, #6db7ff 20%, transparent); }
-.cols.tint-missing { background: color-mix(in srgb, #ff3b3b 34%, transparent); }
-.cols.tint-missing.tint-ignored { background: color-mix(in srgb, #ff3b3b 18%, transparent); }
+.cols.tint-run { --tint: #ff7a90; background: color-mix(in srgb, var(--tint) 22%, transparent); }
+.cols.tint-done { --tint: #6db7ff; background: color-mix(in srgb, var(--tint) 20%, transparent); }
+.cols.tint-missing { --tint: #ff3b3b; background: color-mix(in srgb, var(--tint) 34%, transparent); }
+.cols.tint-missing.tint-ignored { background: color-mix(in srgb, var(--tint) 18%, transparent); }
+/* A tinted row (running, done, files missing) must still show it is SELECTED and hovered. The row element is BOTH .vrow and .cols, so `.cols.tint-run` and `.vrow.sel` were two
+   classes each on one element and the later one (the tint) won: only untinted rows (queued) looked selected. Now the selection colour wins and the status colour stays visible as a bar on the left edge. */
+.vrow.sel[class*="tint-"] { background: var(--sel); box-shadow: inset 5px 0 0 var(--tint); }
+.vrow:hover:not(.sel)[class*="tint-"] { background: color-mix(in srgb, var(--tint) 38%, color-mix(in srgb, var(--sel) 35%, transparent)); }
 
 /* right-click menu on the queue list */
 .ctxmenu { position: fixed; z-index: 40; min-width: 190px; background: var(--panel); border: 1px solid var(--acc); box-shadow: 0 4px 14px rgba(0,0,0,.5); padding: 3px 0; }
