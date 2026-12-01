@@ -287,11 +287,17 @@ class Engine:
         return self._job_view(j)
 
     def resume(self, job_id: str) -> dict:
+        """Resume a paused job. A job paused in this process still has its worker thread, which only has to be released. A job that came back PAUSED after a daemon restart has NO worker:
+        before 2026-11-30 resume just changed its label to RUNNING and nothing ran (the page said "running" and nothing downloaded). Now a worker is started when there is none; a crawl
+        carries on from its spool."""
         j = self._require_job(job_id)
         j.pause.clear()
         if j.status == "PAUSED":
             j.status = "RUNNING"
             self._persist_job(j)
+            if j.future is None or j.future.done():
+                j.cancel.clear()
+                j.future = self._pool.submit(self._run_job, j)
         self._emit("JOB_RESUMED", {"job_id": job_id}, job_id)
         return self._job_view(j)
 

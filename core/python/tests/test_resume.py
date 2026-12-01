@@ -81,3 +81,23 @@ def test_requeue_means_fetch_again_from_the_start(eng):
     assert not os.path.exists(eng._spool_path(jid))                                            # a stale spool must not make a refetch skip everything
     j = run(eng, jid)
     assert FakeCrawler.asked_skip[-1] == set() and j.progress["studied"] == 5
+
+
+def test_resume_after_a_restart_starts_a_worker_instead_of_only_changing_the_label(eng):
+    jid = eng.add(DOC)["job_id"]
+    j = eng._jobs[jid]
+    j.status, j.future = "PAUSED", None                                                        # what a restored job looks like: PAUSED, no worker
+    v = eng.resume(jid)
+    assert v["status"] in ("RUNNING", "DONE") and j.future is not None                         # a worker was submitted
+    j.future.result(timeout=10)
+    assert j.status == "DONE" and j.progress["studied"] == 5                                   # and it really ran the job
+
+
+def test_resume_of_a_job_whose_worker_is_alive_does_not_start_a_second_one(eng):
+    import concurrent.futures as cf
+    jid = eng.add(DOC)["job_id"]
+    j = eng._jobs[jid]
+    alive = cf.Future()                                                                        # not done: a live worker
+    j.status, j.future = "PAUSED", alive
+    eng.resume(jid)
+    assert j.future is alive and j.status == "RUNNING"
