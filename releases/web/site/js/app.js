@@ -566,15 +566,27 @@ PAGES.requests = {
 };
 
 // ═══ Users & identity (to be designed together: this is the draft's starting point) ═════════════════════════════════
+// Sign in with ORCID (the OAuth authorize request). ORCID sends the browser back to the REDIRECT address registered for the client, and a page's session token lives in sessionStorage,
+// which belongs to one origin: if this page is on another origin than the redirect (http://localhost/... vs https://127.0.0.1/...), the return would arrive with no token and be refused.
+// So first move to the redirect's origin carrying the token in the #fragment (the same way the token always arrives), where boot() continues the sign-in.
+async function orcidSignIn(os) {
+  try {
+    const red = new URL(os.redirect_uri);
+    if (red.origin !== location.origin) {
+      const base = red.origin + red.pathname.replace(/\/?$/, "/");
+      location.href = `${base}#token=${encodeURIComponent(Session.token || "")}&signin=1`;
+      return;
+    }
+    location.href = (await api("orcid_begin", { method: "POST", json: {} })).authorize_url;
+  } catch (e) { toast(`ORCID sign-in: ${e.message}`, true); }
+}
+
 PAGES.users = {
   async mount(main) {
     const oi = (await api("orcid_status").catch(() => null)) || { state: "NONE" };
     const os = (await api("orcid_settings").catch(() => null)) || {};
     const ready = !!(os.client_id && os.secret_set && os.redirect_uri);
-    const signin = async () => {
-      try { location.href = (await api("orcid_begin", { method: "POST", json: {} })).authorize_url; }
-      catch (e) { toast(`ORCID sign-in: ${e.message}`, true); }
-    };
+    const signin = () => orcidSignIn(os);
     const id = Store.snap?.identity || {};
     const orcid = h("input", { placeholder: "0000-0002-1825-0097", value: id.orcid || "", size: 22 });
     const dev = h("div", {}, devicesCard(), totpCard());
@@ -593,7 +605,7 @@ PAGES.users = {
         .flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v || "–")])),
       h("div", { style: "display:flex;gap:6px;margin:10px 0;flex-wrap:wrap" }, orcid,
         h("button", { onclick: () => act("identity_set", { orcid: orcid.value.trim() }, "ORCID set (ISO 7064 checked by the core)") }, "Set ORCID"),
-        h("button", { onclick: () => act("identity_verify", {}, "verification requested (pub.orcid.org)") }, "Verify"),
+        h("button", { title: "Opens orcid.org so you can sign in and approve: only that proves you control the iD", onclick: () => ready ? orcidSignIn(os) : act("identity_verify", {}, "only the public record was checked (a claim, not a proof): set up ORCID sign-in in Settings ▸ ORCID for a real verification") }, "Verify"),
         h("button", { onclick: () => act("identity_clear", {}, "identity cleared") }, "Clear")),
       h("div", { class: "note gap" }, "TO DISCUSS: who the users of this page are. Today the core has ONE identity per engine (ANONYMOUS → ORCID set → VERIFIED), " +
         "and the daemon has ONE session token for whoever opened the page. Open questions: several people on one daemon; roles " +
@@ -1436,6 +1448,7 @@ async function enrolScreen(code) {
     return;
   }
   loadSettings();
+  if (fragp.get("signin")) { try { await orcidSignIn(await api("orcid_settings")); } catch (e) { toast(`ORCID sign-in: ${e.message}`, true); } return; }     // handed over from another origin (see orcidSignIn)
   try { await Store.refresh(); } catch (e) {
     if (e.code === 401) {                                            // a token the daemon does not accept: say what happened and the three ways out
       $("#main").replaceChildren(h("div", { class: "scrollbox help" }, h("h2", {}, "Your session token is missing or out of date"),
