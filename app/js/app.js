@@ -595,6 +595,7 @@ function connectScreen() {
     h("div", { class: "field" }, h("label", {}, "Daemon address"), addr), h("div", { class: "field" }, h("label", {}, "Session token"), tok),
     h("div", { style: "margin:6px 0" }, h("button", { onclick: connect }, "Connect")), msg,
     h("div", { class: "note gap" }, "The token is in ", span("~/.config/ptorrent/ptorrentd.token", "mono"), " on the machine running the daemon. It is kept in this tab only and forgotten when you close it."),
+    h("div", { class: "note" }, "Your browser will probably ask whether this page may reach devices on your local network (or this computer). Allow it: that is how the page talks to your own daemon. If you dismissed the question, click the padlock or settings icon beside the address and allow “Local network access”, then press Connect again."),
     h("details", {}, h("summary", {}, "Which address?"), h("div", { class: "note" },
       "On the same computer: 127.0.0.1:8801. From another computer or a phone: the daemon's address on your Tailscale network (100.x.y.z:8801; Tailscale punches through any network, install it on both devices and sign in), " +
       "or a public ip:port. A page on https can only call plain http on the same machine; for any other device give the daemon an https address, for example by running ",
