@@ -599,3 +599,14 @@ def test_requeue_is_an_rpc_verb(server):
     r = rpc(server, "requeue", {"job_id": jid, "reason": "test"})
     assert r["result"]["status"] == "QUEUED"
     assert rpc(server, "requeue", {"job_id": "nope"})["error"]
+
+
+def test_seed_move_endpoint(server, tmp_path):
+    eng = server["engine"]
+    jid = rpc(server, "add", {"ptorrent": {**MINIMAL_CORPUS, "name": "Mover", "bin": "mv.bin"}, "start": False})["result"]["job_id"]
+    st, _, raw = http(server, f"/api/seed_move?job={jid}")
+    assert st == 200 and json.loads(raw)["state"] == "idle"
+    st, _, raw = http(server, "/api/seed_move", {"job": jid, "dest": str(tmp_path / "d"), "create": True})
+    assert st == 409 and "none of this job's files" in json.loads(raw)["detail"]                              # nothing to move yet: a clear refusal, not an error page
+    assert http(server, "/api/seed_move", {"job": "nope", "dest": "/tmp"})[0] == 404
+    assert http(server, f"/api/seed_move?job={jid}", token=False)[0] in (401, 403)

@@ -47,6 +47,7 @@ class Downloads:
         self.engine = engine
         self.fallback = os.path.abspath(os.path.expanduser(default_dir or "~/Downloads/PTorrent"))
         self.library_dir = library_dir
+        self.moving = set()                                      # jobs whose seed files are being moved right now (seedmove.py): never reported as missing, never requeued
 
     # ── the stored state ──
     def _read(self) -> dict:
@@ -143,9 +144,10 @@ class Downloads:
             state = "missing"
         seen = any(f["present"] or f["encrypted"] for f in files)
         done = str(getattr(j, "status", "")) == "DONE"
-        problem = state == "missing" and (seen or done)
+        moving = jid in self.moving
+        problem = state == "missing" and (seen or done) and not moving
         return {"location": loc, "own": jid in st["jobs"], "ptorrent_file": st["files"].get(jid, ""), "state": state, "seen": seen,
-                "complete": state == "ok", "problem": problem, "ignored": problem and jid in st["ignored"], "files": files}
+                "complete": state == "ok", "problem": problem, "moving": moving, "ignored": problem and jid in st["ignored"], "files": files}
 
     def reconcile(self) -> list:
         """A finished job whose data set has been DELETED goes back to QUEUED (the engine's ``start`` ignores a DONE job, so "fetch again" did nothing).
@@ -153,6 +155,8 @@ class Downloads:
         A job whose files were never seen in its folder (a corpus whose output lives in the artifact store, say) is left alone. Run every 30 s by the daemon; returns the job ids requeued."""
         st, requeued, dirty = self._read(), [], False
         for jid, j in sorted((getattr(self.engine, "_jobs", None) or {}).items()):
+            if jid in self.moving:
+                continue                                       # its files are in transit: not deleted
             d = self._one(jid, j, st)
             if d["complete"] and not st["had"].get(jid):
                 st["had"][jid] = True; dirty = True

@@ -1089,6 +1089,49 @@ async function seedCryptDialog(j, mode) {
   document.body.append(dlg); pw.focus();
 }
 
+// ── Tools ▸ Move Seed… (also in the right-click menu): move the job's seed files and point the job at the new folder ──
+const gb = (n) => (n >= 1e9 ? (n / 1e9).toFixed(2) + " GB" : n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : n.toLocaleString() + " B");
+function moveSeedDialog(j) {
+  const d = DL.of(j.id);
+  const files = (d?.files || []).filter((f) => f.present || f.encrypted);
+  if (!files.length) return toast("this job has no seed files in its folder to move (if they are somewhere else, use Set location…)", true);
+  if (j.status === "RUNNING" || j.status === "PREFLIGHT") return toast("the job is running: pause or abort it first", true);
+  const dir = h("input", { type: "text", value: d.location, style: "width:100%", "aria-label": "destination folder" });
+  const mk = h("input", { type: "checkbox" });
+  const msg = h("div", { class: "note", style: "min-height:1.4em" }), fill = h("i", { style: "width:0%" }), bar = h("div", { class: "bar", style: "margin:6px 0;display:none" }, fill);
+  const list = h("div", { style: "max-height:22vh;overflow:auto;margin:6px 0" });
+  const go = h("button", {}, "Move"), shut = h("button", { onclick: () => close() }, "Close");
+  let timer = null, done = false;
+  const close = () => { clearTimeout(timer); dlg.remove(); };
+  const draw = (s) => {
+    list.replaceChildren(...(s.files || files).map((f) => h("div", { style: `color:${f.state === "moved" ? "var(--ok)" : f.state === "failed" ? "var(--bad)" : "var(--fg)"}` },
+      `${f.state === "moved" ? "✓" : f.state === "failed" ? "✗" : "·"} ${f.name} (${gb(f.size)})${f.state && f.state !== "waiting" ? " — " + f.state : ""}`)));
+    if (s.state === "running" || s.state === "done") { bar.style.display = ""; fill.style.width = `${(100 * s.bytes_done / Math.max(1, s.bytes_total)).toFixed(1)}%`; msg.textContent = `${gb(s.bytes_done)} of ${gb(s.bytes_total)}`; msg.style.color = ""; }
+  };
+  const poll = async () => {
+    try {
+      const s = await api(`seed_move?job=${encodeURIComponent(j.id)}`); draw(s);
+      if (s.state === "running") { timer = setTimeout(poll, 1000); return; }
+      go.disabled = false;
+      if (s.state === "done") { done = true; msg.textContent = `moved ${s.files.length} file(s) to ${s.to}; the job now looks there`; toast(`seed moved to ${s.to}`); await DL.load(); Store.refresh(); timer = setTimeout(close, 1500); }
+      else if (s.state === "error") { msg.textContent = `stopped: ${s.error}. Nothing was overwritten and the job's location did not change; what was already verified stays where it is, and running the move again carries on.`; msg.style.color = "var(--bad)"; }
+    } catch (e) { msg.textContent = e.message; msg.style.color = "var(--bad)"; go.disabled = false; }
+  };
+  go.onclick = async () => {
+    go.disabled = true; msg.textContent = "starting…"; msg.style.color = "";
+    try { await api("seed_move", { method: "POST", json: { job: j.id, dest: dir.value.trim(), create: mk.checked } }); poll(); }
+    catch (e) { msg.textContent = e.message; msg.style.color = "var(--bad)"; go.disabled = false; }
+  };
+  const dlg = h("div", { class: "dlg-back", role: "dialog", "aria-label": "Move Seed", onclick: (e) => { if (e.target === dlg && (done || go.disabled === false)) close(); } }, h("div", { class: "dlg" },
+    h("h2", {}, "Move Seed"),
+    h("p", { class: "note" }, `“${j.name}”: its ${files.length} file(s) (${gb(files.reduce((a, f) => a + f.size, 0))}) are moved out of ${d.location} and the job is pointed at the new folder. On another drive each file is copied and checked against the original before the original is removed. Nothing is overwritten.`),
+    list, h("label", {}, "Move to"), dir, h("label", {}, mk, " create the folder if it does not exist"), bar, msg,
+    h("div", { style: "display:flex;gap:8px;justify-content:flex-end" }, shut, go)));
+  dir.addEventListener("keydown", (e) => { if (e.key === "Enter" && !go.disabled) go.click(); if (e.key === "Escape") close(); });
+  document.body.append(dlg); draw({ files }); dir.focus(); dir.select();
+  api(`seed_move?job=${encodeURIComponent(j.id)}`).then((s) => { if (s.state === "running") { go.disabled = true; poll(); } }).catch(() => {});      // a move already under way: show it
+}
+
 // ── right-click menu on the queue list ──────────────────────────────────────────────────────────────────────────────
 function closeCtx() { document.querySelector(".ctxmenu")?.remove(); }
 function openCtx(x, y, j) {
@@ -1099,7 +1142,7 @@ function openCtx(x, y, j) {
   const m = h("div", { class: "ctxmenu", role: "menu" },
     item("Start…", "start", running), item(paused ? "Resume" : "Pause", "pause", !running && !paused), item("Stop (abort)", "abort", !running && !paused),
     h("hr"), item("Encrypt seed…", "encrypt", !plain), item("Decrypt seed…", "decrypt", !locked),
-    h("hr"), item("Set location…", "locate"), item("Remove from queue…", "remove"));
+    h("hr"), item("Move Seed…", "move_seed", !(plain || locked) || running), item("Set location…", "locate"), item("Remove from queue…", "remove"));
   document.body.append(m);
   m.style.left = Math.min(x, innerWidth - m.offsetWidth - 4) + "px"; m.style.top = Math.min(y, innerHeight - m.offsetHeight - 4) + "px";
 }
@@ -1123,6 +1166,7 @@ async function doAct(a) {
     case "help": return go("help");
     case "adopt": return adoptFolder();
     case "locate": return need() && locate(j);
+    case "move_seed": return need() && moveSeedDialog(j);
     case "encrypt": return need() && seedCryptDialog(j, "encrypt");
     case "decrypt": return need() && seedCryptDialog(j, "decrypt");
     case "start": return need() && startDialog(j);

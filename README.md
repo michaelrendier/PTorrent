@@ -262,7 +262,7 @@ table) is **[`spec/ptorrent-format-v1.2.md`](spec/ptorrent-format-v1.2.md)**. Th
 
 ### 7.1 Window layout
 
-Menu bar (File, Job, View, Help) · toolbar (New, Open, + Job | Start, Pause, Abort | Seed | Inspector) · sidebar · main area ·
+Menu bar (File, Job, Tools, View, Help) · toolbar (New, Open, + Job | Start, Pause, Abort | Seed | Inspector) · sidebar · main area ·
 status bar. The page never scrolls: each pane scrolls on its own. Every page has a collapsed one-line *what is this page?*
 strip at the top.
 
@@ -277,6 +277,7 @@ details underneath: Overview, Items, Evaluation, Custody, Security. **Right-clic
 | Pause / Resume | `Space` | |
 | Stop (abort) | `Del` | |
 | Encrypt seed… / Decrypt seed… | | §9.2 |
+| Move Seed… | | also in the **Tools** menu: moves the job's seed files to another folder and points the job at it; on another drive each file is copied and its sha256 checked before the original is removed; nothing is overwritten; not while the job runs; progress is shown (`/api/seed_move`) |
 | Set location… | | where this job's files are now; nothing is moved |
 | Remove from queue… | | the job leaves the queue; no file on disk is touched |
 

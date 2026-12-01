@@ -25,6 +25,7 @@ from .totp import Totp, TotpError
 from . import wizard as _wiz
 from .downloads import Downloads, DownloadsError, EvalError, Evaluation
 from .seedcrypt import SeedCrypt, SeedCryptError
+from .seedmove import SeedMover, SeedMoveError
 from .settings import Settings, SettingsError
 from .introductions import IntroError, Introductions
 from .phonebook_refresh import PhonebookRefresher
@@ -120,8 +121,9 @@ def _json_error_page(status, message, traceback, version):
 class Api:
     """``/api``: guarded by the session token and the Origin allowlist (see :func:`guard`)."""
 
-    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None, downloads=None, devices=None, totp=None, wizard=None, evaluation=None, seedcrypt=None, settings=None, intros=None, refresher=None):
+    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None, downloads=None, devices=None, totp=None, wizard=None, evaluation=None, seedcrypt=None, settings=None, intros=None, refresher=None, seedmove=None):
         self.engine = engine
+        self.seedmove = seedmove
         self.refresher = refresher
         self.intros = intros
         self.settings = settings
@@ -590,6 +592,24 @@ class Api:
 
     @cherrypy.expose
     @cherrypy.tools.json_out()
+    def seed_move(self, job=None, **_):
+        """Tools ▸ Move Seed. ``GET ?job=`` the progress of this job's move (``idle`` if none). ``POST {job, dest, create?}`` start moving the job's seed files to the folder ``dest`` in the
+        background and point the job at it (nothing is overwritten; another drive: copied, sha256-verified, then the original removed). 409 while the job runs."""
+        m = cherrypy.request.method
+        try:
+            if m == "GET":
+                return self.seedmove.status(job)
+            if m == "POST":
+                b = self._json_body()
+                if not isinstance(b, dict):
+                    raise SeedMoveError("an object {job, dest, create} is required")
+                return self.seedmove.start(b.get("job"), b.get("dest"), create=b.get("create") is True)
+        except SeedMoveError as ex:
+            raise cherrypy.HTTPError(ex.status, str(ex))
+        raise cherrypy.HTTPError(405, "GET or POST")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
     def seed_crypt(self, job=None, **_):
         """``GET ?job=`` which of the job's seed files are plain / encrypted. ``POST {job, action: "encrypt", passphrase, remove_plain?}`` seal each present seed file as ``<name>.ptenc``
         (AES-256-GCM, per-seed data key wrapped by scrypt(passphrase); the plain file is removed only if ``remove_plain`` is true and the round trip matched);
@@ -722,7 +742,7 @@ def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, 
         ptask = cherrypy.process.plugins.BackgroundTask(refresher.interval, refresher.tick)
         cherrypy.engine.subscribe("start", ptask.start)
         cherrypy.engine.subscribe("stop", ptask.cancel)
-    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), library, downloads, devices, totp, wizard, evaluation, SeedCrypt(downloads, engine), Settings(engine_dir), Introductions(engine_dir), refresher)
+    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), library, downloads, devices, totp, wizard, evaluation, SeedCrypt(downloads, engine), Settings(engine_dir), Introductions(engine_dir), refresher, SeedMover(downloads, engine, busy=lambda jid: bool(evaluation._running.get(jid))))
     own = f"http://127.0.0.1:{port}"
     cherrypy.tools.ptorrent_guard = cherrypy.Tool("before_handler", guard(token, own, allowed, devices), priority=20)
     conf = {
