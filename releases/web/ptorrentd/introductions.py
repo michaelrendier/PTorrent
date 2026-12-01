@@ -114,7 +114,7 @@ class Introductions:
                 f"Reply-all to say hello. If you do not want introductions like this, switch off “Introductions” in your PTorrent profile (Edit profile).\n")
 
     def read(self, iid):
-        if not iid.startswith("intro-") or "/" in iid or ".." in iid:
+        if not iid.startswith(("intro-", "verify-")) or "/" in iid or ".." in iid:
             raise IntroError("no such introduction")
         try:
             with open(self._path(iid), encoding="utf-8") as f:

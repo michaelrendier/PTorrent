@@ -508,3 +508,13 @@ fields tied to ORCID; introductions outbox sent through PHP `mail()` -> sendmail
 - [ ] ContextPlease: confirm the `claude/hist_prime/PTorrent/` and `hist_wiki/PTorrent/` paths named in the README
 - [ ] A wiki page for the web face (architecture of `ptorrentd`, the seal build, the mailer)
 
+
+
+## Friends and chat: open items (2026-12-01)
+* Not yet tried across the real internet: only loopback (two daemons on one machine) and the fake network. First real test: Yoga (100.127.152.4) with a friend's daemon over Tailscale, and a public ip:port.
+* The daemon listens on loopback only; for friends on other machines turn on "Also listen on the Tailscale address" (Friends page) and restart, or put `tailscale serve --https` in front.
+* From an https page (Pages) a browser refuses plain http to a non-local address: remote use needs an https daemon address. Chrome's private-network prompt is UNTESTED.
+* Presence is lost when the daemon restarts (a manual lock too); a friend who is offline sees queued messages only after the 30 s retry finds them reachable.
+* No forward secrecy in chat (long-lived keys); chat history is plain text on each daemon's disk. A group chat and file sending were not asked for.
+* ORCID cross-check needs the iD signed in; ORCID lists only public emails.
+* No invitation-by-email for someone without an address yet: the friend's daemon address must be known.

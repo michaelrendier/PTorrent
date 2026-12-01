@@ -11,8 +11,13 @@ import os
 import tempfile
 import time
 
+from .netaddr import AddressError, normalize_address
+
 THEMES = ("red-blue", "darker-blue", "darker-red", "light")
-DEFAULTS = {"version": 1, "theme": "red-blue"}
+DEFAULTS = {"version": 1, "theme": "red-blue",
+            "presence_passive_after_s": 300,         # focused but no input for this long, or not focused: PASSIVE (yellow)
+            "presence_offline_after_s": 300,         # no heartbeat from the page for this long: OFFLINE (red)
+            "my_address": ""}                        # where friends' daemons reach this one: ip:port, host:port or https://name (empty = not set)
 NAME, DEFAULT_NAME = "ptorrent.settings", "ptorrent.settings.default"
 
 
@@ -23,6 +28,14 @@ class SettingsError(ValueError):
 def _validate(key, value):
     if key == "theme" and value not in THEMES:
         raise SettingsError(f"theme must be one of {', '.join(THEMES)}")
+    if key in ("presence_passive_after_s", "presence_offline_after_s"):
+        if isinstance(value, bool) or not isinstance(value, int) or not 30 <= value <= 604800:
+            raise SettingsError(f"{key} must be a whole number of seconds from 30 to 604800 (a week)")
+    if key == "my_address" and value != "":
+        try:
+            normalize_address(value)
+        except AddressError as ex:
+            raise SettingsError(str(ex))
     if key == "version":
         raise SettingsError("version is not settable")
 
@@ -53,7 +66,9 @@ class Settings:
             d = self._load(self.default_path)
             if all(k in d for k in DEFAULTS):
                 return d
-            raise ValueError("incomplete")
+            d = {**DEFAULTS, **d}                       # a default copy written by an older version: the new keys are added, nothing is kept aside
+            self._write(self.default_path, d)
+            return d
         except FileNotFoundError:
             pass
         except (OSError, ValueError):

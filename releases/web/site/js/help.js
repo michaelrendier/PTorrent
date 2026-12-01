@@ -8,6 +8,9 @@ export const PAGE_HELP = {
   jobs: ["Jobs: everything you asked PTorrent to do",
     "A job is one .ptorrent file being worked on: finding a dataset, fetching it, evaluating it where it lives, or seeding it. Select a row to see details underneath; right-click a row for Start, Pause, Stop, Encrypt seed, Move Seed and more. The Tools menu holds tools that work on the selected job; the first is Move Seed, which moves a job's files to another folder or drive and keeps the job pointed at them. " +
     "Row colours: light red = downloading, light blue = finished, red = its files went missing (Job ▸ Set location… points it at the right folder)."],
+  friends: ["Friends: researchers you know",
+    "Add a researcher by email (ORCID is optional) and the address of their daemon; they must approve. Each friend has a Share box: ticked, they can read your contact details; unticked, only your public profile. " +
+    "Chat is text only and sealed end to end between the two daemons, with nothing in the middle. The light at the top right is your presence: green ONLINE while you use this window, yellow PASSIVE when it is open but unused, red OFFLINE when the app is closed; click it to set it yourself."],
   seeding: ["Seeding: files you share",
     "A seed is a file you hold and offer to other researchers. Choose who may see it: off (nobody), anonymous, or identified (your verified ORCID is attached). Restricted seeds also need an access grant first."],
   edit: ["Create / edit a .ptorrent",

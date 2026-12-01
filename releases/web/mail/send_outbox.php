@@ -22,7 +22,7 @@ function clean_line(string $s): string {                                   // he
 
 if ($argc !== 3) fail('usage: send_outbox.php <outbox-dir> <message-id>');
 [$dir, $id] = [$argv[1], $argv[2]];
-if (!preg_match('/^intro-[0-9a-f]{16}$/', $id)) fail('bad message id');
+if (!preg_match('/^(intro|verify)-[0-9a-f]{16}$/', $id)) fail('bad message id');
 $path = rtrim($dir, '/') . '/' . $id . '.json';
 if (!is_file($path) || is_link($path)) fail('no such message');
 
@@ -49,6 +49,7 @@ $headers = [
     'Content-Transfer-Encoding' => '8bit',
     'X-Mailer' => 'PTorrent send_outbox.php',
 ];
+if (!empty($doc['no_reply_to'])) unset($headers['Reply-To']);           // an email-confirmation message: nobody replies to it
 $ok = mail(implode(', ', $to), mb_encode_mimeheader($subject, 'UTF-8'), $body, $headers, '-f' . $from);        // $from is validated above; PHP shell-escapes the parameter
 if (!$ok) fail('mail() was refused by sendmail (is sendmail installed and configured? see php.ini sendmail_path)');
 fwrite(STDOUT, json_encode(['ok' => true]) . "\n");

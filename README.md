@@ -34,7 +34,7 @@ open a public issue for a vulnerability.
 6. [The `.ptorrent` file](#6-the-ptorrent-file)
 7. [Using the web interface](#7-using-the-web-interface)
 8. [Using the console interface](#8-using-the-console-interface)
-9. [Privacy, encryption and introductions](#9-privacy-encryption-and-introductions)
+9. [Privacy, encryption, introductions and friends](#9-privacy-encryption-and-introductions)
 10. [Security classification and disclosure](#10-security-classification-and-disclosure)
 11. [Configuration reference](#11-configuration-reference)
 12. [Command-line reference](#12-command-line-reference)
@@ -301,7 +301,8 @@ download folder** adopts a whole folder.
 ### 7.5 People
 
 **Access requests** lists incoming and outgoing requests with their thread, the requester's country and the decision. A grant
-records your acknowledgement and is written to the chain. **Users & identity** sets and verifies your ORCID.
+records your acknowledgement and is written to the chain. **Users & identity** sets and verifies your ORCID. **Friends** is the
+researchers you know (§9.4).
 
 ### 7.6 Profile
 
@@ -402,6 +403,36 @@ encourage collaboration.
   today. Implementation: `releases/web/ptorrentd/introductions.py`.
 
 ---
+
+### 9.4 Friends, presence, verified email and chat
+
+**The app and your daemon.** The app is served from GitHub Pages (`https://michaelrendier.github.io/PTorrent/app/`) as well as by your own daemon.
+The Pages copy has no daemon of its own: the first time it asks where *your* daemon is (`127.0.0.1:8801` on the same computer, its Tailscale
+address, or a public `ip:port`) and for its session token. The address is remembered in the browser; the token only in that tab. A page on
+https may call plain `http` only on the same machine; for another device give the daemon an https address (for example
+`tailscale serve --bg --https=443 http://127.0.0.1:8801`). Install the daemon once per machine; a researcher needs nothing else.
+
+**Presence** is the light under the profile button: green **ONLINE** (the window is focused and used), yellow **PASSIVE** (open but not in
+use), red **OFFLINE** (the app is closed). It is automatic; a click cycles red, yellow, green, then back to automatic. Two settings
+(Settings ▸ Presence, in minutes): *Passive after* (idle time, default 5) and *Offline after* (no heartbeat from the page, default 5).
+Friends ask your daemon for it, so a colour you lock is what they see; an unreachable daemon shows as red.
+
+**Verified email.** Profile ▸ *Verify…* mails a link with a random one-time token to that address (the PHP `mail()` path of §9.3). Opening it
+makes the daemon record the address as verified, shown as a blue check. The link works once and stops after 24 hours; only its hash is stored;
+the page that asked never sees it. When you are signed in with ORCID, *Check against my ORCID record* compares each verified address with the
+public emails on your ORCID record: a second mark says it is also there. ORCID lists only emails their owner made public, so "not public" means
+exactly that.
+
+**Friends.** Add a researcher by **email** (the identifier), with an optional ORCID iD (a *claim*; *Search ORCID ↗* opens orcid.org's search in a
+new tab) and the address of their daemon. They must approve. Each friend has a **Share** box, off by default: ticked, that friend can read your
+emails, school mailboxes, phone numbers, links and bio; unticked, only your public profile. Declined and removed friendships stay on record.
+
+**Chat** is text only, one window per friend, sent directly from your daemon to theirs with nothing in the middle. Each daemon has an Ed25519
+signing key and an X25519 key (`profile/peer_keys.json`, mode 600). A request carries the public keys; the answer must repeat a secret request
+id, and the keys are then pinned. Every later call is signed and checked for freshness and replay; messages are sealed with AES-256-GCM under a
+key from the X25519 shared secret. Compare the **safety code** beside a friend (by voice or in person) to rule out a swapped key. A message to
+an unreachable friend waits in your queue for up to 14 days, then shows as EXPIRED. Honest limits: the keys are long-lived (no forward secrecy),
+and each daemon keeps its own plain-text chat log (`profile/chats/`, mode 600).
 
 ## 10. Security classification and disclosure
 
@@ -534,7 +565,9 @@ All calls need the session token (`X-PTorrent-Token`) and an allowed `Origin`. J
 `Engine` verbs of `core/python/ptorrent_core/schema/v1.json`. Server-sent events are at `/api/events` (event id = sequence number;
 a reconnect replays). Other endpoints: `/api/downloads_status`, `/api/library_list`, `/api/library_file`, `/api/evaluate_api`,
 `/api/seed_crypt`, `/api/settings_file`, `/api/introductions_api`, `/api/phonebook_schedule`, `/api/profile`, `/api/profile_public`, `/api/orcid_*`,
-`/api/devices_api`, `/api/files/<hash>` (answers `Range`), `/api/selfcheck`. Each one's behaviour is in the docstring of its method
+`/api/devices_api`, `/api/presence_api`, `/api/friends_api`, `/api/chat_api`, `/api/email_api`, `/api/files/<hash>` (answers `Range`), `/api/selfcheck`.
+Two routes need no session token: `/api/email_confirm?token=` (the one-time link in a verification email; its own token is the credential) and
+`/peer/<call>` (what another researcher's daemon may ask: friend requests and signed calls, §9.4; it sends no CORS headers, so a web page cannot call it). Each one's behaviour is in the docstring of its method
 in `releases/web/ptorrentd/app.py`.
 
 ---

@@ -5,30 +5,17 @@
 // with ✓ ✗ ▶ ○, the stats Total/Studied/Skipped/Success rate, the ＋ PTorrent create card, Settings API keys).
 // Every list is a VirtualList (viewport.js). Everything the page shows comes from ptorrent_core over rpc.js.
 "use strict";
-import { Session, rpc, api, Store, RpcError } from "./rpc.js";
+import { Session, Daemon, rpc, api, Store, RpcError } from "./rpc.js";
+import { startPresence, FriendsPage, emailMarks, presenceSettings } from "./people.js";
 import { VirtualList, assertPaneSound } from "./viewport.js";
 import { flagOf, countryName, countryList } from "./countries.js";
 import { PAGE_HELP, helpPage } from "./help.js";
+import { $, h, span, toast } from "./dom.js";
 
-const $ = (s, r = document) => r.querySelector(s);
-const h = (tag, attrs = {}, ...kids) => {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (k === "class") e.className = v; else if (k === "style") e.style.cssText = v;
-    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v);
-  }
-  for (const k of kids.flat()) if (k != null) e.append(k instanceof Node ? k : document.createTextNode(String(k)));
-  return e;
-};
-const span = (text, cls, style) => h("span", { class: cls, style }, text);
 const fmtTs = (t) => (typeof t === "number" ? new Date(t * 1000) : new Date(t)).toISOString().replace("T", " ").slice(0, 19);
 const COLORS = new Set(["cyan", "orange", "green", "red", "purple", "yellow", "blue", "white"]);
 const colorVar = (c) => (COLORS.has(c) ? `var(--c-${c})` : "var(--mut)");
 
-function toast(msg, bad = false) {
-  const t = h("div", { class: "toast" + (bad ? " bad" : "") }, msg);
-  document.body.append(t); setTimeout(() => t.remove(), bad ? 7000 : 3500);
-}
 async function act(method, params, okMsg) {                // every command goes through here: faults are shown, never fatal
   try { const r = await rpc(method, params); if (okMsg) toast(okMsg); Store.refresh(); return r; }
   catch (e) {
@@ -57,6 +44,7 @@ function sigmaHalf(j) {
 // ── routing: one page at a time in #main, the sidebar is the section list ──────────────────────────────────────────
 const UI = { page: "jobs", filter: "all", jobSel: null, inspector: true, tab: "overview", lists: {} };
 const PAGES = {};
+const People = { unread: 0, incoming: 0 };          // the Friends badge: unread messages + requests waiting for an answer
 function go(page, filter) {
   UI.page = page; if (filter !== undefined) UI.filter = filter;
   location.hash = filter && filter !== "all" ? `${page}/${filter}` : page;
@@ -75,7 +63,7 @@ function renderSidebar() {
   const s = Store.snap || { jobs: [], phonebook: {}, chain: {}, identity: {} };
   const by = (st) => s.jobs.filter((j) => st.includes(j.status)).length;
   const TIP = { jobs: "Everything you asked PTorrent to do", seeding: "Files you share with other researchers", edit: "Make or change a .ptorrent job file", phonebook: "Where datasets live",
-    custody: "The tamper-evident record of every action", requests: "Who is asking for restricted data", users: "Your ORCID sign-in", settings: "Theme, folders, ORCID keys, location", log: "Everything the engine did", help: "Start here" };
+    custody: "The tamper-evident record of every action", requests: "Who is asking for restricted data", users: "Your ORCID sign-in", friends: "Researchers you know: requests, sharing and encrypted chat", settings: "Theme, folders, ORCID keys, location", log: "Everything the engine did", help: "Start here" };
   const link = (page, label, n, filter, sub) => h("a", {
     title: TIP[page] || "", href: "#", class: (UI.page === page && (filter === undefined || UI.filter === filter) ? "on " : "") + (sub ? "sub" : ""),
     onclick: (e) => { e.preventDefault(); go(page, filter); },
@@ -96,6 +84,7 @@ function renderSidebar() {
     h("h3", {}, "PEOPLE"),
     link("requests", "Access requests", ""),
     link("users", "Users & identity", ""),
+    link("friends", "Friends", (People.unread + People.incoming) || ""),
     h("h3", {}, "SYSTEM"),
     link("settings", "Settings", ""),
     link("log", "Event log", Store.events.length || ""),
@@ -573,14 +562,47 @@ async function orcidSignIn(os) {
   try {
     const red = new URL(os.redirect_uri);
     if (red.origin !== location.origin) {
-      const base = red.origin + red.pathname.replace(/\/?$/, "/");
-      location.href = `${base}#token=${encodeURIComponent(Session.token || "")}&signin=1`;
+      const hosted = /\.github\.io$/.test(red.hostname);          // the registered redirect is on GitHub Pages: the app lives in its app/ folder
+      const target = hosted ? red.origin + red.pathname.replace(/[^/]*$/, "") + "app/" : red.origin + red.pathname.replace(/\/?$/, "/");
+      const daemon = location.origin + location.pathname.replace(/[^/]*$/, "");
+      location.href = `${target}#token=${encodeURIComponent(Session.token || "")}&daemon=${encodeURIComponent(daemon)}&signin=1`;
       return;
     }
     location.href = (await api("orcid_begin", { method: "POST", json: {} })).authorize_url;
   } catch (e) { toast(`ORCID sign-in: ${e.message}`, true); }
 }
 
+// The copy on GitHub Pages has no daemon of its own: the researcher says where THEIR daemon is (and gives its session token) and everything else is the same app.
+function connectScreen() {
+  const addr = h("input", { type: "text", size: 44, value: Daemon.base, placeholder: "100.64.0.5:8801  or  https://my-machine.example.ts.net", "aria-label": "daemon address", autocomplete: "off" });
+  const tok = h("input", { type: "password", size: 44, placeholder: "session token", "aria-label": "session token", autocomplete: "off" });
+  const msg = h("div", { class: "note", style: "min-height:1.6em" });
+  const say = (t, bad) => { msg.textContent = t; msg.classList.toggle("bad", !!bad); };
+  const connect = async () => {
+    let base; try { base = Daemon.normalize(addr.value); } catch (e) { return say(e.message, true); }
+    say(Daemon.blockedAsMixed(base) ? "This page is https, so the browser refuses a plain http address that is not this machine. Trying anyway… (if it fails, give the daemon an https address: see below)" : "connecting…");
+    try {
+      const r = await fetch(base + "api/selfcheck", { headers: { "X-PTorrent-Token": tok.value.trim() } });
+      if (r.status === 401) return say("The daemon answered, but it does not accept that token.", true);
+      if (!r.ok) return say(`The daemon answered HTTP ${r.status}.`, true);
+      Daemon.set(base); try { sessionStorage.setItem("ptorrent.token", tok.value.trim()); } catch { /* the page asks again on reload */ }
+      location.reload();
+    } catch (e) { say(`Could not reach ${base}: is ptorrentd running there, and can this browser reach it? (${e.message})`, true); }
+  };
+  tok.addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
+  $("#main").replaceChildren(h("div", { class: "scrollbox" }, h("h2", {}, "Connect to your daemon"),
+    h("p", {}, "This page is only the app. Your data and your daemon (ptorrentd) stay on your own computer. Say where it is:"),
+    h("div", { class: "field" }, h("label", {}, "Daemon address"), addr), h("div", { class: "field" }, h("label", {}, "Session token"), tok),
+    h("div", { style: "margin:6px 0" }, h("button", { onclick: connect }, "Connect")), msg,
+    h("div", { class: "note gap" }, "The token is in ", span("~/.config/ptorrent/ptorrentd.token", "mono"), " on the machine running the daemon. It is kept in this tab only and forgotten when you close it."),
+    h("details", {}, h("summary", {}, "Which address?"), h("div", { class: "note" },
+      "On the same computer: 127.0.0.1:8801. From another computer or a phone: the daemon's address on your Tailscale network (100.x.y.z:8801; Tailscale punches through any network, install it on both devices and sign in), " +
+      "or a public ip:port. A page on https can only call plain http on the same machine; for any other device give the daemon an https address, for example by running ",
+      span("tailscale serve --bg --https=443 http://127.0.0.1:8801", "mono"), " on the daemon's machine and using the https://….ts.net name it prints.")),
+    h("p", { class: "note" }, "No daemon yet? ", h("a", { href: "../" }, "Install it from the PTorrent page"), ".")));
+}
+
+PAGES.friends = { mount(main) { return FriendsPage.mount(main, { onCounts: (c) => { People.unread = c.unread; People.incoming = c.incoming; renderSidebar(); } }); } };
 PAGES.users = {
   async mount(main) {
     const oi = (await api("orcid_status").catch(() => null)) || { state: "NONE" };
@@ -808,6 +830,8 @@ PAGES.profile = {
   async mount(main) {
     if (!PF.doc) await loadProfile();
     const d = PF.doc;
+    const es = await api("email_api").catch(() => null);                       // which of my emails carry the blue check
+    const soon = () => { let n = 0; const t = setInterval(() => { if (UI.page !== "profile" || PF.editing || ++n > 36) return clearInterval(t); PAGES.profile.mount(main); }, 5000); };    // watch for the link being opened
     if (!d) return main.replaceChildren(h("section", { class: "page" }, h("div", { class: "scrollbox" }, h("h2", {}, "Profile"),
       h("div", { class: "note" }, "The daemon did not answer (offline or no token). Reload from the link ptorrentd printed."))));
     const av = h("span", { class: "avatar big" }); paintAvatar(av);
@@ -821,9 +845,12 @@ PAGES.profile = {
         h("dl", { class: "kv pf-view" },
           row("discipline", "Discipline(s)", d.discipline.length ? h("span", { class: "chips" }, d.discipline.map((x) => span(x))) : ""),
           row("institution", "Institution", d.institution), row("country", "Country", d.country ? `${flagOf(d.country)} ${countryName(d.country)}` : ""), row("orcid", "ORCID", orcidLine(d.orcid)),
-          row("emails", "Email(s)", d.emails.join(", ")), row("school_emails", "School / institute mailbox(es)", d.school_emails.join(", ")), row("phones", "Phone number(s)", d.phones.join(", ")),
+          row("emails", "Email(s)", emailMarks(d.emails, es, { onChange: soon })), row("school_emails", "School / institute mailbox(es)", emailMarks(d.school_emails, es, { onChange: soon })), row("phones", "Phone number(s)", d.phones.join(", ")),
           row("social", "Social / links", d.social.length ? h("span", {}, d.social.map((u) => h("div", {}, h("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, u)))) : ""),
           row("bio", "About", d.bio)),                                  // h() flattens its children: no .flat() here (it threw on a DOM element)
+        h("div", { class: "note", style: "margin-top:6px" }, h("span", { class: "vcheck" }, "✔"), " = you confirmed the address by opening a one-time link sent to it. It can also be checked against the public emails on your ORCID record. ",
+          es?.orcid_verified && es.emails.some((r) => r.verified) ? h("button", { onclick: async () => { try { await api("email_api", { method: "POST", json: { action: "recheck" } }); toast("checked against your ORCID record"); this.mount(main); } catch (e) { toast(e.message, true); } } }, "Check against my ORCID record")
+            : span(es?.orcid_verified ? "" : "Sign in with ORCID (Users & identity) to cross-check.")),
         await primaryBox(),
         h("div", { class: "note gap" }, "This profile is stored only on this device (", span("~/.ptorrent/profile.settings", "mono"), " and the picture beside it (",span("~/.ptorrent/avatar.*", "mono"),")", "). Peers see the shared fields while this node is online and seeding; there is no account and no password. Public preview: ",
           h("a", { href: "#", onclick: async (e) => { e.preventDefault(); toast(JSON.stringify(await api("profile_public"))); } }, "what peers see")),
@@ -911,12 +938,14 @@ PAGES.settings = {
     const packFile = h("input", { type: "file", accept: ".json,application/json", hidden: "" });
     packFile.addEventListener("change", async () => { if (packFile.files[0]) packBox.value = await packFile.files[0].text(); });
     const importPack = async () => { try { const r = await rpc("jurisdiction_import", { pack: JSON.parse(packBox.value), activate: true }); toast(`pack ${r.version} imported and active: ${r.rules} rules, ${r.reviewed_rules} reviewed`); this.mount(main); } catch (e) { toast(e.message, true); } };
+    const presenceBlock = await presenceSettings();
     const theme = h("select", { onchange: (e) => setTheme(e.target.value) }, THEMES.map(([k, label]) => h("option", { value: k, selected: localTheme() === k ? "" : null }, label)));
     main.replaceChildren(h("section", { class: "page" }, h("div", { class: "scrollbox" },
       h("h2", {}, "Settings"),
       h("h3", {}, "Display"), h("div", { class: "field" }, h("label", {}, "Theme"), theme),
       h("div", { class: "note" }, "Kept in ~/.ptorrent/ptorrent.settings. A copy of the defaults, ptorrent.settings.default, sits beside it: if the settings file is deleted or damaged it is restored from the default (a damaged one is kept aside, never thrown away). ",
         h("button", { onclick: async () => { try { const s = await api("settings_file", { method: "POST", json: { reset: true } }); paintTheme(s.theme); toast("settings reset to the defaults"); this.mount(main); } catch (e) { toast(e.message, true); } } }, "Reset to defaults")),
+      presenceBlock,
       h("h3", {}, "ORCID (your own ORCID API client)"),
       h("div", { class: "field" }, h("label", {}, "Client id"), oc.id),
       h("div", { class: "field" }, h("label", {}, "Client secret"), oc.secret),
@@ -1196,6 +1225,7 @@ async function doAct(a) {
     case "profile": PF.editing = false; return go("profile");
     case "profile_edit": PF.editing = true; return go("profile");
     case "identity": return go("users");
+    case "friends": return go("friends");
     case "settings": return go("settings");
     case "security": return toast("Attack vectors (privilege escalation, RATs, key theft, passive-content exploits, supply chain) are being engineered against; status and design: github.com/michaelrendier/PTorrent/blob/main/SECURITY.md · Report a vulnerability: github.com/michaelrendier/PTorrent/security/advisories/new · Until scanning and the sandbox exist, do not open seeds from people you do not trust.");
     case "about": return toast("PTorrent web face, rough draft · ptorrent_core LGPL-3.0-or-later · branch web-api · security: Help ▸ Security & reporting");
@@ -1441,13 +1471,16 @@ async function enrolScreen(code) {
     if (f.get("token")) { Session.init(); location.reload(); }
     else if (f.get("enroll")) location.reload();                 // an invite link opened in this tab (e.g. from a picture of its QR): the boot code shows the join screen
   });
-  if (!Session.init()) {
+  const haveToken = Session.init();
+  if (Daemon.hosted && (!Daemon.base || !haveToken)) return connectScreen();               // the copy on GitHub Pages: ask which daemon is yours
+  if (!haveToken) {
     $("#main").replaceChildren(h("div", { class: "scrollbox" }, h("h2", {}, "No session token"),
       h("p", {}, "Open this page as …/PTorrent/#token=<token>. The token is in ~/.config/ptorrent/ptorrentd.token on the machine running ptorrentd."),
       h("p", {}, "Or join from a QR code another device shows you:"), pictureJoinButton()));
     return;
   }
   loadSettings();
+  startPresence({ onCounts: (c) => { People.unread = c.unread; People.incoming = c.incoming; renderSidebar(); } });
   if (fragp.get("signin")) { try { await orcidSignIn(await api("orcid_settings")); } catch (e) { toast(`ORCID sign-in: ${e.message}`, true); } return; }     // handed over from another origin (see orcidSignIn)
   try { await Store.refresh(); } catch (e) {
     if (e.code === 401) {                                            // a token the daemon does not accept: say what happened and the three ways out

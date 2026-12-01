@@ -211,3 +211,27 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
   background: url("../img/ptolemy-seal.svg") center center / auto 100% no-repeat; }
 #app { position: relative; z-index: 1; }
 .scrollbox { background: var(--glass); }
+
+/* ── presence light, friends, chat, verified email (2026-12-01) ── */
+.um { position: relative; }
+#presence { position: absolute; top: calc(100% + 3px); right: 0; z-index: 15; display: flex; flex-direction: column; align-items: center; width: 62px; }
+#presence .light { all: unset; cursor: pointer; display: grid; place-items: center; width: 22px; height: 18px; border-radius: 9px; }
+#presence .light:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.light-dot { display: block; width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid #fff; box-shadow: 0 0 6px currentColor; }
+.light.green { color: #1fd655; } .light.yellow { color: #ffd23a; } .light.red { color: #ff2b2b; }
+.light .light-dot { background: currentColor; } .light.manual .light-dot { box-shadow: 0 0 0 2px var(--bg, #000), 0 0 0 3.5px currentColor; }
+#light-label { font-size: 9px; letter-spacing: .06em; font-weight: 700; color: var(--fg); text-shadow: 0 0 3px #000; line-height: 1.1; }
+#toolbar { padding-right: 76px; }                          /* the light sits in the corner under the profile button: keep the toolbar's last button clear of it */
+.pdot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 1px solid #fff; flex: none; } .pdot.green { background: #1fd655; } .pdot.yellow { background: #ffd23a; } .pdot.red { background: #ff2b2b; }
+.plabel { font-size: 11px; font-weight: 700; letter-spacing: .05em; }
+.frow { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 6px 0; background: var(--glass); }
+.vcheck { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-left: 6px; border-radius: 50%; background: #1d9bf0; color: #fff; border: 1.5px solid #fff; font-size: 10px; font-weight: 700; vertical-align: middle; }
+.vnote { margin-left: 8px; font-size: 11px; color: var(--mut); } .vnote.ok { color: var(--ok); }
+.vbtn { margin-left: 8px; font-size: 11px; padding: 0 6px; }
+.email-row { margin: 2px 0; }
+.chatlog { height: 38vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin: 8px 0; background: var(--glass2); display: flex; flex-direction: column; gap: 8px; }
+.msg { display: flex; flex-direction: column; max-width: 82%; } .msg.out { align-self: flex-end; align-items: flex-end; } .msg.in { align-self: flex-start; }
+.msg .bubble { padding: 6px 10px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #fff; color: #fff; }
+.msg.in .bubble { background: #0000FF; } .msg.out .bubble { background: #7a0000; }
+.msg .meta { font-size: 10px; color: var(--mut); margin-top: 2px; }
+.note.bad { color: var(--bad); }

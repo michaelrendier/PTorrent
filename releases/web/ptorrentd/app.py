@@ -26,6 +26,9 @@ from . import wizard as _wiz
 from .downloads import Downloads, DownloadsError, EvalError, Evaluation
 from .seedcrypt import SeedCrypt, SeedCryptError
 from .seedmove import SeedMover, SeedMoveError
+from .emailverify import EmailVerify, EmailVerifyError
+from .peers import Peers, PeerError
+from .presence import Presence, PresenceError
 from .settings import Settings, SettingsError
 from .introductions import IntroError, Introductions
 from .phonebook_refresh import PhonebookRefresher
@@ -121,8 +124,9 @@ def _json_error_page(status, message, traceback, version):
 class Api:
     """``/api``: guarded by the session token and the Origin allowlist (see :func:`guard`)."""
 
-    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None, downloads=None, devices=None, totp=None, wizard=None, evaluation=None, seedcrypt=None, settings=None, intros=None, refresher=None, seedmove=None):
+    def __init__(self, engine, dispatcher: Dispatcher, profile=None, orcid=None, library=None, downloads=None, devices=None, totp=None, wizard=None, evaluation=None, seedcrypt=None, settings=None, intros=None, refresher=None, seedmove=None, presence=None, peers=None, emailv=None):
         self.engine = engine
+        self.presence, self.peers, self.emailv = presence, peers, emailv
         self.seedmove = seedmove
         self.refresher = refresher
         self.intros = intros
@@ -590,6 +594,113 @@ class Api:
             raise cherrypy.HTTPError(ex.status, str(ex))
         raise cherrypy.HTTPError(405, "GET or POST")
 
+    # ── presence, friends, chat, verified email (Cody 2026-12-01) ──
+    def _peer_call(self, fn):
+        try:
+            return fn()
+        except (PeerError, PresenceError, EmailVerifyError) as ex:
+            raise cherrypy.HTTPError(getattr(ex, "status", 400), str(ex))
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def presence_api(self, **_):
+        """The light at the top right. ``GET`` the state {state: online|passive|offline, label, color, mode: auto|manual}. ``POST {action}``: ``heartbeat`` {focused, idle_s} (the page sends one
+        every 30 s and on every focus change), ``cycle`` (a click on the light: red, yellow, green, automatic), ``set`` {mode: online|passive|offline|null}."""
+        def go():
+            if cherrypy.request.method == "GET":
+                return self.presence.status()
+            if cherrypy.request.method != "POST":
+                raise cherrypy.HTTPError(405, "GET or POST")
+            b = self._json_body()
+            b = b if isinstance(b, dict) else {}
+            a = b.get("action")
+            if a == "heartbeat":
+                return self.presence.heartbeat(b.get("focused"), b.get("idle_s", 0))
+            if a == "cycle":
+                return self.presence.cycle()
+            if a == "set":
+                return self.presence.set_manual(b.get("mode"))
+            raise cherrypy.HTTPError(400, "action: heartbeat, cycle or set")
+        return self._peer_call(go)
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def friends_api(self, **_):
+        """``GET`` the friend list ({me, friends[]}; each friend has state outgoing|incoming|friends|declined|removed, share, safety_code, unread, presence).
+        ``POST {action}``: ``add`` {email, orcid?, name?, address}, ``resend`` {id}, ``approve`` {id}, ``decline`` {id}, ``remove`` {id}, ``share`` {id, share}, ``contact`` {id} (what that friend lets
+        me see), ``presence`` {force?} (ask every friend's daemon now)."""
+        def go():
+            if cherrypy.request.method == "GET":
+                return self.peers.listing()
+            if cherrypy.request.method != "POST":
+                raise cherrypy.HTTPError(405, "GET or POST")
+            b = self._json_body()
+            if not isinstance(b, dict):
+                raise cherrypy.HTTPError(400, "an object is required")
+            a, i, P = b.get("action"), b.get("id"), self.peers
+            if a == "add":
+                return P.add(b.get("email"), b.get("orcid") or "", b.get("name") or "", b.get("address") or "")
+            if a == "presence":
+                return {"presence": P.poll_presence(force=b.get("force") is True), **P.listing()}
+            if a in ("resend", "approve", "decline", "remove", "share", "contact") and isinstance(i, str):
+                if a == "share":
+                    return P.set_share(i, b.get("share"))
+                return getattr(P, a)(i)
+            raise cherrypy.HTTPError(400, "action: add, resend, approve, decline, remove, share, contact or presence")
+        return self._peer_call(go)
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def chat_api(self, friend=None, since=0, read=None, **_):
+        """``GET ?friend=ID&since=N[&read=1]`` the messages after the first N (``read=1`` marks the incoming ones read). ``POST {friend, text}`` sends one (sealed end to end; queued if they are unreachable)."""
+        def go():
+            if cherrypy.request.method == "GET":
+                try:
+                    n = int(since)
+                except ValueError:
+                    n = 0
+                return self.peers.messages(friend or "", n, mark_read=read == "1")
+            if cherrypy.request.method == "POST":
+                b = self._json_body()
+                if isinstance(b, dict):
+                    return self.peers.send(b.get("friend") or "", b.get("text"))
+            raise cherrypy.HTTPError(405, "GET or POST")
+        return self._peer_call(go)
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def email_api(self, **_):
+        """``GET`` each profile email with its blue check (verified) and whether it is also on the ORCID record. ``POST {action: start, email, base?}`` mails a one-time link to that address;
+        ``{action: recheck}`` asks ORCID again. The link is never returned here: only the mailbox owner has it."""
+        def go():
+            if cherrypy.request.method == "GET":
+                return self.emailv.status()
+            if cherrypy.request.method == "POST":
+                b = self._json_body()
+                b = b if isinstance(b, dict) else {}
+                if b.get("action") == "start":
+                    base = b.get("base") or (self.settings.get().get("my_address") if self.settings else "") or cherrypy.request.base
+                    return self.emailv.start(b.get("email"), base)
+                if b.get("action") == "recheck":
+                    return self.emailv.recheck()
+            raise cherrypy.HTTPError(400, "action: start or recheck")
+        return self._peer_call(go)
+
+    @cherrypy.expose
+    def email_confirm(self, token=None, **_):
+        """The one-time link in the verification email. No session token: the link's own token is the credential."""
+        cherrypy.response.headers["Content-Type"] = "text/html; charset=utf-8"
+        cherrypy.response.headers["Cache-Control"] = "no-store"
+        cherrypy.response.headers["Referrer-Policy"] = "no-referrer"
+        try:
+            e = self.emailv.confirm(token)
+            msg, status = f"&#10003; {_html_escape(e)} is now a verified email in PTorrent. You can close this tab.", 200
+        except EmailVerifyError as ex:
+            msg, status = _html_escape(str(ex)), ex.status
+        cherrypy.response.status = status
+        return (f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PTorrent email</title>'
+                f'<body style="font:18px system-ui;background:#000080;color:#fff;display:grid;place-items:center;height:100vh;margin:0"><p style="max-width:30em;padding:1em">{msg}</p>').encode()
+
     @cherrypy.expose
     @cherrypy.tools.json_out()
     def seed_move(self, job=None, **_):
@@ -666,6 +777,31 @@ class Api:
         raise cherrypy.HTTPError(400, "unknown selfcheck kind")
 
 
+def _html_escape(t) -> str:
+    return str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+class PeerApi:
+    """``/peer/<call>``: what another researcher's daemon may ask this one. No session token (it is not the owner calling); every call except a friend request and its answer is signed with a key
+    pinned at approval (see peers.py). No CORS headers are ever sent: a web page cannot call this."""
+
+    def __init__(self, peers):
+        self.peers = peers
+
+    @cherrypy.expose
+    def default(self, name=None, *rest):
+        r = cherrypy.response
+        r.headers["Content-Type"] = "application/json"
+        r.headers["Cache-Control"] = "no-store"
+        if cherrypy.request.method != "POST" or rest or not name:
+            r.status = 405
+            return b'{"detail": "POST /peer/<call>"}'
+        raw = cherrypy.request.body.read(65537)
+        status, doc = self.peers.serve(name, dict(cherrypy.request.headers), raw)
+        r.status = status
+        return json.dumps(doc).encode()
+
+
 DEVICE_OPEN = ('/device_enroll', '/device_enroll_status')          # no session token: gated by their own credential (invite code / device credential)
 
 
@@ -687,6 +823,8 @@ def guard(token: str, own_origin: str, allowed=auth.DEFAULT_ALLOWED_ORIGINS, dev
             resp.status = 204
             req.handler = None
             return
+        if req.path_info.rstrip("/").endswith("/email_confirm") and req.method == "GET":     # the link in the mail: ITS ?token= is a one-time email token, not the session token (checked before the pop below)
+            return
         given = req.headers.get(auth.TOKEN_HEADER) or req.params.get("token")   # EventSource cannot send headers
         req.params.pop("token", None)
         if req.path_info.rstrip("/").endswith(DEVICE_OPEN) and req.method == "POST":
@@ -704,8 +842,9 @@ def guard(token: str, own_origin: str, allowed=auth.DEFAULT_ALLOWED_ORIGINS, dev
 class Root:
     """``/``: the static browser face, plus ``/api``."""
 
-    def __init__(self, api: Api):
+    def __init__(self, api: Api, peer=None):
         self.api = api
+        self.peer = peer
 
 
 def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, allowed=auth.DEFAULT_ALLOWED_ORIGINS,
@@ -742,7 +881,14 @@ def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, 
         ptask = cherrypy.process.plugins.BackgroundTask(refresher.interval, refresher.tick)
         cherrypy.engine.subscribe("start", ptask.start)
         cherrypy.engine.subscribe("stop", ptask.cancel)
-    api = Api(engine, Dispatcher(engine, load_schema()), Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), library, downloads, devices, totp, wizard, evaluation, SeedCrypt(downloads, engine), Settings(engine_dir), Introductions(engine_dir), refresher, SeedMover(downloads, engine, busy=lambda jid: bool(evaluation._running.get(jid))))
+    profile, orcid, settings, intros = Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), Settings(engine_dir), Introductions(engine_dir)
+    presence = Presence(settings)
+    emailv = EmailVerify(engine_dir, profile, intros, orcid)
+    peers = Peers(engine_dir, profile, presence, settings, verified_emails=lambda: [r["email"] for r in emailv.status()["emails"] if r["verified"]])
+    peers_task = cherrypy.process.plugins.BackgroundTask(30, peers.tick)         # retry queued chat messages and unanswered approvals; expire what waited 14 days
+    cherrypy.engine.subscribe("start", peers_task.start)
+    cherrypy.engine.subscribe("stop", peers_task.cancel)
+    api = Api(engine, Dispatcher(engine, load_schema()), profile, orcid, library, downloads, devices, totp, wizard, evaluation, SeedCrypt(downloads, engine), settings, intros, refresher, SeedMover(downloads, engine, busy=lambda jid: bool(evaluation._running.get(jid))), presence=presence, peers=peers, emailv=emailv)
     own = f"http://127.0.0.1:{port}"
     cherrypy.tools.ptorrent_guard = cherrypy.Tool("before_handler", guard(token, own, allowed, devices), priority=20)
     conf = {
@@ -751,7 +897,7 @@ def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, 
               "tools.response_headers.on": True, "tools.response_headers.headers": [("Cache-Control", "no-cache")]},   # the browser revalidates the page and scripts: a changed site is seen at once
         "/api": {"tools.staticdir.on": False, "tools.ptorrent_guard.on": True},
     }
-    app = cherrypy.tree.mount(Root(api), "/", conf)
+    app = cherrypy.tree.mount(Root(api, PeerApi(peers)), "/", conf)
     return engine, app
 
 

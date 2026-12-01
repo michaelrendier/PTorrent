@@ -610,3 +610,62 @@ def test_seed_move_endpoint(server, tmp_path):
     assert st == 409 and "none of this job's files" in json.loads(raw)["detail"]                              # nothing to move yet: a clear refusal, not an error page
     assert http(server, "/api/seed_move", {"job": "nope", "dest": "/tmp"})[0] == 404
     assert http(server, f"/api/seed_move?job={jid}", token=False)[0] in (401, 403)
+
+
+def test_presence_endpoint_heartbeat_and_light_click(server):
+    st, _, raw = http(server, "/api/presence_api"); assert st == 200 and json.loads(raw)["state"] == "offline"          # nothing open yet
+    st, _, raw = http(server, "/api/presence_api", {"action": "heartbeat", "focused": True, "idle_s": 0}); assert json.loads(raw)["color"] == "green"
+    st, _, raw = http(server, "/api/presence_api", {"action": "heartbeat", "focused": False, "idle_s": 0}); assert json.loads(raw)["label"] == "PASSIVE"
+    seen = [json.loads(http(server, "/api/presence_api", {"action": "cycle"})[2]) for _ in range(4)]
+    assert [x["label"] for x in seen] == ["OFFLINE", "PASSIVE", "ONLINE", "PASSIVE"] and seen[-1]["mode"] == "auto"      # red, yellow, green, then automatic (which is passive here)
+    assert http(server, "/api/presence_api", {"action": "heartbeat", "focused": "yes"})[0] == 400
+    assert http(server, "/api/presence_api", token=False)[0] == 401
+
+
+def test_peer_route_is_open_but_only_to_signed_calls_and_has_no_cors(server):
+    st, hd, raw = http(server, "/peer/presence", {}, token=False, headers={"Origin": "https://michaelrendier.github.io"})
+    assert st == 401 and json.loads(raw)["detail"] == "unsigned" and "Access-Control-Allow-Origin" not in hd           # a web page cannot call it
+    assert http(server, "/peer/nope", {}, token=False)[0] == 404
+    assert http(server, "/peer/presence", token=False, method="GET")[0] == 405
+    assert http(server, "/peer/request", {"v": 1}, token=False)[0] == 400
+    big = http(server, "/peer/message", {"x": "y" * 70000}, token=False)[0]
+    assert big in (413, 401)
+
+
+def test_friends_and_chat_endpoints_report_what_is_missing(server):
+    st, _, raw = http(server, "/api/friends_api"); me = json.loads(raw)["me"]
+    assert st == 200 and me["fingerprint"] and "problem" in me                                                         # no email / no address in a fresh profile: says so
+    st, _, raw = http(server, "/api/friends_api", {"action": "add", "email": "bob@lab.example.org", "address": "100.64.0.9"})
+    assert st == 409 and "profile" in json.loads(raw)["detail"]
+    assert http(server, "/api/friends_api", {"action": "approve", "id": "f-nope"})[0] == 404
+    assert http(server, "/api/friends_api", {"action": "dance"})[0] == 400
+    assert http(server, "/api/chat_api?friend=f-nope")[0] == 404
+    assert http(server, "/api/friends_api", token=False)[0] == 401
+
+
+def test_email_link_needs_no_session_token_but_its_own(server):
+    st, hd, raw = http(server, "/api/email_confirm?token=" + "x" * 43, token=False)
+    assert st == 410 and b"already used or has expired" in raw and "text/html" in hd["Content-Type"]
+    assert http(server, "/api/email_confirm?token=short", token=False)[0] == 400
+    assert http(server, "/api/email_api", token=False)[0] == 401                                                       # everything else still needs the token
+    st, _, raw = http(server, "/api/email_api", {"action": "start", "email": "nobody@example.org"})
+    assert st == 409 and "not in your profile" in json.loads(raw)["detail"]
+
+
+def test_signature_headers_are_read_whatever_their_capitalisation(tmp_path):
+    from ptorrentd.peers import Peers
+    from ptorrentd.presence import Presence
+    from ptorrentd.profile import Profile
+    from ptorrentd.settings import Settings
+    mk = lambda who: Peers(str(tmp_path / who), Profile(str(tmp_path / who)), Presence(Settings(str(tmp_path / who))), Settings(str(tmp_path / who)))
+    a, b = mk("a"), mk("b")
+    for p, who in ((a, "a"), (b, "b")):
+        Profile(str(tmp_path / who)).save({"name": who, "emails": [f"{who}@x.org"]}); Settings(str(tmp_path / who)).patch({"my_address": f"http://10.0.0.{1 if who == 'a' else 2}:8801"})
+    net = {"http://10.0.0.1:8801": a, "http://10.0.0.2:8801": b}
+    def t(url, headers, body, timeout):
+        base, _, name = url.rpartition("/peer/")
+        st, out = net[base].serve(name, {k.title().replace("Pt", "Pt"): v for k, v in headers.items()}, body)      # X-Pt-Key, as a real daemon sees it
+        return st, json.dumps(out).encode()
+    a.transport = b.transport = t
+    a.add("b@x.org", address="http://10.0.0.2:8801"); b.approve(Peers.fid_for("a@x.org"))
+    assert a._post("http://10.0.0.2:8801", "presence", {})["state"] in ("online", "passive", "offline")
