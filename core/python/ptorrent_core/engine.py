@@ -12,7 +12,7 @@ Design decisions locked in this session:
 from __future__ import annotations
 
 from .net import iri_to_uri as _iri_to_uri
-from .tap import TapAdapter as _TapAdapter
+from .tap import TapAdapter as _TapAdapter, TapCheckpoint as _TapCheckpoint
 import json
 import os
 import threading
@@ -327,6 +327,7 @@ class Engine:
         j.status, j.error, j.progress = "QUEUED", "", {}
         self.db.execute("DELETE FROM items WHERE job_id=?", (job_id,))
         self._drop_spool(job_id)                           # "fetch again" means from the start
+        self._drop_tap_checkpoint(job_id)
         self._persist_job(j)
         self._emit("JOB_REQUEUED", {"job_id": job_id, "was": was, "reason": (reason or "")[:200], "artifact": art}, job_id)
         return self._job_view(j)
@@ -437,6 +438,50 @@ class Engine:
             j.progress["artifact"] = art.file_hash
         self._drop_spool(j.id)                             # the artifact now holds everything the spool did
 
+    TAP_RESTART_WAIT_S = 10                                          # a sync TAP stream that broke restarts from zero after 10 s, then 20 s (tests set 0)
+
+    def _tap_ck_path(self, job_id: str) -> str:
+        return os.path.join(self.roots.tmp_root, f"{job_id}.tap.json")
+
+    def _drop_tap_checkpoint(self, job_id: str) -> None:
+        try:
+            os.remove(self._tap_ck_path(job_id))
+        except OSError:
+            pass
+
+    def _eval_tap(self, j: _Job, ev, adapter) -> dict:
+        """Run the evaluator over a TAP answer, tolerant of faults (see tap.py): async runs are checkpointed and resume; a sync run whose stream broke restarts from zero (up to 3 attempts)."""
+        ck = _TapCheckpoint(self._tap_ck_path(j.id), adapter.key)
+        adapter.ck = ck
+        resume = None
+        if adapter.mode == "async":
+            st = ck.load()
+            if st.get("rows_done") and st.get("tally"):
+                resume = {"count": st["rows_done"], "tally": st["tally"], "errors": st.get("errors"), "n_err": st.get("n_err")}
+            elif st.get("rows_done"):
+                ck.update(rows_done=0)                              # a checkpoint without its tally cannot be continued
+        def on_event(kind, payload):
+            self._emit(kind, {"job_id": j.id, **payload}, j.id)
+            if kind == "TAP_PHASE":
+                j.progress = {**(j.progress or {}), "tap_phase": payload["phase"], "waited_s": payload["waited_s"]}
+        def on_progress(n, t):
+            j.progress = {**(j.progress or {}), "row_count": n}
+            self._emit("EVALUATE", {"job_id": j.id, "rows": n, "sigma_half_frac": t["sigma_half_frac"]}, j.id)
+        cp = (lambda c, t, e, n: ck.update(rows_done=c, tally=t, errors=e, n_err=n)) if adapter.mode == "async" else None
+        attempts = 3 if adapter.mode == "sync" else 1
+        for attempt in range(attempts):
+            try:
+                return ev.run(adapter.rows(cancel=j.cancel, pause=j.pause, on_event=on_event), max_rows=adapter.max_rows, on_progress=on_progress, resume=resume, checkpoint=cp)
+            except PtError:
+                if not (adapter.stream_broke and attempt + 1 < attempts) or j.cancel.is_set():
+                    raise
+                adapter.restarts += 1                               # the partial tally is thrown away: nothing was recorded, so nothing is counted twice
+                adapter.rows_read, adapter.stream_broke, adapter.server_overflow = 0, False, False
+                wait = self.TAP_RESTART_WAIT_S * 2 ** attempt
+                self._emit("TAP_RESTART", {"job_id": j.id, "attempt": adapter.restarts, "wait_s": wait}, j.id)
+                j.cancel.wait(wait)
+        raise PtError(PtErr.E_IO, "unreachable")                    # pragma: no cover
+
     def _spool_path(self, job_id: str) -> str:
         return os.path.join(self.roots.tmp_root, f"{job_id}.spool.jsonl")
 
@@ -492,12 +537,13 @@ class Engine:
                 adapter = _TapAdapter(pf.source, allow_private=bool(j.trusted))
             progress = lambda n, t: self._emit("EVALUATE", {"job_id": j.id, "rows": n, "sigma_half_frac": t["sigma_half_frac"]}, j.id)
             if adapter is not None:                                 # in situ: rows stream from the service straight into the evaluator, nothing is stored
-                result = ev.run(adapter.rows(cancel=j.cancel, pause=j.pause), max_rows=adapter.max_rows, on_progress=progress)
+                result = self._eval_tap(j, ev, adapter)
                 if j.cancel.is_set():                               # aborted: no result is recorded (abort() already marked the job)
                     return
                 if adapter.rows_read == 0:
                     raise PtError(PtErr.E_NOTFOUND, "the query returned no rows, so there was nothing to evaluate: no result was recorded")
                 result["source"] = adapter.report()
+                self._drop_tap_checkpoint(j.id)                     # the result holds everything the checkpoint did
             else:
                 if pf.crawl or pf.source:
                     for res in crawler.run(j.id):

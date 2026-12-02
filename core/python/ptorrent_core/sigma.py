@@ -102,6 +102,11 @@ class SigmaTally:
             "∞": round(self.inf / n, 4),
         }
 
+    @classmethod
+    def from_dict(cls, d: dict) -> "SigmaTally":
+        """Restore a tally saved with to_dict (a resumed evaluation carries on from its checkpoint)."""
+        return cls(**{k: int(d.get(k, 0)) for k in ("undefined", "half", "one", "two", "inf")})
+
     def to_dict(self) -> dict:
         return {
             "undefined": self.undefined, "half": self.half, "one": self.one,

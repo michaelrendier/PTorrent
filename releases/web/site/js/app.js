@@ -32,6 +32,7 @@ function jobProgress(j) {
     const done = (p.studied || 0) + (p.skipped || 0);
     return { frac: total ? done / total : 0, text: `${done}/${total}  ✓${p.studied || 0}  ✗${p.skipped || 0}` };
   }
+  if (p.tap_phase && p.row_count == null && j.status === "RUNNING") return { frac: 0, text: `waiting for the TAP service: ${p.tap_phase}${p.waited_s ? ` (${Math.round(p.waited_s / 60)} min)` : ""}` };
   if (p.row_count != null) return { frac: j.status === "DONE" ? 1 : 0, text: `${p.row_count} rows` };
   if (j.error) return { frac: 0, text: j.error.replace(/^PRE-FLIGHT FAILED:\s*/, "").split("\n")[0].trim() };
   return { frac: j.status === "DONE" ? 1 : 0, text: j.status === "QUEUED" ? "Waiting…" : "" };

@@ -522,6 +522,6 @@ fields tied to ORCID; introductions outbox sent through PHP `mail()` -> sendmail
 
 ## tap_adql adapter: open items (2026-12-01)
 * The 2MASS "all-sky" file asks for `max_rows` 1,000,000 of a 470-million-source catalogue with no ordering or region: the service returns ITS first million (a subset, flagged TRUNCATED in the result), so the result must not be read as all-sky. A real all-sky evaluation needs the query split into sky regions (ra/dec bands, or HEALPix) with a result per region; not built.
-* A broken stream loses the run (rows already evaluated are not kept): a million-row answer over a flaky link, or a laptop that sleeps mid-stream, starts again from zero. Chunked queries (the item above) would also make a run resumable.
-* VOTable BINARY/BINARY2 answers are refused (ask for CSV); asynchronous TAP (`/async` jobs for long queries) is not implemented.
+* Sync mode still restarts from zero when its stream breaks (3 attempts): a repeated capped query is not reproducible, so rows cannot be skipped. Async mode resumes exactly (tap_mode auto = async above 100,000 rows). Chunked queries by sky region (the item above) would make even sync runs resumable.
+* VOTable BINARY/BINARY2 answers are refused (ask for CSV); a service that ignores MAXREC is cut off at max_rows by the adapter; services whose async jobs return their result at a different address than `/results/result` (a few do) are not handled.
 * The `σ_face_multiband` handler (J = 10^((K−J)/2.5)) and the file's `prediction` text are the existing evaluator and file contents; they were not examined or tested here.

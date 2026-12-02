@@ -139,11 +139,14 @@ class Evaluator:
         return self._result(tally, count, errors, t0)
 
     def run(self, rows: Iterable[dict], *, max_rows: int = 50_000,
-            on_progress=None) -> dict:
-        tally = _sigma.SigmaTally()
-        errors: list[str] = []
-        n_err = 0
-        count = 0
+            on_progress=None, resume: dict | None = None, checkpoint=None, checkpoint_every: int = 20_000) -> dict:
+        """Evaluate ``rows``. ``resume`` ({count, tally, errors, n_err}, as saved by ``checkpoint``) carries on a run that was interrupted: ``rows`` must then start AFTER the
+        ``count`` rows already evaluated. ``checkpoint(count, tally_dict, errors, n_err)`` is called every ``checkpoint_every`` rows so that state can be saved."""
+        resume = resume or {}
+        tally = _sigma.SigmaTally.from_dict(resume["tally"]) if resume.get("tally") else _sigma.SigmaTally()
+        errors: list[str] = list(resume.get("errors") or [])
+        n_err = int(resume.get("n_err") or 0)
+        count = int(resume.get("count") or 0)
         t0 = __import__("time").time()
         for row in rows:
             if count >= max_rows:
@@ -156,12 +159,13 @@ class Evaluator:
                 n_err += 1
                 if len(errors) < 20:                                 # keep the first 20 reasons; a million bad rows must not grow a list a million long
                     errors.append(f"row {count}: no j_ratio")
-                count += 1
-                continue
-            tally.add(_sigma.classify(j))
+            else:
+                tally.add(_sigma.classify(j))
             count += 1
             if on_progress and count % 500 == 0:
                 on_progress(count, tally.to_dict())
+            if checkpoint and count % checkpoint_every == 0:
+                checkpoint(count, tally.to_dict(), list(errors), n_err)
         out = self._result(tally, count, errors, t0)
         out["error_count"] = n_err                                   # rows that gave no J (the list above shows the first 20)
         return out

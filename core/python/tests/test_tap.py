@@ -1,6 +1,7 @@
 """The tap_adql adapter (ptorrent_core/tap.py): streaming, honest about truncation, safe, and wired into evaluation jobs. A local server plays the TAP service."""
 import http.server
 import json
+import os
 import threading
 import tracemalloc
 import urllib.parse
@@ -138,7 +139,7 @@ def test_service_error_binary_and_broken_stream_are_reported_not_hidden(svc):
     full = votable([(i, 1.0, 1.0, i, "x") for i in range(50)])
     s = svc((200, "application/x-votable+xml", full, len(full) // 2))
     ad = TapAdapter(src(s), allow_private=True)
-    with pytest.raises(PtError, match=r"broke after \d+ rows.*Nothing was recorded"):
+    with pytest.raises(PtError, match=r"broke after \d+ rows.*Rows cannot be skipped"):
         list(ad.rows())
 
 
@@ -166,6 +167,7 @@ DOC = {"ptorrent_version": "1.0", "type": "evaluation", "name": "2MASS slice", "
 @pytest.fixture
 def eng(tmp_path):
     e = Engine(str(tmp_path / "eng"))
+    e.TAP_RESTART_WAIT_S = 0
     yield e
     e.close()
 
@@ -209,3 +211,237 @@ def test_rows_without_a_value_are_counted_not_listed_forever(eng, svc):
     j = run_job(eng, src(svc((200, "application/x-votable+xml", votable(rows))), max_rows=500))
     art = json.loads(eng.artifacts.bytes_for(j.progress["artifact"]))
     assert art["error_count"] == 100 and len(art["errors"]) == 20 and art["row_count"] == 110
+
+
+# ═══ asynchronous mode and fault tolerance ═══════════════════════════════════════════════════════════════
+import time as _time
+
+from ptorrent_core import tap as tapmod
+from ptorrent_core.tap import TapCheckpoint, query_key
+
+REAL_SLEEP = _time.sleep
+
+
+def csv_body(n):
+    return "ra,j_m,k_m\n" + "".join(f"{i},{14.0 + (i % 5) * 0.3},13.0\n" for i in range(n))
+
+
+class UWS:
+    """A scriptable asynchronous TAP service (UWS). ``result_plan``: one entry per read of the result: None = all of it, an int = cut after that many bytes (a broken stream), '404' = gone."""
+    def __init__(self, n=300, phases=("QUEUED", "EXECUTING", "COMPLETED"), result_plan=(None,), error_text="", location=None, gone=False):
+        self.n, self.phases, self.result_plan, self.error_text, self.location, self.gone = n, list(phases), list(result_plan), error_text, location, gone
+        self.log, self.jobs_created, self.phase_polls, self.body = [], 0, 0, csv_body(n).encode()
+        outer = self
+        class H(http.server.BaseHTTPRequestHandler):
+            def _send(self, code, payload=b"", ctype="text/plain", extra=None, promise=None):
+                self.send_response(code); self.send_header("Content-Type", ctype)
+                for k, v in (extra or {}).items(): self.send_header(k, v)
+                self.send_header("Content-Length", str(len(payload) if promise is None else promise)); self.end_headers(); self.wfile.write(payload); self.wfile.flush()
+            def _form(self):
+                return urllib.parse.parse_qs(self.rfile.read(int(self.headers.get("Content-Length", 0))).decode())
+            def do_POST(self):
+                form = self._form(); outer.log.append(("POST", self.path, {k: v[0] for k, v in form.items()}))
+                if self.path == "/TAP/async":
+                    outer.jobs_created += 1
+                    self._send(303, extra={"Location": outer.location or f"http://127.0.0.1:{outer.srv.server_port}/TAP/async/J{outer.jobs_created}"})
+                else:
+                    self._send(303, extra={"Location": f"http://127.0.0.1:{outer.srv.server_port}{self.path}"})
+            def do_GET(self):
+                outer.log.append(("GET", self.path, {}))
+                if self.path.endswith("/phase"):
+                    outer.phase_polls += 1
+                    if outer.gone: return self._send(404, b"no such job")
+                    ph = outer.phases.pop(0) if len(outer.phases) > 1 else outer.phases[0]
+                    return self._send(200, ph.encode())
+                if self.path.endswith("/error"):
+                    return self._send(200, outer.error_text.encode())
+                if self.path.endswith("/results/result"):
+                    step = outer.result_plan.pop(0) if len(outer.result_plan) > 1 else outer.result_plan[0]
+                    if step == "404": return self._send(404, b"gone")
+                    if step is None: return self._send(200, outer.body, "text/csv")
+                    return self._send(200, outer.body[:step], "text/csv", promise=len(outer.body))      # promises all, sends part: a broken stream
+                self._send(404, b"?")
+            def log_message(self, *a): pass
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.srv.server_port}/TAP"
+    def close(self): self.srv.shutdown()
+    def paths(self): return [(m, p) for m, p, _ in self.log]
+
+
+@pytest.fixture
+def uws():
+    made = []
+    def make(**kw):
+        u = UWS(**kw); made.append(u); return u
+    yield make
+    for u in made: u.close()
+
+
+@pytest.fixture
+def fast(monkeypatch):
+    monkeypatch.setattr(tapmod.time, "sleep", lambda s: REAL_SLEEP(0.005))
+    monkeypatch.setattr(tapmod, "STREAM_RETRY_WAITS", (0, 0, 0))
+
+
+def asrc(u, **kw):
+    return {"mode": "tap_adql", "endpoint": u.url, "query": "SELECT ra, j_m, k_m FROM t", "max_rows": 200_000, "format": "csv", **kw}
+
+
+def test_tap_mode_choice_and_validation(svc):
+    s = svc((200, "text/csv", "a\n1\n"))
+    assert TapAdapter(src(s, max_rows=100_000), allow_private=True).mode == "sync"
+    assert TapAdapter(src(s, max_rows=100_001), allow_private=True).mode == "async"
+    assert TapAdapter(src(s, tap_mode="async"), allow_private=True).mode == "async"
+    assert TapAdapter(src(s, tap_mode="sync", max_rows=5_000_000), allow_private=True).mode == "sync"
+    for bad in ({"tap_mode": "fast"}, {"async_wait_s": 0}, {"async_wait_s": 10**9}):
+        with pytest.raises(PtError):
+            TapAdapter(src(s, **bad), allow_private=True)
+
+
+def test_async_job_is_submitted_started_polled_read_and_deleted(uws, tmp_path, fast):
+    u = uws(n=300)
+    ck = TapCheckpoint(str(tmp_path / "j.tap.json"), "k")
+    ad = TapAdapter(asrc(u), allow_private=True, checkpoint=ck); ad.key = "k"; ck.key = "k"
+    events = []
+    got = list(ad.rows(on_event=lambda k, p: events.append((k, p))))
+    assert len(got) == 300 and got[0]["ra"] == 0.0 and got[-1]["ra"] == 299.0
+    p = u.paths()
+    assert p[0] == ("POST", "/TAP/async") and u.log[0][2]["PHASE"] == "RUN" and u.log[0][2]["MAXREC"] == "200000" and u.log[0][2]["QUERY"].startswith("SELECT")
+    assert [x for x in p if x[1].endswith("/phase")].count(("GET", "/TAP/async/J1/phase")) == 3                       # QUEUED, EXECUTING, COMPLETED
+    assert ("GET", "/TAP/async/J1/results/result") in p and p[-1] == ("POST", "/TAP/async/J1") and u.log[-1][2] == {"ACTION": "DELETE"}   # and the service's storage is freed
+    assert [e[0] for e in events][:1] == ["TAP_SUBMITTED"] and [e[1]["phase"] for e in events if e[0] == "TAP_PHASE"] == ["QUEUED", "EXECUTING", "COMPLETED"]
+    assert ad.report()["tap_mode"] == "async" and ad.report()["rows_read"] == 300 and u.jobs_created == 1
+
+
+def test_a_broken_result_stream_is_read_again_and_rows_are_skipped_exactly(uws, tmp_path, fast):
+    u = uws(n=2000, result_plan=(15000, None))                                                                        # first read breaks, the second is whole
+    ad = TapAdapter(asrc(u), allow_private=True, checkpoint=TapCheckpoint(str(tmp_path / "j.tap.json"), "k"), retry_waits=(0, 0))
+    events = []
+    got = [r["ra"] for r in ad.rows(on_event=lambda k, p: events.append(k))]
+    assert got == [float(i) for i in range(2000)]                                                                     # every row once, in order: none lost, none doubled
+    assert ad.stream_retries == 1 and "TAP_RETRY" in events and u.jobs_created == 1                                   # the SAME job: the service did not compute again
+
+
+def test_when_rereads_run_out_the_remote_job_and_checkpoint_are_kept(uws, tmp_path, fast):
+    u = uws(n=2000, result_plan=(15000,))
+    ck = TapCheckpoint(str(tmp_path / "j.tap.json"), "k")
+    ad = TapAdapter(asrc(u), allow_private=True, checkpoint=ck, retry_waits=(0,))
+    with pytest.raises(PtError, match=r"carry on from row"):
+        list(ad.rows())
+    assert ck.load()["remote_job"].endswith("/J1") and not any(m == "POST" and p == "/TAP/async/J1" for m, p in u.paths())   # not deleted: a restart re-attaches
+
+
+def test_a_stale_or_foreign_checkpoint_is_ignored(tmp_path):
+    a = TapCheckpoint(str(tmp_path / "x.json"), query_key("http://h/TAP", "SELECT 1", 10, "csv"))
+    a.update(remote_job="http://h/TAP/async/J1", rows_done=5)
+    assert TapCheckpoint(str(tmp_path / "x.json"), query_key("http://h/TAP", "SELECT 2", 10, "csv")).load() == {}      # the query was edited: start fresh
+    assert a.load()["rows_done"] == 5
+    open(tmp_path / "x.json", "w").write("{not json")
+    assert a.load() == {}
+
+
+def test_the_service_reporting_an_error_is_shown_and_the_checkpoint_dropped(uws, tmp_path, fast):
+    u = uws(phases=("QUEUED", "ERROR"), error_text="Syntax error near 'FORM'")
+    ck = TapCheckpoint(str(tmp_path / "j.tap.json"), "k")
+    ad = TapAdapter(asrc(u), allow_private=True, checkpoint=ck); ad.key = ck.key = "k"
+    with pytest.raises(PtError, match="Syntax error near 'FORM'"):
+        list(ad.rows())
+    assert ck.load() == {}
+
+
+def test_a_job_the_service_has_expired_is_reported_and_not_faked(uws, tmp_path, fast):
+    u = uws(gone=True)
+    ck = TapCheckpoint(str(tmp_path / "j.tap.json"), "k")
+    ad = TapAdapter(asrc(u), allow_private=True, checkpoint=ck); ad.key = ck.key = "k"
+    ck.update(remote_job=u.url + "/async/J1", rows_done=40000)
+    with pytest.raises(PtError, match="no longer has this asynchronous job"):
+        list(ad.rows())
+    assert ck.load() == {} and u.jobs_created == 0                                                                    # it did NOT quietly submit a new query on top of 40 000 old rows
+    u2 = uws(n=50, result_plan=("404",))
+    ck2 = TapCheckpoint(str(tmp_path / "k.tap.json"), "k"); ad2 = TapAdapter(asrc(u2), allow_private=True, checkpoint=ck2); ck2.key = ad2.key = "k"
+    with pytest.raises(PtError, match="no longer has the result"):
+        list(ad2.rows())
+
+
+def test_a_job_address_on_another_host_is_refused(uws, fast):
+    u = uws(location="http://evil.example/TAP/async/J9")
+    with pytest.raises(PtError, match="another host"):
+        list(TapAdapter(asrc(u), allow_private=True).rows())
+
+
+def test_waiting_forever_stops_with_the_job_kept(uws, tmp_path, fast):
+    u = uws(phases=("EXECUTING",))
+    ck = TapCheckpoint(str(tmp_path / "j.tap.json"), "k")
+    ad = TapAdapter(asrc(u, async_wait_s=1), allow_private=True, checkpoint=ck, poll_s=0.4, max_poll_s=0.4); ad.key = ck.key = "k"
+    with pytest.raises(PtError, match=r"still EXECUTING.*kept"):
+        list(ad.rows())
+    assert ck.load()["remote_job"].endswith("/J1")
+
+
+# ── in a job: resume across a restart, sync restart from zero, abort ──
+def tally_of(eng, j):
+    return json.loads(eng.artifacts.bytes_for(j.progress["artifact"]))
+
+
+def test_an_async_job_resumes_from_its_checkpoint_after_a_failure_and_gets_the_same_answer(tmp_path, uws, fast, monkeypatch):
+    n = 45_000
+    monkeypatch.setattr(tapmod, "STREAM_RETRY_WAITS", ())                                                            # no re-reads: the first break stops the run
+    u = uws(n=n, result_plan=(int(len(csv_body(n)) * 0.7),))                                                          # every read breaks at 70 %
+    e1 = Engine(str(tmp_path / "e1")); e1.TAP_RESTART_WAIT_S = 0
+    try:
+        jid = e1.add({**DOC, "source": asrc(u)})["job_id"]
+        e1.start(jid); j = e1._jobs[jid]; j.future.result(timeout=60)
+        assert j.status == "ERROR" and "carry on from row" in j.error
+        st = json.load(open(e1._tap_ck_path(jid)))
+        assert st["rows_done"] == 20_000 and st["remote_job"].endswith("/J1") and st["tally"]["total"] == 20_000        # checkpointed at 20 000 rows with the tally so far
+        u.result_plan[:] = [None]                                                                                       # the link is back
+        e1.start(jid); j.future.result(timeout=60)
+        j = e1._jobs[jid]; j.future.result(timeout=60)
+        assert j.status == "DONE" and u.jobs_created == 1                                                              # re-attached: the service did not compute the query again
+        r = tally_of(e1, j)
+        assert r["row_count"] == n and r["source"]["resumed_from_row"] == 20_000 and r["source"]["rows_read"] == n
+        assert not os.path.exists(e1._tap_ck_path(jid)) and u.log[-1][2] == {"ACTION": "DELETE"}                      # checkpoint dropped, remote job deleted
+    finally:
+        e1.close()
+    clean = uws(n=n)                                                                                                    # the same query with no faults at all
+    e2 = Engine(str(tmp_path / "e2"))
+    try:
+        j2 = run_job(e2, asrc(clean))
+        assert tally_of(e2, j2)["tally"] == r["tally"] and tally_of(e2, j2)["row_count"] == n                           # identical tally: nothing lost, nothing counted twice
+    finally:
+        e2.close()
+
+
+def test_a_sync_job_whose_stream_broke_restarts_from_zero_and_counts_nothing_twice(eng, svc):
+    rows = [(10.0 + i, 14.0 + (i % 5) * 0.1, 13.0, i, "s") for i in range(400)]
+    full = votable(rows)
+    s = svc((200, "application/x-votable+xml", full, len(full) // 2), (200, "application/x-votable+xml", full))      # first attempt breaks half way, the second is whole
+    j = run_job(eng, src(s, max_rows=1000))
+    assert j.status == "DONE" and len(s.requests) == 2
+    r = json.loads(eng.artifacts.bytes_for(j.progress["artifact"]))
+    assert r["row_count"] == 400 and r["tally"]["total"] == 400 and r["source"]["restarts"] == 1                       # 400, not 400 + the rows of the broken attempt
+
+
+def test_aborting_an_async_job_deletes_the_remote_job_and_records_nothing(eng, tmp_path, uws, monkeypatch):
+    monkeypatch.setattr(tapmod.time, "sleep", lambda s: REAL_SLEEP(0.01))
+    u = uws(phases=("EXECUTING",))
+    jid = eng.add({**DOC, "source": asrc(u)})["job_id"]
+    eng.start(jid); j = eng._jobs[jid]
+    for _ in range(300):
+        if u.phase_polls >= 3: break
+        REAL_SLEEP(0.01)
+    assert u.phase_polls >= 3 and (j.progress or {}).get("tap_phase") == "EXECUTING"                                  # the page can show what the service is doing
+    eng.abort(jid); j.future.result(timeout=30)
+    assert j.status == "ERROR" and not (j.progress or {}).get("artifact")
+    assert u.log[-1][2] == {"ACTION": "DELETE"} and not os.path.exists(eng._tap_ck_path(jid))
+
+
+def test_a_truncated_csv_answer_is_never_taken_for_a_complete_one(svc):
+    """http.client reports a short fixed-length body as a clean end; the adapter compares with Content-Length, or a cut CSV would be 'complete' with fewer rows."""
+    body = "a\n" + "".join(f"{i}\n" for i in range(500))
+    s = svc((200, "text/csv", body, len(body) // 2))
+    ad = TapAdapter(src(s, format="csv", max_rows=1000), allow_private=True)
+    with pytest.raises(PtError, match="broke after"):
+        list(ad.rows())
+    assert ad.stream_broke is True
