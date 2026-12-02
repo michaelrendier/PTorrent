@@ -16,6 +16,7 @@ import urllib.parse
 from dataclasses import dataclass, field
 
 from . import resolve as _resolve
+from .ptfile import normalise_crawl
 from .net import HostQueue, HttpClient, NetError, NetworkGate, RobotsCache
 
 
@@ -63,7 +64,7 @@ def _robots_ua(politeness: dict) -> str:
 class Crawler:
     def __init__(self, pf, *, db, event, cancel, pause, trusted: bool):
         self.pf = pf
-        self.spec = pf.crawl
+        self.spec = pf.crawl or normalise_crawl(None)      # no crawl section (an evaluation job with a source): the defaults, not a KeyError
         self.db = db
         self.event = event            # event(kind, payload)
         self.cancel = cancel          # threading.Event

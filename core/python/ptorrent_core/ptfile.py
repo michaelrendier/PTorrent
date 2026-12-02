@@ -165,6 +165,20 @@ def _need(obj: dict, key: str, kind=str):
     return v
 
 
+def normalise_crawl(craw: dict | None) -> dict:
+    """A crawl block with every default filled in. A file with no ``crawl`` section (an evaluation job that names a ``source``) still gets one when the crawler is built:
+    politeness is the set of rules that keeps a crawler from hammering a site (delay between requests, how many at once, robots.txt, back-off), and having none is not a reason to fail."""
+    craw = craw or {}
+    return {
+        "seeds": list(craw.get("seeds", [])),
+        "resolution": craw.get("resolution", ["declared_api", "known_api", "sitemap", "feed", "html"]),
+        "scope": _merge(_DEFAULT_CRAWL_SCOPE, craw.get("scope")),
+        "politeness": _merge(_DEFAULT_CRAWL_POLITENESS, craw.get("politeness")),
+        "http": _merge(_DEFAULT_CRAWL_HTTP, craw.get("http")),
+        "extract": _merge(_DEFAULT_EXTRACT, craw.get("extract")),
+    }
+
+
 def parse(text: str) -> PtFile:
     try:
         obj = json.loads(text)
@@ -207,15 +221,7 @@ def parse(text: str) -> PtFile:
     # normalise the crawl block against defaults
     craw = obj.get("crawl", {})
     if craw or jtype in (JobType.CORPUS, JobType.DATASET, JobType.TRANSFER):
-        pf.crawl = {
-            "seeds": list(craw.get("seeds", [])),
-            "resolution": craw.get("resolution",
-                                   ["declared_api", "known_api", "sitemap", "feed", "html"]),
-            "scope": _merge(_DEFAULT_CRAWL_SCOPE, craw.get("scope")),
-            "politeness": _merge(_DEFAULT_CRAWL_POLITENESS, craw.get("politeness")),
-            "http": _merge(_DEFAULT_CRAWL_HTTP, craw.get("http")),
-            "extract": _merge(_DEFAULT_EXTRACT, craw.get("extract")),
-        }
+        pf.crawl = normalise_crawl(craw)
 
     _validate(pf)
     return pf

@@ -482,6 +482,10 @@ class Engine:
             self.custody.commit()
         else:
             rows: list[dict] = []
+            if pf.source and not pf.crawl_seeds():                  # nothing to read: say so, do not "finish" having evaluated zero rows
+                mode = (pf.source or {}).get("mode", "?") if isinstance(pf.source, dict) else "?"
+                raise PtError(PtErr.E_UNSUPPORTED, f"this job reads its data from a source (mode '{mode}') and no adapter for that mode is built yet, so there is nothing to evaluate: "
+                                                   f"it was NOT run, and no result was recorded. Add crawl seeds, or wait for the {mode} adapter")
             if pf.crawl or pf.source:
                 for res in crawler.run(j.id):
                     if res.rows:
