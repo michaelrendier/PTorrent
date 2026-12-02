@@ -11,6 +11,7 @@ Design decisions locked in this session:
 """
 from __future__ import annotations
 
+from .net import iri_to_uri as _iri_to_uri
 import json
 import os
 import threading
@@ -702,7 +703,7 @@ class Engine:
             url = e.get("dataset_url") or (e.get("dumps") or [{}])[0].get("url", "")
             if url:
                 try:
-                    req = urllib.request.Request(url, method="HEAD",
+                    req = urllib.request.Request(_iri_to_uri(url), method="HEAD",
                                                  headers={"User-Agent": "PtorrentBot/1.0"})
                     with urllib.request.urlopen(req, timeout=8) as r:
                         status = "LIVE" if r.status < 400 else "STALE"

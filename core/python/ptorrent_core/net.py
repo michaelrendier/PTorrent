@@ -88,7 +88,7 @@ class RobotsCache:
         rp.set_url(host_key + "/robots.txt")
         reachable = True
         try:
-            req = urllib.request.Request(host_key + "/robots.txt",
+            req = urllib.request.Request(iri_to_uri(host_key) + "/robots.txt",
                                          headers={"User-Agent": self.ua})
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 body = r.read(512_000).decode("utf-8", "replace")
@@ -234,6 +234,23 @@ class HostQueue:
 
 # ── HTTP client ────────────────────────────────────────────────────────────
 
+def iri_to_uri(url: str) -> str:
+    """The ASCII form of a web address, as HTTP requires. A page title such as ``Wacław_Sierpiński`` is a legal address for a person and for a browser, but ``urllib`` writes the request line
+    in ASCII and raised UnicodeEncodeError on the "ł" (2026-12-01, Prime Directive III part 4). Non-ASCII characters in the path, query and fragment are percent-encoded (UTF-8); anything
+    already percent-encoded is left alone; a non-ASCII host name becomes IDNA (punycode). An address that is already ASCII is returned unchanged."""
+    if url.isascii():
+        return url
+    u = urllib.parse.urlsplit(url)
+    host = u.hostname or ""
+    try:
+        host_ascii = host.encode("idna").decode("ascii") if not host.isascii() else host
+    except UnicodeError:
+        host_ascii = host
+    netloc = u.netloc.replace(host, host_ascii, 1) if host else u.netloc
+    q = lambda part: urllib.parse.quote(part, safe="%/:@!$&'()*+,;=-._~")
+    return urllib.parse.urlunsplit((u.scheme, netloc, q(u.path), urllib.parse.quote(u.query, safe="%/:@!$&'()*+,;=?-._~"), q(u.fragment)))
+
+
 @dataclass
 class HttpResponse:
     url: str
@@ -294,7 +311,7 @@ class HttpClient:
     def get(self, url: str, accept: list[str] | None = None,
             extra_headers: dict | None = None) -> HttpResponse:
         headers = self._headers(url, accept or [], extra_headers)
-        req = urllib.request.Request(url, headers=headers)
+        req = urllib.request.Request(iri_to_uri(url), headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 raw = r.read(self.max_bytes + 1)

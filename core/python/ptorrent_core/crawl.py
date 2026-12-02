@@ -163,6 +163,13 @@ class Crawler:
                             on_unreachable=self.on_unreachable, extract=self.spec["extract"],
                             source=self.pf.source, api=self.pf.phonebook.get("api"))
                     break
+                except (UnicodeError, ValueError) as e:       # an address or answer that cannot be handled is the same every time: no retries, this page is marked ERROR and the job goes on
+                    it.status = ItemState.ERROR
+                    it.detail = f"cannot request: {type(e).__name__}: {e}"[:200]
+                    self._persist(job_id, it)
+                    self.event("ITEM_ERROR", {"idx": it.idx, "detail": it.detail})
+                    res = None
+                    break
                 except (NetError, http.client.HTTPException, OSError) as e:       # IncompleteRead, resets, timeouts: this page is retried, then marked ERROR; the job goes on
                     attempt += 1
                     if attempt > self._backoff.get("give_up_after", 5):

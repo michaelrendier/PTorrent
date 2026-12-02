@@ -45,6 +45,25 @@ def test_incomplete_read_marks_that_item_error_and_the_crawl_continues(eng, monk
     assert rows[1]["status"] == "OK" and rows[2]["status"] == "OK"
 
 
+def test_a_page_that_cannot_be_requested_is_skipped_at_once_and_the_crawl_continues(eng, monkeypatch):
+    """2026-12-01: a UnicodeEncodeError ('ń' in an address) was not a network error, so it escaped and stopped Prime Directive III part 4 with 1,495 pages left."""
+    calls = []
+    def fake_resolve(url, **kw):
+        calls.append(url)
+        if "page0" in url:
+            "Śleszyński".encode("ascii")                                                         # raises UnicodeEncodeError, as the request line did
+        return R()
+    monkeypatch.setattr(crawl._resolve, "resolve", fake_resolve)
+    monkeypatch.setattr(crawl.time, "sleep", lambda s: None)
+    pf = ptfile.parse(__import__("json").dumps(DOC))
+    c = Crawler(pf, db=eng.db, event=lambda k, p: None, cancel=threading.Event(), pause=threading.Event(), trusted=True)
+    c.gate = type("Gate", (), {"wait": lambda self, cancel=None: None})()
+    results = list(c.run("jx"))
+    assert len(results) == 2 and sum("page0" in u for u in calls) == 1                           # not retried: it would fail the same way every time
+    rows = {r["idx"]: r for r in eng.db.query("SELECT idx,status,detail FROM items WHERE job_id='jx'")}
+    assert rows[0]["status"] == "ERROR" and "UnicodeEncodeError" in rows[0]["detail"] and rows[1]["status"] == rows[2]["status"] == "OK"
+
+
 def test_two_jobs_on_one_host_share_its_delay():
     net.reset_shared_host_state()
     a, b = net.HostQueue(default_delay_s=0.3, jitter=False), net.HostQueue(default_delay_s=0.3, jitter=False)
