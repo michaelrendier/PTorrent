@@ -518,3 +518,10 @@ fields tied to ORCID; introductions outbox sent through PHP `mail()` -> sendmail
 * No forward secrecy in chat (long-lived keys); chat history is plain text on each daemon's disk. A group chat and file sending were not asked for.
 * ORCID cross-check needs the iD signed in; ORCID lists only public emails.
 * No invitation-by-email for someone without an address yet: the friend's daemon address must be known.
+
+
+## tap_adql adapter: open items (2026-12-01)
+* The 2MASS "all-sky" file asks for `max_rows` 1,000,000 of a 470-million-source catalogue with no ordering or region: the service returns ITS first million (a subset, flagged TRUNCATED in the result), so the result must not be read as all-sky. A real all-sky evaluation needs the query split into sky regions (ra/dec bands, or HEALPix) with a result per region; not built.
+* A broken stream loses the run (rows already evaluated are not kept): a million-row answer over a flaky link, or a laptop that sleeps mid-stream, starts again from zero. Chunked queries (the item above) would also make a run resumable.
+* VOTable BINARY/BINARY2 answers are refused (ask for CSV); asynchronous TAP (`/async` jobs for long queries) is not implemented.
+* The `σ_face_multiband` handler (J = 10^((K−J)/2.5)) and the file's `prediction` text are the existing evaluator and file contents; they were not examined or tested here.

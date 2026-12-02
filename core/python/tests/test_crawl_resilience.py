@@ -92,15 +92,14 @@ def test_the_slowest_wish_for_a_host_wins():
 
 
 def test_an_evaluation_job_with_a_source_and_no_crawl_section_does_not_raise_keyerror_and_is_not_faked(eng):
-    """2026-12-01: the 2MASS all-sky job (type evaluation, source mode tap_adql, no crawl block) died with KeyError: 'politeness' when started. Politeness now has defaults; and because no tap_adql
-    adapter exists, the job says so and records NO result, instead of 'finishing' on zero rows."""
+    """2026-12-01: the 2MASS all-sky job (type evaluation, source mode tap_adql, no crawl block) died with KeyError: 'politeness' when started. Politeness now has defaults; and because no adapter exists for this source mode (tap_adql now has one: test_tap.py), the job says so and records NO result, instead of 'finishing' on zero rows."""
     doc = {"ptorrent_version": "1.0", "type": "evaluation", "name": "All-sky", "requires_bin": "monad_physics.bin", "output": "allsky.peval", "primary_tags": ["2MASS"], "color": "orange",
-           "description": "t", "source": {"mode": "tap_adql", "endpoint": "https://irsa.example/tap", "query": "SELECT 1"}, "evaluation": {"fn": "sigma_face_multiband", "bin_hash": ""}}
+           "description": "t", "source": {"mode": "hdf5", "path": "https://data.example/cube.h5"}, "evaluation": {"fn": "sigma_face_multiband", "bin_hash": ""}}
     jid = eng.add(doc)["job_id"]
     eng.start(jid)
     j = eng._jobs[jid]
     j.future.result(timeout=20)
-    assert j.status == "ERROR" and "KeyError" not in (j.error or "") and "tap_adql" in j.error and "NOT run" in j.error
+    assert j.status == "ERROR" and "KeyError" not in (j.error or "") and "hdf5" in j.error and "NOT run" in j.error
     from ptorrent_core.ptfile import normalise_crawl
     p = normalise_crawl(None)["politeness"]
     assert p["respect_robots"] is True and p["default_delay_s"] > 0                              # the defaults are the polite ones

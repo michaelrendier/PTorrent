@@ -12,6 +12,7 @@ Design decisions locked in this session:
 from __future__ import annotations
 
 from .net import iri_to_uri as _iri_to_uri
+from .tap import TapAdapter as _TapAdapter
 import json
 import os
 import threading
@@ -482,18 +483,27 @@ class Engine:
             self.custody.commit()
         else:
             rows: list[dict] = []
-            if pf.source and not pf.crawl_seeds():                  # nothing to read: say so, do not "finish" having evaluated zero rows
-                mode = (pf.source or {}).get("mode", "?") if isinstance(pf.source, dict) else "?"
-                raise PtError(PtErr.E_UNSUPPORTED, f"this job reads its data from a source (mode '{mode}') and no adapter for that mode is built yet, so there is nothing to evaluate: "
-                                                   f"it was NOT run, and no result was recorded. Add crawl seeds, or wait for the {mode} adapter")
-            if pf.crawl or pf.source:
-                for res in crawler.run(j.id):
-                    if res.rows:
-                        rows.extend(res.rows)
-            result = ev.run(iter(rows or []),
-                            on_progress=lambda n, t: self._emit(
-                                "EVALUATE", {"job_id": j.id, "rows": n,
-                                             "sigma_half_frac": t["sigma_half_frac"]}, j.id))
+            adapter = None
+            if pf.source and not pf.crawl_seeds():
+                mode = pf.source.get("mode", "?") if isinstance(pf.source, dict) else "?"
+                if mode != "tap_adql":                              # nothing to read: say so, do not "finish" having evaluated zero rows
+                    raise PtError(PtErr.E_UNSUPPORTED, f"this job reads its data from a source (mode '{mode}') and no adapter for that mode is built yet, so there is nothing to evaluate: "
+                                                       f"it was NOT run, and no result was recorded. Add crawl seeds, or wait for the {mode} adapter")
+                adapter = _TapAdapter(pf.source, allow_private=bool(j.trusted))
+            progress = lambda n, t: self._emit("EVALUATE", {"job_id": j.id, "rows": n, "sigma_half_frac": t["sigma_half_frac"]}, j.id)
+            if adapter is not None:                                 # in situ: rows stream from the service straight into the evaluator, nothing is stored
+                result = ev.run(adapter.rows(cancel=j.cancel, pause=j.pause), max_rows=adapter.max_rows, on_progress=progress)
+                if j.cancel.is_set():                               # aborted: no result is recorded (abort() already marked the job)
+                    return
+                if adapter.rows_read == 0:
+                    raise PtError(PtErr.E_NOTFOUND, "the query returned no rows, so there was nothing to evaluate: no result was recorded")
+                result["source"] = adapter.report()
+            else:
+                if pf.crawl or pf.source:
+                    for res in crawler.run(j.id):
+                        if res.rows:
+                            rows.extend(res.rows)
+                result = ev.run(iter(rows or []), on_progress=progress)
         blob = json.dumps(result, ensure_ascii=False, indent=2).encode("utf-8")
         art = self.artifacts.acquire(
             blob, kind="peval", job_id=j.id, producer_orcid=self.identity.peer_id(),

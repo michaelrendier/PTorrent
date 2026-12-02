@@ -142,6 +142,7 @@ class Evaluator:
             on_progress=None) -> dict:
         tally = _sigma.SigmaTally()
         errors: list[str] = []
+        n_err = 0
         count = 0
         t0 = __import__("time").time()
         for row in rows:
@@ -152,14 +153,18 @@ class Evaluator:
             except PtError:
                 raise
             if j is None:
-                errors.append(f"row {count}: no j_ratio")
+                n_err += 1
+                if len(errors) < 20:                                 # keep the first 20 reasons; a million bad rows must not grow a list a million long
+                    errors.append(f"row {count}: no j_ratio")
                 count += 1
                 continue
             tally.add(_sigma.classify(j))
             count += 1
             if on_progress and count % 500 == 0:
                 on_progress(count, tally.to_dict())
-        return self._result(tally, count, errors, t0)
+        out = self._result(tally, count, errors, t0)
+        out["error_count"] = n_err                                   # rows that gave no J (the list above shows the first 20)
+        return out
 
     def _result(self, tally, count, errors, t0) -> dict:
         return {
