@@ -95,7 +95,7 @@ a { color: var(--acc); }
 .bar { position: relative; height: 10px; background: var(--panel2); border: 1px solid var(--line); }
 .bar > i { position: absolute; inset: 0 auto 0 0; background: var(--acc); }
 .st-RUNNING { color: var(--ok); } .st-PAUSED, .st-QUEUED, .st-PREFLIGHT { color: var(--warn); }
-.st-ERROR, .st-BLOCKED { color: var(--bad); } .st-DONE { color: var(--mut); }
+.st-ERROR, .st-BLOCKED { color: var(--bad); } .st-DONE { color: var(--mut); } .st-SEEDING { color: var(--ok); }
 .tlp { padding: 0 5px; border-radius: 3px; font-size: 11px; border: 1px solid var(--line); }
 .tlp-CLEAR { color: var(--fg); } .tlp-GREEN { color: var(--ok); } .tlp-AMBER, .tlp-AMBER\+STRICT { color: var(--warn); } .tlp-RED { color: var(--bad); }
 

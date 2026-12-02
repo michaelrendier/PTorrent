@@ -30,12 +30,12 @@ function jobProgress(j) {
   if (p.items && typeof p.items === "object") {
     const total = Object.values(p.items).reduce((a, b) => a + (+b || 0), 0);
     const done = (p.studied || 0) + (p.skipped || 0);
-    return { frac: total ? done / total : 0, text: `${done}/${total}  ✓${p.studied || 0}  ✗${p.skipped || 0}` };
+    return { frac: total ? done / total : 0, text: `${done}/${total}  ✓${p.studied || 0}  ✗${p.skipped || 0}${p.seed_note ? "  · " + p.seed_note : ""}` };
   }
   if (p.tap_phase && p.row_count == null && j.status === "RUNNING") return { frac: 0, text: `waiting for the TAP service: ${p.tap_phase}${p.waited_s ? ` (${Math.round(p.waited_s / 60)} min)` : ""}` };
-  if (p.row_count != null) return { frac: j.status === "DONE" ? 1 : 0, text: `${p.row_count} rows` };
+  if (p.row_count != null) return { frac: j.status === "DONE" || j.status === "SEEDING" ? 1 : 0, text: `${p.row_count} rows` };
   if (j.error) return { frac: 0, text: j.error.replace(/^PRE-FLIGHT FAILED:\s*/, "").split("\n")[0].trim() };
-  return { frac: j.status === "DONE" ? 1 : 0, text: j.status === "QUEUED" ? "Waiting…" : "" };
+  return { frac: j.status === "DONE" || j.status === "SEEDING" ? 1 : 0, text: j.status === "QUEUED" ? "Waiting…" : "" };
 }
 function sigmaHalf(j) {
   const t = (j.progress || {}).tally; if (!t || t.sigma_half_frac == null) return "–";
@@ -44,6 +44,27 @@ function sigmaHalf(j) {
 
 // ── routing: one page at a time in #main, the sidebar is the section list ──────────────────────────────────────────
 const UI = { page: "jobs", filter: "all", jobSel: null, inspector: true, tab: "overview", lists: {} };
+
+// Where each list was left (Cody 2026-12-02: "remember position of seed list through updates or refreshes"): the scroll offset and the selected row's key, kept in localStorage
+// as they change, and put back once the rows are there: after the page is mounted again (an update) and after a browser refresh. Nothing secret is stored.
+const Pos = {
+  KEY: "ptorrent.pos",
+  all() { try { return JSON.parse(localStorage.getItem(this.KEY) || "{}") || {}; } catch { return {}; } },
+  get(name) { return this.all()[name] || null; },
+  put(name, v) { try { const a = this.all(); a[name] = v; localStorage.setItem(this.KEY, JSON.stringify(a)); } catch { /* private window: the position is simply not kept */ } },
+  attach(name, vl, keyOf) {
+    let timer = 0, done = false;
+    const save = () => { clearTimeout(timer); timer = setTimeout(() => { if (done) this.put(name, { top: vl.el.scrollTop, key: vl.sel >= 0 && vl.items[vl.sel] != null ? keyOf(vl.items[vl.sel]) : null }); }, 150); };
+    ["scroll", "click", "keyup"].forEach((ev) => vl.el.addEventListener(ev, save));
+    return { restore() {                                                    // once, when the first rows arrive; later updates leave the reader where they are
+      if (done || !vl.items.length) return; done = true;
+      const p = Pos.get(name); if (!p) return;
+      const k = p.key ? vl.items.findIndex((it) => keyOf(it) === p.key) : -1;
+      if (k >= 0) vl.sel = k;
+      vl.el.scrollTop = Math.min(p.top || 0, vl.maxOy); vl.render();
+    } };
+  },
+};
 const PAGES = {};
 const People = { unread: 0, incoming: 0 };          // the Friends badge: unread messages + requests waiting for an answer
 function go(page, filter) {
@@ -76,6 +97,7 @@ function renderSidebar() {
     link("jobs", "Queued", by(["QUEUED"]), "queued", true),
     link("jobs", "Paused", by(["PAUSED"]), "paused", true),
     link("jobs", "Done", by(["DONE"]), "done", true),
+    link("jobs", "Seeding", by(["SEEDING"]), "seeding", true),
     link("jobs", "Error / blocked", by(["ERROR", "BLOCKED"]), "error", true),
     link("seeding", "Seeding", ""),
     h("h3", {}, "LIBRARY"),
@@ -219,7 +241,7 @@ async function adoptFolder() {
 }
 
 // ═══ Jobs (Transmission main window) ═══════════════════════════════════════════════════════════════════════════════
-const JOB_FILTER = { all: null, running: ["RUNNING", "PREFLIGHT"], queued: ["QUEUED"], paused: ["PAUSED"], done: ["DONE"],
+const JOB_FILTER = { all: null, running: ["RUNNING", "PREFLIGHT"], queued: ["QUEUED"], paused: ["PAUSED"], done: ["DONE"], seeding: ["SEEDING"],
   error: ["ERROR", "BLOCKED"] };
 PAGES.jobs = {
   mount(main) {
@@ -240,6 +262,7 @@ PAGES.jobs = {
       rowClass: (j) => rowTint(j),
       onSelect: (i, j) => { UI.jobSel = j.id; renderInspector(); } });
     UI.lists.jobs = t.vl;
+    const mem = Pos.attach(`jobs:${UI.filter}`, t.vl, (j) => j.id);        // one remembered position per sidebar filter
     const insp = h("div", { class: "bottom" }); const gutter = h("div", { class: "gutter", title: "drag to resize" });
     const top = h("div", { class: "top" }, t.head, t.body);
     const split = h("div", { class: "split" + (UI.inspector ? "" : " noinsp") }, top, gutter, insp);
@@ -255,8 +278,10 @@ PAGES.jobs = {
         (tlp.selectedIndex === 0 || (j.security?.tlp || "CLEAR") === tlp.value) &&
         (!qq || j.name.toLowerCase().includes(qq)));
       t.vl.setItems(rows); count.textContent = `${rows.length} of ${s.jobs.length}`;
+      if (!UI.jobSel) { const p = Pos.get(`jobs:${UI.filter}`); if (p?.key && rows.some((j) => j.id === p.key)) UI.jobSel = p.key; }      // after a refresh: the same job is selected again
       const k = rows.findIndex((j) => j.id === UI.jobSel);
       if (k >= 0) { t.vl.sel = k; t.vl.render(); }
+      mem.restore();
     };
     [q, type, tlp].forEach((e) => e.addEventListener("input", apply));
     this.apply = apply; this.insp = insp; apply(); renderInspector(); t.body.focus();
@@ -432,7 +457,8 @@ PAGES.seeding = {
       h("div", { class: "pagehead" }, h("h2", {}, "Seeding"), h("p", {}, "Artifacts this device holds. Seeding always writes a SEED custody transaction; the phonebook beacon (listed) only for TLP:CLEAR and opt-in.")),
       h("div", { class: "note gap", style: "margin:6px 10px" }, "API GAP: the core has artifact(hash) but no list of artifacts; this page only finds artifacts that a job's progress names. A list query (e.g. artifacts(job_id?, retained?)) belongs on main."),
       t.head, t.body));
-    t.vl.setItems(arts);
+    const mem = Pos.attach("seeding", t.vl, (a) => a.file_hash);
+    t.vl.setItems(arts); mem.restore();
   },
 };
 
@@ -941,13 +967,23 @@ PAGES.settings = {
     packFile.addEventListener("change", async () => { if (packFile.files[0]) packBox.value = await packFile.files[0].text(); });
     const importPack = async () => { try { const r = await rpc("jurisdiction_import", { pack: JSON.parse(packBox.value), activate: true }); toast(`pack ${r.version} imported and active: ${r.rules} rules, ${r.reviewed_rules} reviewed`); this.mount(main); } catch (e) { toast(e.message, true); } };
     const presenceBlock = await presenceSettings();
+    const stg = (await api("settings_file").catch(() => null)) || {};
+    const auto = h("input", { type: "checkbox", id: "autoseed" }); auto.checked = stg.auto_seed === true;
+    auto.addEventListener("change", async () => {
+      try { await api("settings_file", { method: "POST", json: { auto_seed: auto.checked } }); toast(auto.checked ? "auto-seed on: a job that finishes starts SEEDING" : "manual seed: use right-click ▸ Seed on a finished job"); }
+      catch (e) { auto.checked = !auto.checked; toast(`seeding setting: ${e.message}`, true); }
+    });
+    const seedBlock = h("div", {}, h("h3", {}, "Seeding"),
+      h("div", { class: "field" }, h("label", { for: "autoseed" }, "Auto-seed"), auto, h("span", { class: "note", style: "margin-left:8px" }, "Seed finished jobs automatically (checked) or by hand (unchecked)")),
+      h("div", { class: "note" }, "A finished job that is being seeded shows SEEDING; unchecked, right-click a DONE job ▸ Seed (and ▸ Stop seeding to return it to DONE). Seeding is unlisted unless you list it on the Seeding page. " +
+        "A file marked TLP:RED, held for responsible disclosure, or needing a verified identity is refused: the job stays DONE and says why."));
     const theme = h("select", { onchange: (e) => setTheme(e.target.value) }, THEMES.map(([k, label]) => h("option", { value: k, selected: localTheme() === k ? "" : null }, label)));
     main.replaceChildren(h("section", { class: "page" }, h("div", { class: "scrollbox" },
       h("h2", {}, "Settings"),
       h("h3", {}, "Display"), h("div", { class: "field" }, h("label", {}, "Theme"), theme),
       h("div", { class: "note" }, "Kept in ~/.ptorrent/ptorrent.settings. A copy of the defaults, ptorrent.settings.default, sits beside it: if the settings file is deleted or damaged it is restored from the default (a damaged one is kept aside, never thrown away). ",
         h("button", { onclick: async () => { try { const s = await api("settings_file", { method: "POST", json: { reset: true } }); paintTheme(s.theme); toast("settings reset to the defaults"); this.mount(main); } catch (e) { toast(e.message, true); } } }, "Reset to defaults")),
-      presenceBlock,
+      presenceBlock, seedBlock,
       h("h3", {}, "ORCID (your own ORCID API client)"),
       h("div", { class: "field" }, h("label", {}, "Client id"), oc.id),
       h("div", { class: "field" }, h("label", {}, "Client secret"), oc.secret),
@@ -1181,10 +1217,12 @@ function openCtx(x, y, j) {
   closeCtx();
   const d = DL.of(j.id), running = j.status === "RUNNING", paused = j.status === "PAUSED";
   const locked = d?.files?.some((f) => f.encrypted), plain = d?.files?.some((f) => f.present);
+  const seeding = j.status === "SEEDING", canSeed = (j.status === "DONE" || seeding) && !!j.progress?.artifact;
   const item = (label, act, off) => h("button", { disabled: off ? "disabled" : null, onclick: () => { closeCtx(); doAct(act); } }, label);
   const m = h("div", { class: "ctxmenu", role: "menu" },
     item("Start…", "start", running), item(paused ? "Resume" : "Pause", "pause", !running && !paused), item("Stop (abort)", "abort", !running && !paused),
-    h("hr"), item("Encrypt seed…", "encrypt", !plain), item("Decrypt seed…", "decrypt", !locked),
+    h("hr"), item(seeding ? "Stop seeding" : "Seed", "seed_job", !canSeed),
+    item("Encrypt seed…", "encrypt", !plain), item("Decrypt seed…", "decrypt", !locked),
     h("hr"), item("Move Seed…", "move_seed", !(plain || locked) || running), item("Set location…", "locate"), item("Remove from queue…", "remove"));
   document.body.append(m);
   m.style.left = Math.min(x, innerWidth - m.offsetWidth - 4) + "px"; m.style.top = Math.min(y, innerHeight - m.offsetHeight - 4) + "px";
@@ -1218,6 +1256,11 @@ async function doAct(a) {
     case "abort": return need() && act("abort", { job_id: j.id }, "aborted");
     case "pause_all": return act("pause_all", {}, "all paused");
     case "resume_all": return act("resume_all", {}, "all resumed");
+    case "seed_job": {                                                // right-click ▸ Seed / Stop seeding on a finished job: the status follows (DONE <-> SEEDING)
+      if (!need()) return;
+      const art = j.progress?.artifact; if (!art) return toast("this job has no artifact to seed", true);
+      return j.status === "SEEDING" ? act("unseed", { file_hash: art }, "stopped seeding: back to DONE") : act("seed", { file_hash: art, list_mode: "off" }, "seeding (unlisted)");
+    }
     case "seed": return need() && (j.progress?.artifact ? act("seed", { file_hash: j.progress.artifact, list_mode: "off" }, "seeding (unlisted)") : toast("this job has no artifact yet", true));
     case "inspector": UI.inspector = !UI.inspector; return UI.page === "jobs" && PAGES.jobs.mount($("#main"));
     case "theme": { const i = THEMES.findIndex(([k]) => k === localTheme()); return setTheme(THEMES[(i + 1) % THEMES.length][0]); }

@@ -56,7 +56,7 @@ export function helpPage(h, go) {
     sec("What the words mean",
       dl([
         [".ptorrent", "A small JSON text file describing one job. You can open and edit it in any text editor."],
-        ["Job", "One .ptorrent being worked on. Statuses: QUEUED (waiting), PREFLIGHT (checking it is allowed), RUNNING, PAUSED, DONE, ERROR, BLOCKED (a rule stopped it: the reason is shown)."],
+        ["Job", "One .ptorrent being worked on. Statuses: QUEUED (waiting), PREFLIGHT (checking it is allowed), RUNNING, PAUSED, DONE, SEEDING (finished and being shared: Settings ▸ Auto-seed, or right-click ▸ Seed), ERROR, BLOCKED (a rule stopped it: the reason is shown)."],
         ["Seed", "The file(s) a job names, held in your seeds folder, which you may offer to others."],
         ["Evaluate in situ", "Run a calculation on each record as it streams past, keep only the result, and discard the data. Lets you analyse far more than your disk can hold."],
         ["ORCID", "Your free, permanent researcher ID. “Verified” means you proved you own it by signing in at orcid.org."],
