@@ -100,6 +100,7 @@ class Engine:
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="pt-job")
         self._jobs: dict[str, _Job] = {}
         self._lock = threading.Lock()
+        self.auto_seed = False                             # Settings ▸ "seed finished jobs automatically"; the web layer sets it from the settings file (default: manual)
         self._restore_jobs()
 
     # ══ events ═════════════════════════════════════════════════════════════
@@ -270,7 +271,7 @@ class Engine:
 
     def start(self, job_id: str) -> dict:
         j = self._require_job(job_id)
-        if j.status in ("RUNNING", "DONE"):
+        if j.status in ("RUNNING", "DONE", "SEEDING"):
             return self._job_view(j)
         j.cancel.clear()
         j.pause.clear()
@@ -323,6 +324,8 @@ class Engine:
         if j.status == "RUNNING":
             raise PtError(PtErr.E_INVAL, "the job is running: abort it before requeuing")
         was, art = j.status, (j.progress or {}).get("artifact")
+        if was == "SEEDING" and art:
+            self.unseed(art)                               # fetching again stops sharing the old artifact first: an UNSEED goes on the chain
         j.cancel.clear()
         j.pause.clear()
         j.future = None
@@ -357,6 +360,7 @@ class Engine:
             if j.status not in ("ERROR",):
                 j.status = "DONE"
                 j.error = ""                               # finished: no stale error from an earlier attempt (Prime Directive III part 4 showed DONE with an old UnicodeEncodeError, 2026-12-02)
+                self._auto_seed(j)
         except PtError as e:
             j.status = "ERROR"
             j.error = e.detail or str(e)
@@ -440,6 +444,20 @@ class Engine:
                                 note=f"job={j.id}")
             j.progress["artifact"] = art.file_hash
         self._drop_spool(j.id)                             # the artifact now holds everything the spool did
+
+    def _auto_seed(self, j: _Job) -> None:
+        """Settings ▸ "seed finished jobs automatically": a job that finishes with an artifact starts SEEDING at once. Never turns a finished job into an error: if seeding is refused (TLP:RED,
+        a held disclosure, an identity that is not verified) the job stays DONE and ``progress.seed_note`` says why (2026-12-02)."""
+        art = (j.progress or {}).get("artifact")
+        if not (self.auto_seed and art):
+            return
+        try:
+            self.seed(art)
+        except PtError as e:
+            j.progress = {**(j.progress or {}), "seed_note": "auto-seed refused: " + (e.detail or str(e))}
+            self._emit("SEED_REFUSED", {"job_id": j.id, "file_hash": art, "why": e.detail or str(e)}, j.id)
+        except Exception as e:  # noqa: BLE001
+            j.progress = {**(j.progress or {}), "seed_note": f"auto-seed failed: {type(e).__name__}: {e}"}
 
     TAP_RESTART_WAIT_S = 10                                          # a sync TAP stream that broke restarts from zero after 10 s, then 20 s (tests set 0)
 
@@ -710,6 +728,7 @@ class Engine:
                     object_hash=sha256_text(r["key"]), note=mode, commit=False)
             self.custody.commit()
             listed = True
+        self._set_seeding(file_hash, True)
         self._emit("SEED", {"file_hash": file_hash, "peer": peer,
                             "listed": listed, "mode": mode})
         return {"file_hash": file_hash, "listed": listed, "list_mode": mode}
@@ -717,8 +736,24 @@ class Engine:
     def unseed(self, file_hash: str) -> dict:
         peer = self.identity.peer_id()
         self.custody.add_tx(_chain.UNSEED, actor=peer, object_hash=file_hash, note="")
+        self._set_seeding(file_hash, False)
         self._emit("UNSEED", {"file_hash": file_hash, "peer": peer})
         return {"file_hash": file_hash}
+
+    def _set_seeding(self, file_hash: str, on: bool) -> None:
+        """The status follows the chain: a finished (DONE) job whose artifact is being seeded shows SEEDING; when it is unseeded it is DONE again. Any caller of seed()/unseed() gets this."""
+        for j in self._jobs.values():
+            if (j.progress or {}).get("artifact") != file_hash:
+                continue
+            if on and j.status == "DONE":
+                j.status = "SEEDING"
+                j.progress = {k: v for k, v in (j.progress or {}).items() if k != "seed_note"}
+            elif not on and j.status == "SEEDING":
+                j.status = "DONE"
+            else:
+                continue
+            self._persist_job(j)
+            self._emit("JOB_" + j.status, {"job_id": j.id, "error": j.error, "progress": j.progress}, j.id)
 
     # ══ votes ══════════════════════════════════════════════════════════════
     def vote(self, target: str, value: str, reason: str | None = None) -> dict:

@@ -4,6 +4,12 @@ Each release is a foundational inclusion — full version increment.
 
 ---
 
+## 2026-12-02 (web-api)
+- Status **SEEDING**: `Engine.seed()` switches the finished jobs that hold the artifact from DONE to SEEDING, `unseed()` back; any caller gets it. Right-click ▸ **Seed** / **Stop seeding** on a finished job; Settings ▸ **Auto-seed** (`auto_seed` in ptorrent.settings, default false) seeds on finish; a refused auto-seed leaves the job DONE with `progress.seed_note` and a `SEED_REFUSED` event. A SEEDING job survives a restart; `requeue` unseeds first. Sidebar filter "Seeding".
+- A finished job no longer carries an old error; a finished crawl with an artifact is not red for a bin it never produced.
+- The lists remember where they were (scroll offset and selected row, one per sidebar filter; also the Seeding page): kept through updates and browser refreshes (`Pos`, localStorage).
+- Tests: `test_seeding_status.py`, settings/ptorrentd additions, `manual_seed_ui.py` (Firefox).
+
 ## Web face — 2026-11-30 (branch `web-api`)
 
 - **Queue right-click menu** (Start, Pause/Resume, Stop, Encrypt/Decrypt seed, Set location, Remove).

@@ -17,7 +17,8 @@ THEMES = ("red-blue", "darker-blue", "darker-red", "light")
 DEFAULTS = {"version": 1, "theme": "red-blue",
             "presence_passive_after_s": 300,         # focused but no input for this long, or not focused: PASSIVE (yellow)
             "presence_offline_after_s": 300,         # no heartbeat from the page for this long: OFFLINE (red)
-            "my_address": ""}                        # where friends' daemons reach this one: ip:port, host:port or https://name (empty = not set)
+            "my_address": "",
+            "auto_seed": False}                      # True: a job that finishes with an artifact starts SEEDING at once; False (default): seed by hand, right-click ▸ Seed                        # where friends' daemons reach this one: ip:port, host:port or https://name (empty = not set)
 NAME, DEFAULT_NAME = "ptorrent.settings", "ptorrent.settings.default"
 
 
@@ -36,6 +37,8 @@ def _validate(key, value):
             normalize_address(value)
         except AddressError as ex:
             raise SettingsError(str(ex))
+    if key == "auto_seed" and not isinstance(value, bool):
+        raise SettingsError("auto_seed must be true or false")
     if key == "version":
         raise SettingsError("version is not settable")
 

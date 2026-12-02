@@ -61,3 +61,13 @@ def test_reset_keeps_the_old_file_aside(tmp_path):
     s = Settings(str(tmp_path)); s.patch({"theme": "darker-blue"})
     assert s.reset()["theme"] == "red-blue"
     assert any(p.name.startswith("ptorrent.settings.bad-") for p in tmp_path.iterdir())
+
+
+def test_auto_seed_defaults_to_manual_and_only_takes_true_or_false(tmp_path):
+    s = Settings(str(tmp_path))
+    assert DEFAULTS["auto_seed"] is False and s.get()["auto_seed"] is False          # shipped default: seed by hand
+    assert s.patch({"auto_seed": True})["auto_seed"] is True and Settings(str(tmp_path)).get()["auto_seed"] is True
+    for bad in ("yes", 1, None):
+        with pytest.raises(SettingsError):
+            s.patch({"auto_seed": bad})
+    assert s.reset()["auto_seed"] is False                                           # reset goes back to manual

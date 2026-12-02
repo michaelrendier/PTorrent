@@ -669,3 +669,15 @@ def test_signature_headers_are_read_whatever_their_capitalisation(tmp_path):
     a.transport = b.transport = t
     a.add("b@x.org", address="http://10.0.0.2:8801"); b.approve(Peers.fid_for("a@x.org"))
     assert a._post("http://10.0.0.2:8801", "presence", {})["state"] in ("online", "passive", "offline")
+
+
+def test_auto_seed_setting_reaches_the_engine(server):
+    """Settings ▸ Auto-seed: POST settings_file {auto_seed} sets the engine's flag (manual by default)."""
+    eng = server["engine"]
+    assert eng.auto_seed is False                                                    # shipped default: manual
+    st, _, raw = http(server, "/api/settings_file", {"auto_seed": True}, method="POST")
+    assert st == 200 and json.loads(raw)["auto_seed"] is True and eng.auto_seed is True
+    st, _, raw = http(server, "/api/settings_file", {"auto_seed": "yes"}, method="POST")
+    assert st == 400 and eng.auto_seed is True                                       # a bad value changes nothing
+    st, _, raw = http(server, "/api/settings_file", {"auto_seed": False}, method="POST")
+    assert st == 200 and eng.auto_seed is False

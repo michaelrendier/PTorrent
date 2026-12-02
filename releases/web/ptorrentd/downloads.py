@@ -143,7 +143,7 @@ class Downloads:
         else:
             state = "missing"
         seen = any(f["present"] or f["encrypted"] for f in files)
-        done = str(getattr(j, "status", "")) == "DONE"
+        done = str(getattr(j, "status", "")) in ("DONE", "SEEDING")
         moving = jid in self.moving
         has_artifact = bool((getattr(j, "progress", None) or {}).get("artifact"))
         # A crawl's output is the ARTIFACT in the store, not the .bin/.txt its document names (those are built from it later): a finished job that holds an artifact and whose named files were
@@ -163,7 +163,7 @@ class Downloads:
             d = self._one(jid, j, st)
             if d["complete"] and not st["had"].get(jid):
                 st["had"][jid] = True; dirty = True
-            elif st["had"].get(jid) and d["state"] == "missing" and str(getattr(j, "status", "")) == "DONE" and jid not in st["ignored"]:
+            elif st["had"].get(jid) and d["state"] == "missing" and str(getattr(j, "status", "")) in ("DONE", "SEEDING") and jid not in st["ignored"]:
                 try:
                     self.engine.requeue(jid, "its data set was deleted from " + d["location"])
                 except Exception:

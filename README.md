@@ -294,7 +294,7 @@ download folder** adopts a whole folder.
 
 | Page | Use |
 |------|-----|
-| Seeding | artifacts you hold; seed as *off*, *anonymous* or *identified*; unseed |
+| Seeding | artifacts you hold; seed as *off*, *anonymous* or *identified*; unseed. A finished job that is being seeded shows the status **SEEDING** (back to DONE when unseeded). Seed by hand: right-click a DONE job ▸ **Seed** (▸ **Stop seeding**); or tick Settings ▸ **Auto-seed** and a job that finishes with an artifact starts SEEDING at once (default: manual). A refused seed (TLP:RED, held disclosure, identity not verified) leaves the job DONE and says why |
 | Phonebook | search datasets; filter has-API / has-dump; verify an entry; vote |
 | Custody chain | height, validity, every transaction; export as native, CASE, STIX or AFF4 |
 

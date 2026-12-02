@@ -131,6 +131,11 @@ class Api:
         self.refresher = refresher
         self.intros = intros
         self.settings = settings
+        if settings is not None:
+            try:
+                engine.auto_seed = settings.get().get("auto_seed") is True      # the saved choice is in force from the first minute (default: manual seeding)
+            except Exception:
+                engine.auto_seed = False
         self.seedcrypt = seedcrypt
         self.library = library
         self.downloads = downloads
@@ -588,8 +593,11 @@ class Api:
             if m == "POST":
                 b = self._json_body()
                 if isinstance(b, dict) and b.get("reset") is True:
-                    return self.settings.reset()
-                return self.settings.patch(b)
+                    out = self.settings.reset()
+                else:
+                    out = self.settings.patch(b)
+                self.engine.auto_seed = out.get("auto_seed") is True            # the engine reads it when a job finishes
+                return out
         except SettingsError as ex:
             raise cherrypy.HTTPError(ex.status, str(ex))
         raise cherrypy.HTTPError(405, "GET or POST")
