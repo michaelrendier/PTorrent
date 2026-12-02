@@ -236,3 +236,17 @@ def test_ignored_encrypted_and_running_jobs_are_not_requeued(dl):
     assert d.reconcile() == [] and str(eng._jobs[a].status) == "DONE"                          # the owner chose to deal with it later
     st = d._read(); st["ignored"].pop(a); d._write(st); eng._jobs[a].status = "RUNNING"
     assert d.reconcile() == []                                                                 # only DONE jobs
+
+
+def test_a_done_crawl_with_an_artifact_is_not_red_for_a_bin_that_was_never_there(dl):
+    d, eng, tmp = dl
+    (tmp / "Downloads" / "seeds").mkdir(parents=True)
+    a = eng.add(CORPUS)["job_id"]; j = eng._jobs[a]
+    j.status, j.progress = "DONE", {"artifact": "ab" * 32, "studied": 3}
+    st = d.status()["jobs"][a]
+    assert st["state"] == "missing" and st["seen"] is False and st["problem"] is False          # the output is in the artifact store
+    j.progress = {}
+    assert d.status()["jobs"][a]["problem"] is True                                             # no artifact and no files: still red (unchanged)
+    (tmp / "Downloads" / "seeds" / "monad_tiny.bin").write_bytes(b"x")
+    j.progress = {"artifact": "ab" * 32}
+    assert d.status()["jobs"][a]["problem"] is True                                             # one of the two files is there: something moved

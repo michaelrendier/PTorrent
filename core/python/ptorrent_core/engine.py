@@ -275,6 +275,7 @@ class Engine:
         j.cancel.clear()
         j.pause.clear()
         j.status = "RUNNING"
+        j.error = ""                                       # a new attempt starts clean; the old failure stays in the event log (JOB_ERROR), not on the job
         self._persist_job(j)
         j.future = self._pool.submit(self._run_job, j)
         return self._job_view(j)
@@ -296,6 +297,7 @@ class Engine:
         j.pause.clear()
         if j.status == "PAUSED":
             j.status = "RUNNING"
+            j.error = ""                                   # a resumed job is a new attempt: a failure from before the pause is in the event log, not on the job (2026-12-02)
             self._persist_job(j)
             if j.future is None or j.future.done():
                 j.cancel.clear()
@@ -354,6 +356,7 @@ class Engine:
                 raise PtError(PtErr.E_UNSUPPORTED, f"job type {pf.type.value}")
             if j.status not in ("ERROR",):
                 j.status = "DONE"
+                j.error = ""                               # finished: no stale error from an earlier attempt (Prime Directive III part 4 showed DONE with an old UnicodeEncodeError, 2026-12-02)
         except PtError as e:
             j.status = "ERROR"
             j.error = e.detail or str(e)

@@ -145,7 +145,10 @@ class Downloads:
         seen = any(f["present"] or f["encrypted"] for f in files)
         done = str(getattr(j, "status", "")) == "DONE"
         moving = jid in self.moving
-        problem = state == "missing" and (seen or done) and not moving
+        has_artifact = bool((getattr(j, "progress", None) or {}).get("artifact"))
+        # A crawl's output is the ARTIFACT in the store, not the .bin/.txt its document names (those are built from it later): a finished job that holds an artifact and whose named files were
+        # never in the folder is not "missing" anything (Prime Directive III part 4 turned red for monad_war.bin, which nothing had ever put there; 2026-12-02).
+        problem = state == "missing" and (seen or bool(st["had"].get(jid)) or (done and not has_artifact)) and not moving
         return {"location": loc, "own": jid in st["jobs"], "ptorrent_file": st["files"].get(jid, ""), "state": state, "seen": seen,
                 "complete": state == "ok", "problem": problem, "moving": moving, "ignored": problem and jid in st["ignored"], "files": files}
 

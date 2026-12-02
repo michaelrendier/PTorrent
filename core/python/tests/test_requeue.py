@@ -36,3 +36,14 @@ def test_requeue_refuses_a_running_job_and_survives_a_restart(eng, tmp_path):
     eng.requeue(jid)
     row = eng.db.query_one("SELECT status, state FROM jobs WHERE id=?", (jid,))
     assert row["status"] == "QUEUED" and '"error": ""' in row["state"]                         # persisted, so a daemon restart keeps it queued
+
+
+def test_an_old_error_does_not_survive_a_new_attempt_that_finishes(eng, monkeypatch):
+    jid = eng.add(DOC)["job_id"]; j = eng._jobs[jid]
+    j.status, j.error = "PAUSED", "UnicodeEncodeError: 'ascii' codec can't encode character"      # failed once, paused, then fixed in code
+    monkeypatch.setattr(eng._pool, "submit", lambda f, *a, **k: None)
+    eng.resume(jid)
+    assert j.status == "RUNNING" and j.error == ""                                              # the attempt starts clean
+    monkeypatch.setattr(eng, "_run_crawl", lambda jj: None)
+    j.error = "stale"; eng._run_job(j)
+    assert j.status == "DONE" and j.error == ""                                                 # and a finished job carries no error
