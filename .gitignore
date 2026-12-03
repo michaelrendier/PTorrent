@@ -27,6 +27,8 @@ aggregators/medical/*.json
 .env.*
 *_secret*
 *_token*
+# source code, not a secret: the ID-token verifier
+!core/python/ptorrent_core/orcid_token.py
 *_key*
 *_credentials*
 secrets/
