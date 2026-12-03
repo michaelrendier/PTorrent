@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from ptorrentd import orcid_login  # noqa: E402
 from ptorrentd.orcid_login import OrcidError, OrcidLogin  # noqa: E402
 from ptorrentd.profile import Profile  # noqa: E402
+import fake_orcid  # noqa: E402
 
 # Test values only. The ORCID iD is ORCID's own documented example (Josiah Carberry); the client id and secret are invented.
 CLIENT_ID = "APP-TESTTESTTEST0001"
@@ -35,6 +36,7 @@ def login(tmp_path):
 
 @pytest.fixture
 def fake(monkeypatch):
+    sign = fake_orcid.install(monkeypatch)
     """A scripted ORCID token endpoint; ``fake.calls`` records every request the daemon would have sent."""
     class Fake:
         calls = []
@@ -45,7 +47,7 @@ def fake(monkeypatch):
             self.calls.append((url, dict(data)))
             if isinstance(self.answer, Exception):
                 raise self.answer
-            return self.answer
+            return sign(self.answer, data["client_id"])
     f = Fake()
     f.calls = []
     monkeypatch.setattr(orcid_login, "_post_form", f.post)
@@ -61,7 +63,7 @@ def start(login):
 def test_authorize_url_is_exactly_the_documented_request(login):
     url, q, state = start(login)
     assert url.startswith("https://orcid.org/oauth/authorize?")
-    assert q["client_id"] == [CLIENT_ID] and q["response_type"] == ["code"] and q["scope"] == ["/authenticate"]
+    assert q["client_id"] == [CLIENT_ID] and q["response_type"] == ["code"] and q["scope"] == ["openid"] and len(q["nonce"][0]) >= 30
     assert q["redirect_uri"] == [REDIRECT]                          # exactly the registered string: no trailing slash added
     assert len(state) >= 40 and SECRET not in url
 
@@ -74,7 +76,7 @@ def test_begin_needs_settings(tmp_path):
 def test_happy_path_verifies_and_keeps_no_token(login, fake, tmp_path):
     _, _, state = start(login)
     ident = login.complete("ABC123", state)
-    assert ident["state"] == "VERIFIED" and ident["orcid"] == IID and ident["method"] == "orcid_oauth"
+    assert ident["state"] == "VERIFIED" and ident["orcid"] == IID and ident["method"] == "orcid_openid"
     url, sent = fake.calls[0]
     assert url == "https://orcid.org/oauth/token"
     assert sent == {"client_id": CLIENT_ID, "client_secret": SECRET, "grant_type": "authorization_code",
@@ -142,9 +144,24 @@ def test_malformed_code_is_refused_before_any_network_call(login, fake, bad):
 def test_a_forged_or_empty_answer_verifies_nothing(login, fake, answer):
     _, _, state = start(login)
     fake.answer = answer
-    with pytest.raises(OrcidError, match="no valid iD"):
+    with pytest.raises(OrcidError, match="nothing was verified"):
         login.complete("ABC123", state)
     assert login.identity()["state"] == "NONE" and not os.path.exists(login.identity_path)
+
+
+@pytest.mark.parametrize("record", [{"history": {"verified-email": False}}, {"history": {}}, {}, {"history": {"verified-email": True, "deactivation-date": {"value": 1}}}])
+def test_a_record_without_a_verified_email_or_deactivated_is_refused(login, fake, monkeypatch, record):
+    _, _, state = start(login)
+    monkeypatch.setattr(orcid_login, "_get_record", lambda orcid: record)
+    with pytest.raises(OrcidError, match="nothing was verified"):
+        login.complete("ABC123", state)
+    assert login.identity()["state"] == "NONE"
+
+
+def test_the_old_method_no_longer_reads_as_verified(login):
+    os.makedirs(os.path.dirname(login.identity_path), exist_ok=True)
+    open(login.identity_path, "w").write(json.dumps({"state": "VERIFIED", "orcid": IID, "method": "orcid_oauth"}))
+    assert login.identity()["state"] == "NONE"
 
 
 def test_orcid_refusal_does_not_leak_the_secret(login, fake):

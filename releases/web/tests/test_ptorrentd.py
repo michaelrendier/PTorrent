@@ -264,10 +264,12 @@ def orcid(server, monkeypatch):
     monkeypatch.delenv("ORCID_CLIENT_ID", raising=False)             # the developer's real credentials must never reach a test
     monkeypatch.delenv("ORCID_CLIENT_SECRET", raising=False)
     calls = []
+    import fake_orcid
+    sign = fake_orcid.install(monkeypatch)
 
     def fake_post(url, data, timeout=15.0):
         calls.append((url, dict(data)))
-        return {"access_token": "TOKEN-MUST-NOT-LEAK", "orcid": O_IID, "name": "Josiah Carberry"}
+        return sign({"access_token": "TOKEN-MUST-NOT-LEAK", "orcid": O_IID, "name": "Josiah Carberry"}, data["client_id"])
     monkeypatch.setattr(orcid_login, "_post_form", fake_post)
     http(server, "/api/orcid_settings", method="DELETE")
     http(server, "/api/orcid_forget", {})
@@ -303,7 +305,9 @@ def test_orcid_full_sign_in_over_http(server, orcid):
     st, _, raw = http(server, "/api/orcid_complete", {"code": "ABC123", "state": state})
     out = json.loads(raw)
     assert st == 200 and out["state"] == "VERIFIED" and out["orcid"] == O_IID and "TOKEN-MUST-NOT-LEAK" not in raw.decode()
-    assert O_SECRET not in raw.decode() and len(orcid) == 1
+    assert O_SECRET not in raw.decode() and len(orcid) == 1 and "id_token" not in raw.decode()
+    cur = server["engine"].identity.current()                                                         # the core checked ORCID's signature itself
+    assert cur.is_verified and cur.orcid == O_IID and cur.method == "orcid_openid"
     assert json.loads(http(server, "/api/orcid_status")[2])["orcid"] == O_IID
     assert http(server, "/api/orcid_complete", {"code": "ABC123", "state": state})[0] == 400        # replay
     assert len(orcid) == 1                                                                           # ... never reached ORCID

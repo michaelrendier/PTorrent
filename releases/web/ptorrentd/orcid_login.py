@@ -4,11 +4,12 @@ Cody 2026-11-29: the researcher registers a free ORCID Public API client of thei
 their ORCID iD (the profile field), the client id (``APP-XXXXXXXXXXXXXXXX``) and the client secret. No secret ships with
 PTorrent. Flow, as the ORCID developer-tools page lists it:
 
-1. Authorize request: the page is sent to ``https://orcid.org/oauth/authorize?client_id=..&response_type=code&scope=/authenticate
+1. Authorize request: the page is sent to ``https://orcid.org/oauth/authorize?client_id=..&response_type=code&scope=openid&nonce=..
    &redirect_uri=..&state=..``; the researcher signs in at ORCID and approves.
 2. ORCID returns the browser to the registered redirect URI with ``?code=..&state=..``.
 3. Token request: this daemon POSTs the code and the client secret to ``https://orcid.org/oauth/token``; the answer names the
-   authenticated iD. That answer, received over TLS from ORCID in reply to our secret, is the proof of control of the iD.
+   authenticated iD and, for the ``openid`` scope, carries an ID token ORCID signed. The token is checked against ORCID's published keys (``ptorrent_core.orcid_token``), and the record
+   must show a verified email and no deactivation.
 
 What is checked, and what is not kept:
 - ``state`` is random, single use, expires after ten minutes, and is compared in constant time: a login started by someone
@@ -19,7 +20,7 @@ What is checked, and what is not kept:
 - The verified identity lives in ``identity.json``, a file the profile form cannot write to, so a posted profile can never
   claim to be verified.
 
-The distinction the Legal custody profile needs: a typed iD is a CLAIM, a signed-in iD is VERIFIED (method ``orcid_oauth``).
+The distinction the Legal custody profile needs: a typed iD is a CLAIM, a signed-in iD is VERIFIED (ORCID's signed ID token, method ``orcid_openid``).
 """
 import hmac
 import json
@@ -33,10 +34,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from ptorrent_core import orcid_token
+
 from .profile import _CTRL, orcid_ok
 
 AUTHORIZE_URL = "https://orcid.org/oauth/authorize"
 TOKEN_URL = "https://orcid.org/oauth/token"
+RECORD_URL = "https://pub.orcid.org/v3.0/{}/record"
+METHOD = "orcid_openid"
 STATE_TTL_S = 600
 MAX_PENDING = 8
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:1.0) PTorrent/1.0 ORCID-signin"     # every outbound request carries a Mozilla UA
@@ -87,6 +92,16 @@ def _read(path: str) -> dict:
         return {}
 
 
+def _get_record(orcid: str, timeout: float = 15.0) -> dict:
+    """The public record, from ORCID. Tests replace this."""
+    req = urllib.request.Request(RECORD_URL.format(orcid), headers={"Accept": "application/vnd.orcid+json", "User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read(5_000_000))
+
+
+_fetch_jwks = orcid_token.fetch_jwks            # tests replace this
+
+
 class OrcidLogin:
     """Client settings, pending sign-ins, and the verified identity for one Engine directory."""
 
@@ -96,7 +111,7 @@ class OrcidLogin:
         self.identity_path = os.path.join(d, "identity.json")
         self.default_redirect = default_redirect
         self.env = os.environ if env is None else env
-        self._pending = {}                              # state -> expiry (monotonic); lives in memory only
+        self._pending = {}                              # state -> (expiry (monotonic), nonce); lives in memory only
         self._lock = threading.Lock()
 
     # ── settings: the researcher's own ORCID API client ──────────────────────────────────────────────────────────
@@ -147,30 +162,32 @@ class OrcidLogin:
         state = secrets.token_urlsafe(32)
         now = time.monotonic()
         with self._lock:
-            self._pending = {k: v for k, v in self._pending.items() if v > now}
+            self._pending = {k: v for k, v in self._pending.items() if v[0] > now}
             if len(self._pending) >= MAX_PENDING:
                 raise OrcidError("too many sign-ins pending; wait ten minutes or finish one")
-            self._pending[state] = now + STATE_TTL_S
-        q = urllib.parse.urlencode({"client_id": s["client_id"], "response_type": "code", "scope": "/authenticate",
-                                    "redirect_uri": s["redirect_uri"], "state": state}, safe="/")
+            nonce = secrets.token_urlsafe(24)
+            self._pending[state] = (now + STATE_TTL_S, nonce)
+        q = urllib.parse.urlencode({"client_id": s["client_id"], "response_type": "code", "scope": "openid",
+                                    "redirect_uri": s["redirect_uri"], "state": state, "nonce": nonce}, safe="/")
         return {"authorize_url": f"{AUTHORIZE_URL}?{q}", "expires_in": STATE_TTL_S}
 
-    def _take_state(self, state) -> bool:
-        """Consume ``state``: valid once, only before it expires, compared in constant time against every pending value."""
+    def _take_state(self, state):
+        """Consume ``state``: valid once, only before it expires, compared in constant time. Returns that sign-in's nonce, or ``None``."""
         if not isinstance(state, str) or not _STATE.match(state):
-            return False
+            return None
         now = time.monotonic()
-        found = False
+        found = None
         with self._lock:
             for k, exp in list(self._pending.items()):
                 if hmac.compare_digest(k.encode(), state.encode()):
-                    found = exp > now
+                    found = exp[1] if exp[0] > now else None
                     del self._pending[k]                  # single use, even when it had expired
         return found
 
     # ── steps 2 and 3: the return and the Token request ──────────────────────────────────────────────────────────
     def complete(self, code, state) -> dict:
-        if not self._take_state(state):
+        nonce = self._take_state(state)
+        if not nonce:
             raise OrcidError("sign-in refused: unknown, used or expired state (start the sign-in again from this page)")
         if not isinstance(code, str) or not _CODE.match(code):
             raise OrcidError("sign-in refused: the authorization code is malformed")
@@ -179,22 +196,48 @@ class OrcidLogin:
             raise OrcidError("Settings are incomplete")
         ans = _post_form(TOKEN_URL, {"client_id": s["client_id"], "client_secret": s["client_secret"],
                                      "grant_type": "authorization_code", "redirect_uri": s["redirect_uri"], "code": code})
-        orcid = ans.get("orcid") if isinstance(ans, dict) else None
-        if not isinstance(orcid, str) or not orcid_ok(orcid.upper()):
-            raise OrcidError("ORCID's answer carried no valid iD; nothing was verified")
+        ans = ans if isinstance(ans, dict) else {}
+        token = ans.get("id_token")
+        if not isinstance(token, str):
+            raise OrcidError("ORCID sent no signed ID token; nothing was verified")
+        try:
+            jwks = _fetch_jwks()
+            claims = orcid_token.verify_id_token(token, jwks, client_id=s["client_id"], nonce=nonce)
+        except orcid_token.TokenError as e:
+            raise OrcidError(f"ORCID's token was refused: {e}; nothing was verified") from None
+        except (OSError, ValueError) as e:
+            raise OrcidError(f"ORCID's keys could not be read ({type(e).__name__}); nothing was verified") from None
+        orcid = claims["sub"]
+        if ans.get("orcid") is not None and str(ans["orcid"]).upper() != orcid:
+            raise OrcidError("ORCID's answer names two different iDs; nothing was verified")
+        try:
+            history = _get_record(orcid).get("history") or {}
+        except (OSError, ValueError, AttributeError) as e:
+            raise OrcidError(f"your ORCID record could not be read ({type(e).__name__}); nothing was verified") from None
+        if history.get("deactivation-date"):
+            raise OrcidError("ORCID lists this record as deactivated; nothing was verified")
+        if history.get("verified-email") is not True:
+            raise OrcidError("ORCID shows no verified email on this record: verify one at orcid.org, then sign in again; nothing was verified")
         name = ans.get("name")
         name = _CTRL.sub("", name).strip()[:200] if isinstance(name, str) else ""
-        ident = {"state": "VERIFIED", "orcid": orcid.upper(), "name": name, "method": "orcid_oauth",
-                 "client_id": s["client_id"], "scope": "/authenticate",
+        ident = {"state": "VERIFIED", "orcid": orcid, "name": name, "method": METHOD,
+                 "client_id": s["client_id"], "scope": "openid", "nonce": nonce, "id_token": token,
                  "verified_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
-        _atomic_write(self.identity_path, ident)           # the access token in `ans` is dropped here: never stored, never logged
-        return ident
+        self.jwks = jwks                                   # the keys that checked it, for the core's own check (memory only)
+        _atomic_write(self.identity_path, ident)           # mode 600; the access token in `ans` is dropped here: never stored, never logged
+        return {k: v for k, v in ident.items() if k not in ("id_token", "nonce")}
+
+    def official_proof(self) -> dict:
+        """What the core needs to check the token for itself (never sent to a page)."""
+        d = _read(self.identity_path)
+        return d if d.get("method") == METHOD else {}
 
     # ── the verified identity ────────────────────────────────────────────────────────────────────────────────────
     def identity(self, profile_orcid: str = "") -> dict:
         """The verified identity (or ``{"state": "NONE"}``) and whether it matches the iD typed into the profile."""
         d = _read(self.identity_path)
-        if d.get("state") != "VERIFIED" or not orcid_ok(str(d.get("orcid", ""))):
+        d.pop("id_token", None); d.pop("nonce", None)         # never returned to a page
+        if d.get("state") != "VERIFIED" or d.get("method") != METHOD or not orcid_ok(str(d.get("orcid", ""))):
             return {"state": "NONE", "profile_orcid": profile_orcid, "matches_profile": False}
         d["profile_orcid"] = profile_orcid
         d["matches_profile"] = (not profile_orcid) or profile_orcid.upper() == d["orcid"]

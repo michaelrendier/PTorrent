@@ -16,7 +16,8 @@ export function startPresence({ onCounts } = {}) {
   if (!um || $("#presence")) return;
   const dot = h("i", { class: "light-dot" }), label = h("span", { id: "light-label" }, "OFFLINE");
   const btn = h("button", { id: "light", class: "light red", "aria-live": "polite" }, dot);
-  const wrap = h("div", { id: "presence" }, btn, label);
+  const marks = h("div", { id: "idmarks" });
+  const wrap = h("div", { id: "presence" }, btn, label, marks);
   um.append(wrap);
   const paint = (s) => {
     Presence.status = s;
@@ -31,6 +32,7 @@ export function startPresence({ onCounts } = {}) {
   const beat = async () => {
     try {
       paint(await api("presence_api", { method: "POST", json: { action: "heartbeat", focused: document.hasFocus() && !document.hidden, idle_s: Math.round((Date.now() - Presence.lastInput) / 1000) } }));
+      await paintMarks();
       const f = await api("friends_api");
       Presence.counts = { unread: f.friends.reduce((a, x) => a + (x.unread || 0), 0), incoming: f.friends.filter((x) => x.state === "incoming").length };
       if (onCounts) onCounts(Presence.counts);
@@ -38,6 +40,29 @@ export function startPresence({ onCounts } = {}) {
   };
   addEventListener("focus", beat); addEventListener("blur", beat); document.addEventListener("visibilitychange", beat);
   setInterval(beat, 30000); beat();
+}
+
+// ── the two marks under the light: an envelope only for a verified email, ORCID's iD icon only for an ORCID-signed verification (ORCID's icon is used unaltered and links to the record) ──
+function envelope() {
+  const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 20 16"); svg.setAttribute("width", "20"); svg.setAttribute("height", "16");
+  for (const [tag, at] of [["rect", { x: 1, y: 1, width: 18, height: 14, rx: 2, fill: "#000", stroke: "#fff", "stroke-width": 1.5 }], ["path", { d: "M2 3l8 6 8-6", fill: "none", stroke: "#fff", "stroke-width": 1.5 }]]) {
+    const el = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(at)) el.setAttribute(k, v);
+    svg.append(el);
+  }
+  return svg;
+}
+
+export async function paintMarks() {
+  const box = $("#idmarks");
+  if (!box) return;
+  const [email, orcid] = await Promise.all([api("email_api").catch(() => null), api("orcid_status").catch(() => null)]);
+  const kids = [];
+  if (email?.emails?.some((r) => r.verified)) kids.push(h("span", { class: "idmark", role: "img", title: "Email verified", "aria-label": "Email verified" }, envelope()));
+  if (orcid?.state === "VERIFIED") kids.push(h("a", { class: "idmark", href: `https://orcid.org/${orcid.orcid}`, target: "_blank", rel: "noopener", title: `ORCID verified: https://orcid.org/${orcid.orcid}`, "aria-label": `View ORCID record - ${orcid.orcid}` },
+    h("img", { src: "img/orcid-id.svg", alt: "ORCID iD", width: 16, height: 16 })));
+  box.replaceChildren(...kids);
 }
 
 // ── verified email: the blue check, the ORCID cross-check, and the buttons that make them ──

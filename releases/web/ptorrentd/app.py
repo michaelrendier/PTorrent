@@ -308,7 +308,9 @@ class Api:
             raise cherrypy.HTTPError(400, "an object {code, state} expected")
         try:
             ident = self.orcid.complete(body.get("code"), body.get("state"))
-        except OrcidError as ex:
+            p = self.orcid.official_proof()                # the core checks ORCID's signature itself before it unlocks anything
+            self.engine.identity.accept_official(p["id_token"], self.orcid.jwks, client_id=p["client_id"], nonce=p["nonce"], name=ident["name"])
+        except (OrcidError, PtError) as ex:
             raise cherrypy.HTTPError(400, str(ex))
         return self.orcid.identity(self.store.load().get("orcid", "")) | {"name": ident["name"]}
 
@@ -319,6 +321,9 @@ class Api:
         if cherrypy.request.method != "POST":
             raise cherrypy.HTTPError(405, "POST")
         self.orcid.clear_identity()
+        cur = self.engine.identity.current()
+        if cur.is_verified:
+            self.engine.identity.set_orcid(cur.orcid)      # back to CLAIMED
         return self.orcid.identity(self.store.load().get("orcid", ""))
 
     # ── the .ptorrent library: open, modify and save files that already exist (library.py) ──────────────────────────────────────

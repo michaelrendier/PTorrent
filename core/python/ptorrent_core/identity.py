@@ -1,11 +1,11 @@
-"""ORCID identity + the capability gate.
+"""ORCID identity + the capability gate. VERIFIED comes ONLY from ORCID's signed ID token (``accept_official``).
 
 States: ANONYMOUS -> CLAIMED (checksum ok) -> VERIFIED.
 
-`identity_verify()` does full OAuth 3-legged in production. This build ships the
-stopgap that needs no registered client: checksum validation + a public-record
-resolve against pub.orcid.org. `begin()/complete()` are the OAuth entry points
-and raise E_UNSUPPORTED until a client id is configured.
+`identity_verify()` only looks the iD up on pub.orcid.org to fill in the name:
+the state stays CLAIMED, because anyone can type someone else's iD. The sign-in
+at orcid.org is run by the host (the web face's `orcid_login.py`), which hands
+the token to `accept_official`.
 
 Only VERIFIED unlocks: seeing another researcher's contact fields, sending
 request_access / contact, seeding TLP>CLEAR, acknowledging Level 3, and voting.
@@ -18,11 +18,13 @@ import urllib.request
 from dataclasses import dataclass
 
 from ._util import now_iso, orcid_checksum_ok, orcid_normalise
+from . import orcid_token as _token
 from .errors import PtErr, PtError
 
 ANONYMOUS = "ANONYMOUS"
 CLAIMED = "CLAIMED"
 VERIFIED = "VERIFIED"
+OFFICIAL = "orcid_openid"       # the only method that may carry VERIFIED
 
 
 @dataclass
@@ -31,7 +33,7 @@ class Identity:
     orcid: str = ""
     name: str = ""
     verified_at: str = ""
-    method: str = ""          # "public_api" | "oauth"
+    method: str = ""          # "public_api" (a lookup: CLAIMED) | "orcid_openid" (VERIFIED)
 
     def to_dict(self) -> dict:
         return {"state": self.state, "orcid": self.orcid, "name": self.name,
@@ -83,9 +85,23 @@ class IdentityManager:
         nm = (data.get("name") or {})
         given = ((nm.get("given-names") or {}) or {}).get("value", "")
         family = ((nm.get("family-name") or {}) or {}).get("value", "")
-        self._id = Identity(state=VERIFIED, orcid=self._id.orcid,
+        if self._id.is_verified:
+            return self._id
+        self._id = Identity(state=CLAIMED, orcid=self._id.orcid,
                             name=(given + " " + family).strip() or self._id.orcid,
-                            verified_at=now_iso(), method="public_api")
+                            method="public_api")
+        self._save()
+        return self._id
+
+    # ── official verification: ORCID's signed ID token, and nothing else ──
+    def accept_official(self, id_token: str, jwks: dict, *, client_id: str, nonce: str,
+                        name: str = "", now: float | None = None) -> Identity:
+        try:
+            claims = _token.verify_id_token(id_token, jwks, client_id=client_id, nonce=nonce, now=now)
+        except _token.TokenError as e:
+            raise PtError(PtErr.E_IDENTITY, f"ORCID verification refused: {e}") from None
+        self._id = Identity(state=VERIFIED, orcid=claims["sub"], name=name or claims["sub"],
+                            verified_at=now_iso(), method=OFFICIAL)
         self._save()
         return self._id
 
@@ -93,7 +109,7 @@ class IdentityManager:
     def begin(self, redirect_uri: str) -> dict:
         if not self.oauth_client_id:
             raise PtError(PtErr.E_UNSUPPORTED,
-                          "OAuth requires a registered ORCID client id; use verify_public() meanwhile")
+                          "OAuth requires a registered ORCID client id (Settings ▸ ORCID in the web face)")
         state = os.urandom(12).hex()
         auth = (f"https://orcid.org/oauth/authorize?client_id={self.oauth_client_id}"
                 f"&response_type=code&scope=/authenticate&redirect_uri={redirect_uri}&state={state}")
@@ -131,7 +147,10 @@ class IdentityManager:
         try:
             with open(self.token_path, encoding="utf-8") as f:
                 d = json.load(f)
-            return Identity(**{k: d.get(k, "") for k in
+            i = Identity(**{k: d.get(k, "") for k in
                                ("state", "orcid", "name", "verified_at", "method")})
+            if i.state == VERIFIED and i.method != OFFICIAL:      # an older lookup never was a verification
+                i.state, i.verified_at = CLAIMED, ""
+            return i
         except Exception:
             return Identity()

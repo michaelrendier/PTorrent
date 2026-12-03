@@ -225,6 +225,9 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .pdot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 1px solid #fff; flex: none; } .pdot.green { background: #1fd655; } .pdot.yellow { background: #ffd23a; } .pdot.red { background: #ff2b2b; }
 .plabel { font-size: 11px; font-weight: 700; letter-spacing: .05em; }
 .frow { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 6px 0; background: var(--glass); }
+#idmarks { display: flex; gap: 6px; justify-content: center; align-items: center; margin-top: 2px; }
+.idmark { display: inline-grid; place-items: center; line-height: 0; }
+.orcid-btn img { width: 16px; height: 16px; vertical-align: text-bottom; margin-right: 6px; }
 .vcheck { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-left: 6px; border-radius: 50%; background: #1d9bf0; color: #fff; border: 1.5px solid #fff; font-size: 10px; font-weight: 700; vertical-align: middle; }
 .vnote { margin-left: 8px; font-size: 11px; color: var(--mut); } .vnote.ok { color: var(--ok); }
 .vbtn { margin-left: 8px; font-size: 11px; padding: 0 6px; }

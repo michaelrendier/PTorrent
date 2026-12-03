@@ -6,7 +6,7 @@
 // Every list is a VirtualList (viewport.js). Everything the page shows comes from ptorrent_core over rpc.js.
 "use strict";
 import { Session, Daemon, rpc, api, Store, RpcError } from "./rpc.js";
-import { startPresence, FriendsPage, emailMarks, presenceSettings } from "./people.js";
+import { startPresence, paintMarks, FriendsPage, emailMarks, presenceSettings } from "./people.js";
 import { VirtualList, assertPaneSound } from "./viewport.js";
 import { flagOf, countryName, countryList } from "./countries.js";
 import { PAGE_HELP, helpPage } from "./help.js";
@@ -647,15 +647,15 @@ PAGES.users = {
         ["Profile iD", oi.profile_orcid && (oi.state !== "VERIFIED" ? oi.profile_orcid : oi.matches_profile ? `${oi.profile_orcid} (matches)` : `${oi.profile_orcid}  DIFFERENT from the verified iD`)]]
         .flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v || "–")])),
       h("div", { style: "display:flex;gap:6px;margin:8px 0;flex-wrap:wrap" },
-        h("button", { onclick: signin, disabled: ready ? null : "disabled" }, oi.state === "VERIFIED" ? "Sign in again" : "Sign in with ORCID"),
-        oi.state === "VERIFIED" ? h("button", { onclick: async () => { await api("orcid_forget", { method: "POST", json: {} }); PF.ident = null; toast("verified identity removed from this device"); this.mount(main); } }, "Remove verified identity") : null),
-      h("div", { class: "note gap" }, ready ? "You are sent to orcid.org to sign in and approve, then returned here. Only your iD and name are read; ORCID's access token is discarded." :
+        h("button", { class: "orcid-btn", onclick: signin, disabled: ready ? null : "disabled" }, h("img", { src: "img/orcid-id.svg", alt: "ORCID iD" }), oi.state === "VERIFIED" ? "Sign in with ORCID again" : "Sign in with ORCID"),
+        oi.state === "VERIFIED" ? h("button", { onclick: async () => { await api("orcid_forget", { method: "POST", json: {} }); PF.ident = null; toast("verified identity removed from this device"); paintMarks(); this.mount(main); } }, "Remove verified identity") : null),
+      h("div", { class: "note gap" }, ready ? "You are sent to orcid.org to sign in and approve, then returned here. ORCID signs a token naming your iD; PTorrent checks that signature and that your record has a verified email. ORCID's access token is discarded." :
         "Not ready: Settings ▸ ORCID needs your own ORCID API client id, client secret and redirect address (free: orcid.org ▸ Developer tools)."),
       h("dl", { class: "kv" }, [["State", id.state], ["ORCID", id.orcid], ["Name", id.name], ["Verified at", id.verified_at], ["Method", id.method]]
         .flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v || "–")])),
       h("div", { style: "display:flex;gap:6px;margin:10px 0;flex-wrap:wrap" }, orcid,
         h("button", { onclick: () => act("identity_set", { orcid: orcid.value.trim() }, "ORCID set (ISO 7064 checked by the core)") }, "Set ORCID"),
-        h("button", { title: "Opens orcid.org so you can sign in and approve: only that proves you control the iD", onclick: () => ready ? orcidSignIn(os) : act("identity_verify", {}, "only the public record was checked (a claim, not a proof): set up ORCID sign-in in Settings ▸ ORCID for a real verification") }, "Verify"),
+        
         h("button", { onclick: () => act("identity_clear", {}, "identity cleared") }, "Clear")),
       h("div", { class: "note gap" }, "TO DISCUSS: who the users of this page are. Today the core has ONE identity per engine (ANONYMOUS → ORCID set → VERIFIED), " +
         "and the daemon has ONE session token for whoever opened the page. Open questions: several people on one daemon; roles " +
