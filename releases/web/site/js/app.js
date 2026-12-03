@@ -984,6 +984,8 @@ PAGES.settings = {
       h("div", { class: "note" }, "Kept in ~/.ptorrent/ptorrent.settings. A copy of the defaults, ptorrent.settings.default, sits beside it: if the settings file is deleted or damaged it is restored from the default (a damaged one is kept aside, never thrown away). ",
         h("button", { onclick: async () => { try { const s = await api("settings_file", { method: "POST", json: { reset: true } }); paintTheme(s.theme); toast("settings reset to the defaults"); this.mount(main); } catch (e) { toast(e.message, true); } } }, "Reset to defaults")),
       presenceBlock, seedBlock,
+      h("h3", {}, "Google (verify your email)"),
+      await googleSettings(),
       h("h3", {}, "ORCID (your own ORCID API client)"),
       h("div", { class: "field" }, h("label", {}, "Client id"), oc.id),
       h("div", { class: "field" }, h("label", {}, "Client secret"), oc.secret),
@@ -1553,3 +1555,16 @@ async function enrolScreen(code) {
   maybeWizard();
   if (new URLSearchParams(location.search).get("selftest") === "1") runSelftest();
 })();
+
+// Settings ▸ Google: the "Desktop app" client used to verify an email address. Paste the JSON Google's console downloads, or the id and secret.
+async function googleSettings() {
+  const g = (await api("google_settings").catch(() => null)) || {};
+  const id = h("input", { type: "text", size: 60, value: g.client_id || "", placeholder: "…apps.googleusercontent.com" });
+  const secret = h("input", { type: "password", size: 40, placeholder: g.secret_set ? "set (type to replace)" : "client secret" });
+  return h("div", {}, h("div", { class: "field" }, h("label", {}, "Client id"), id), h("div", { class: "field" }, h("label", {}, "Client secret"), secret),
+    h("button", { onclick: async () => {
+      try { await api("google_settings", { method: "POST", json: { client_id: id.value.trim(), client_secret: secret.value.trim() } }); secret.value = ""; toast("Google client saved on this device"); }
+      catch (e) { toast(`Google settings: ${e.message}`, true); }
+    } }, "Save Google client"),
+    h("div", { class: "note" }, "Google Cloud console ▸ Clients ▸ Create client ▸ Desktop app. Only your email address is requested. The secret stays on this device."));
+}

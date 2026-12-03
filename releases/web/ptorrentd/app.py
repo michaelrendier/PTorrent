@@ -34,6 +34,7 @@ from .introductions import IntroError, Introductions
 from .phonebook_refresh import PhonebookRefresher
 from .library import Library, LibraryError
 from .orcid_login import OrcidError, OrcidLogin
+from .google_login import GoogleError, GoogleLogin
 from .profile import Profile, ProfileError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -699,6 +700,51 @@ class Api:
             raise cherrypy.HTTPError(400, "action: start or recheck")
         return self._peer_call(go)
 
+    # ── verify an email with Google (google_login.py) ──
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def google_settings(self):
+        """``GET`` the client id and whether a secret is set; ``POST`` to save them (or Google's downloaded client JSON)."""
+        try:
+            if cherrypy.request.method == "GET":
+                return self.google.settings_view()
+            if cherrypy.request.method == "POST":
+                return self.google.save_settings(self._json_body())
+        except GoogleError as ex:
+            raise cherrypy.HTTPError(400, str(ex))
+        raise cherrypy.HTTPError(405, "GET or POST")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def google_begin(self):
+        """``POST {email?}``: the Google sign-in address for the browser on this machine."""
+        if cherrypy.request.method != "POST":
+            raise cherrypy.HTTPError(405, "POST")
+        body = self._json_body()
+        try:
+            return self.google.begin(str((body or {}).get("email") or "")[:320] if isinstance(body, dict) else "")
+        except GoogleError as ex:
+            raise cherrypy.HTTPError(400, str(ex))
+
+    @cherrypy.expose
+    def google_return(self, code=None, state=None, error=None, **_):
+        """Where Google sends the browser. No session token: the single-use ``state`` this daemon made is the credential."""
+        try:
+            if error:
+                raise GoogleError(f"Google: {str(error)[:60]}")
+            e = self.emailv.accept_provider(self.google.complete(code, state), "google")
+            msg, status = f"&#10003; {_html_escape(e)} is verified by Google. You can close this tab and reload PTorrent.", 200
+        except (GoogleError, EmailVerifyError) as ex:
+            msg, status = _html_escape(str(ex)), getattr(ex, "status", 400)
+        return self._plain_page(msg, status)
+
+    def _plain_page(self, msg, status):
+        h = cherrypy.response.headers
+        h["Content-Type"], h["Cache-Control"], h["Referrer-Policy"] = "text/html; charset=utf-8", "no-store", "no-referrer"
+        cherrypy.response.status = status
+        return (f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PTorrent email</title>'
+                f'<body style="font:18px system-ui;background:#000080;color:#fff;display:grid;place-items:center;height:100vh;margin:0"><p style="max-width:30em;padding:1em">{msg}</p>').encode()
+
     @cherrypy.expose
     def email_confirm(self, token=None, **_):
         """The one-time link in the verification email. No session token: the link's own token is the credential."""
@@ -836,6 +882,8 @@ def guard(token: str, own_origin: str, allowed=auth.DEFAULT_ALLOWED_ORIGINS, dev
             resp.status = 204
             req.handler = None
             return
+        if req.path_info.rstrip("/").endswith("/google_return") and req.method == "GET":     # Google sends the browser here; the single-use state is the credential
+            return
         if req.path_info.rstrip("/").endswith("/email_confirm") and req.method == "GET":     # the link in the mail: ITS ?token= is a one-time email token, not the session token (checked before the pop below)
             return
         given = req.headers.get(auth.TOKEN_HEADER) or req.params.get("token")   # EventSource cannot send headers
@@ -897,11 +945,13 @@ def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, 
     profile, orcid, settings, intros = Profile(engine_dir), OrcidLogin(engine_dir, orcid_redirect), Settings(engine_dir), Introductions(engine_dir)
     presence = Presence(settings)
     emailv = EmailVerify(engine_dir, profile, intros, orcid)
+    google = GoogleLogin(engine_dir, port)
     peers = Peers(engine_dir, profile, presence, settings, verified_emails=lambda: [r["email"] for r in emailv.status()["emails"] if r["verified"]])
     peers_task = cherrypy.process.plugins.BackgroundTask(30, peers.tick)         # retry queued chat messages and unanswered approvals; expire what waited 14 days
     cherrypy.engine.subscribe("start", peers_task.start)
     cherrypy.engine.subscribe("stop", peers_task.cancel)
     api = Api(engine, Dispatcher(engine, load_schema()), profile, orcid, library, downloads, devices, totp, wizard, evaluation, SeedCrypt(downloads, engine), settings, intros, refresher, SeedMover(downloads, engine, busy=lambda jid: bool(evaluation._running.get(jid))), presence=presence, peers=peers, emailv=emailv)
+    api.google = google
     own = f"http://127.0.0.1:{port}"
     cherrypy.tools.ptorrent_guard = cherrypy.Tool("before_handler", guard(token, own, allowed, devices), priority=20)
     conf = {

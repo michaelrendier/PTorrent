@@ -73,11 +73,15 @@ export function emailMarks(list, status, { onChange } = {}) {
     const r = rows[e.toLowerCase()];
     const kids = [span(e)];
     if (r?.verified) {
-      kids.push(h("span", { class: "vcheck", title: `Verified ${asTime(r.at)}: you opened the one-time link sent to this address.` }, "✔"));
+      kids.push(h("span", { class: "vcheck", title: r.method === "google" ? `Verified ${asTime(r.at)} by Google sign-in.` : `Verified ${asTime(r.at)}: you opened the one-time link sent to this address.` }, "✔"));
       kids.push(r.orcid_listed === true ? span("also on your ORCID record", "vnote ok")
         : r.orcid_listed === false ? h("span", { class: "vnote", title: "ORCID shows only emails their owner made public, so this means exactly that and no more." }, "not public on your ORCID record")
         : span("not cross-checked (sign in with ORCID)", "vnote"));
     } else {
+      if (/@(gmail|googlemail)\.com$/i.test(e) || status?.google_ready) kids.push(h("button", { class: "vbtn", title: "Sign in with Google; Google confirms the address. No email is sent. Use a browser on the computer where PTorrent runs.", onclick: async () => {
+        try { window.open((await api("google_begin", { method: "POST", json: { email: e } })).authorize_url, "_blank", "noopener"); }
+        catch (er) { toast(er.message, true); }
+      } }, "Verify with Google"));
       kids.push(h("button", { class: "vbtn", title: "Email a one-time link to this address; opening it marks the address verified.", onclick: async (ev) => {
         ev.target.disabled = true;
         try {
@@ -87,7 +91,7 @@ export function emailMarks(list, status, { onChange } = {}) {
             : `The message to ${e} is queued: ${r2.problems.join("; ") || "the mailer is not ready"}.`, r2.state !== "sent");
           if (onChange) onChange(true);
         } catch (er) { toast(er.message, true); ev.target.disabled = false; }
-      } }, "Verify…"));
+      } }, "Send link…"));
     }
     return h("div", { class: "email-row" }, kids);
   }));

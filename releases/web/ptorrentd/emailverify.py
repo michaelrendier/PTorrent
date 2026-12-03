@@ -141,6 +141,18 @@ class EmailVerify:
         self._write(d)
         return rec["email"]
 
+    # ── or: a provider's signed token says the address is verified (google_login.py); no mail is sent ──
+    def accept_provider(self, email, method) -> str:
+        e = norm(email)
+        if e not in self._my_emails():
+            raise EmailVerifyError(f"{e} is not in your profile: add it under Edit profile and save, then verify again", 409)
+        now, d = self.clock(), self._read()
+        listed, at = self._cross_check(e, self._verified_orcid())
+        d["verified"][e] = {"at": _iso(now), "method": method, "orcid_listed": listed, "orcid_checked": at}
+        d["pending"] = {k: v for k, v in d["pending"].items() if v["email"] != e}
+        self._write(d)
+        return e
+
     # ── step 2: the same address on the ORCID record ──
     def recheck(self) -> dict:
         orcid = self._verified_orcid()
@@ -155,5 +167,6 @@ class EmailVerify:
     def status(self) -> dict:
         d = self._read()
         mine = self._my_emails()
-        rows = [{"email": e, "verified": e in d["verified"], **({k: d["verified"][e].get(k) for k in ("at", "orcid_listed", "orcid_checked")} if e in d["verified"] else {})} for e in mine]
-        return {"emails": rows, "mail": self.intros.mail_status(), "orcid_verified": bool(self._verified_orcid())}
+        rows = [{"email": e, "verified": e in d["verified"], **({k: d["verified"][e].get(k) for k in ("at", "method", "orcid_listed", "orcid_checked")} if e in d["verified"] else {})} for e in mine]
+        return {"emails": rows, "mail": self.intros.mail_status(), "orcid_verified": bool(self._verified_orcid()),
+                "google_ready": os.path.isfile(os.path.join(self.dir, "google_client.json"))}
