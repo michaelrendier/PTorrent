@@ -204,7 +204,9 @@ python3 -m ptorrent_gui --engine ~/.ptorrent       # --wizard opens File ▸ New
 | `ptorrent.conf` | Apache (loopback only) proxying `http://localhost/PTorrent/` to the daemon; Server-Sent Events unbuffered |
 | `python-sites.conf`, `pyhello_app.wsgi` | the general `mod_wsgi` pattern for other Python sites |
 
-The shipped unit uses the engine directory `~/.ptorrent-dev`; change `--engine` in `ExecStart` to use another.
+The shipped unit is the development machine's: engine directory `~/.ptorrent`, downloads in `~/Downloads/PTorrent`, token kept across restarts, and a `--public-url` of
+`https://127.0.0.1/PTorrent/` (the Apache proxy). On another machine change the repository paths and `PTOL_MAIL_FROM`, create the engine directory first (run §4.1 once), and
+drop `--public-url` if there is no Apache.
 
 ---
 

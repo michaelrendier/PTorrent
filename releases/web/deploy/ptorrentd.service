@@ -6,7 +6,7 @@ After=network-online.target
 # The From address for introduction emails (PHP mail() -> sendmail). Bounces return here. Use an address your sendmail can send as; to relay through a provider, set Postfix relayhost.
 Environment=PTOL_MAIL_FROM=ptorrent@rendier-yoga.taild74f21.ts.net
 WorkingDirectory=/home/rendier/Projects/ThePlace/PTorrent/releases/web
-ExecStart=/home/rendier/Projects/ThePlace/PTorrent/.venv/bin/python -m ptorrentd --engine %h/.ptorrent-dev --port 8801 --allow-origin http://localhost --allow-origin http://127.0.0.1 --token-file %h/.config/ptorrent/ptorrentd.token --public-url http://localhost/PTorrent/
+ExecStart=/home/rendier/Projects/ThePlace/PTorrent/.venv/bin/python -m ptorrentd --engine %h/.ptorrent --port 8801 --allow-origin http://localhost --allow-origin http://127.0.0.1 --allow-origin https://localhost --allow-origin https://127.0.0.1 --token-file %h/.config/ptorrent/ptorrentd.token --keep-token --ptorrent-dir %h/Downloads/PTorrent --download-dir %h/Downloads/PTorrent --public-url https://127.0.0.1/PTorrent/
 Restart=on-failure
 RestartSec=5
 MemoryMax=1G
