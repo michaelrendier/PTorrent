@@ -16,7 +16,8 @@ export function startPresence({ onCounts } = {}) {
   if (!um || $("#presence")) return;
   const dot = h("i", { class: "light-dot" }), label = h("span", { id: "light-label" }, "OFFLINE");
   const btn = h("button", { id: "light", class: "light red", "aria-live": "polite" }, dot);
-  const wrap = h("div", { id: "presence" }, btn, label);
+  const marks = h("div", { id: "idmarks" });
+  const wrap = h("div", { id: "presence" }, btn, label, marks);
   um.append(wrap);
   const paint = (s) => {
     Presence.status = s;
@@ -31,6 +32,7 @@ export function startPresence({ onCounts } = {}) {
   const beat = async () => {
     try {
       paint(await api("presence_api", { method: "POST", json: { action: "heartbeat", focused: document.hasFocus() && !document.hidden, idle_s: Math.round((Date.now() - Presence.lastInput) / 1000) } }));
+      await paintMarks();
       const f = await api("friends_api");
       Presence.counts = { unread: f.friends.reduce((a, x) => a + (x.unread || 0), 0), incoming: f.friends.filter((x) => x.state === "incoming").length };
       if (onCounts) onCounts(Presence.counts);
@@ -38,6 +40,29 @@ export function startPresence({ onCounts } = {}) {
   };
   addEventListener("focus", beat); addEventListener("blur", beat); document.addEventListener("visibilitychange", beat);
   setInterval(beat, 30000); beat();
+}
+
+// ── the two marks under the light: an envelope only for a verified email, ORCID's iD icon only for an ORCID-signed verification (ORCID's icon is used unaltered and links to the record) ──
+function envelope() {
+  const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 20 16"); svg.setAttribute("width", "20"); svg.setAttribute("height", "16");
+  for (const [tag, at] of [["rect", { x: 1, y: 1, width: 18, height: 14, rx: 2, fill: "#000", stroke: "#fff", "stroke-width": 1.5 }], ["path", { d: "M2 3l8 6 8-6", fill: "none", stroke: "#fff", "stroke-width": 1.5 }]]) {
+    const el = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(at)) el.setAttribute(k, v);
+    svg.append(el);
+  }
+  return svg;
+}
+
+export async function paintMarks() {
+  const box = $("#idmarks");
+  if (!box) return;
+  const [email, orcid] = await Promise.all([api("email_api").catch(() => null), api("orcid_status").catch(() => null)]);
+  const kids = [];
+  if (email?.emails?.some((r) => r.verified)) kids.push(h("span", { class: "idmark", role: "img", title: "Email verified", "aria-label": "Email verified" }, envelope()));
+  if (orcid?.state === "VERIFIED") kids.push(h("a", { class: "idmark", href: `https://orcid.org/${orcid.orcid}`, target: "_blank", rel: "noopener", title: `ORCID verified: https://orcid.org/${orcid.orcid}`, "aria-label": `View ORCID record - ${orcid.orcid}` },
+    h("img", { src: "img/orcid-id.svg", alt: "ORCID iD", width: 16, height: 16 })));
+  box.replaceChildren(...kids);
 }
 
 // ── verified email: the blue check, the ORCID cross-check, and the buttons that make them ──
@@ -48,11 +73,15 @@ export function emailMarks(list, status, { onChange } = {}) {
     const r = rows[e.toLowerCase()];
     const kids = [span(e)];
     if (r?.verified) {
-      kids.push(h("span", { class: "vcheck", title: `Verified ${asTime(r.at)}: you opened the one-time link sent to this address.` }, "✔"));
+      kids.push(h("span", { class: "vcheck", title: r.method === "google" ? `Verified ${asTime(r.at)} by Google sign-in.` : `Verified ${asTime(r.at)}: you opened the one-time link sent to this address.` }, "✔"));
       kids.push(r.orcid_listed === true ? span("also on your ORCID record", "vnote ok")
         : r.orcid_listed === false ? h("span", { class: "vnote", title: "ORCID shows only emails their owner made public, so this means exactly that and no more." }, "not public on your ORCID record")
         : span("not cross-checked (sign in with ORCID)", "vnote"));
     } else {
+      if (/@(gmail|googlemail)\.com$/i.test(e) || status?.google_ready) kids.push(h("button", { class: "vbtn", title: "Sign in with Google; Google confirms the address. No email is sent. Use a browser on the computer where PTorrent runs.", onclick: async () => {
+        try { window.open((await api("google_begin", { method: "POST", json: { email: e } })).authorize_url, "_blank", "noopener"); }
+        catch (er) { toast(er.message, true); }
+      } }, "Verify with Google"));
       kids.push(h("button", { class: "vbtn", title: "Email a one-time link to this address; opening it marks the address verified.", onclick: async (ev) => {
         ev.target.disabled = true;
         try {
@@ -62,7 +91,7 @@ export function emailMarks(list, status, { onChange } = {}) {
             : `The message to ${e} is queued: ${r2.problems.join("; ") || "the mailer is not ready"}.`, r2.state !== "sent");
           if (onChange) onChange(true);
         } catch (er) { toast(er.message, true); ev.target.disabled = false; }
-      } }, "Verify…"));
+      } }, "Send link…"));
     }
     return h("div", { class: "email-row" }, kids);
   }));

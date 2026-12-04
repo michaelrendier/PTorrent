@@ -6,7 +6,7 @@
 // Every list is a VirtualList (viewport.js). Everything the page shows comes from ptorrent_core over rpc.js.
 "use strict";
 import { Session, Daemon, rpc, api, Store, RpcError } from "./rpc.js";
-import { startPresence, FriendsPage, emailMarks, presenceSettings } from "./people.js";
+import { startPresence, paintMarks, FriendsPage, emailMarks, presenceSettings } from "./people.js";
 import { VirtualList, assertPaneSound } from "./viewport.js";
 import { flagOf, countryName, countryList } from "./countries.js";
 import { PAGE_HELP, helpPage } from "./help.js";
@@ -647,15 +647,15 @@ PAGES.users = {
         ["Profile iD", oi.profile_orcid && (oi.state !== "VERIFIED" ? oi.profile_orcid : oi.matches_profile ? `${oi.profile_orcid} (matches)` : `${oi.profile_orcid}  DIFFERENT from the verified iD`)]]
         .flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v || "–")])),
       h("div", { style: "display:flex;gap:6px;margin:8px 0;flex-wrap:wrap" },
-        h("button", { onclick: signin, disabled: ready ? null : "disabled" }, oi.state === "VERIFIED" ? "Sign in again" : "Sign in with ORCID"),
-        oi.state === "VERIFIED" ? h("button", { onclick: async () => { await api("orcid_forget", { method: "POST", json: {} }); PF.ident = null; toast("verified identity removed from this device"); this.mount(main); } }, "Remove verified identity") : null),
-      h("div", { class: "note gap" }, ready ? "You are sent to orcid.org to sign in and approve, then returned here. Only your iD and name are read; ORCID's access token is discarded." :
+        h("button", { class: "orcid-btn", onclick: signin, disabled: ready ? null : "disabled" }, h("img", { src: "img/orcid-id.svg", alt: "ORCID iD" }), oi.state === "VERIFIED" ? "Sign in with ORCID again" : "Sign in with ORCID"),
+        oi.state === "VERIFIED" ? h("button", { onclick: async () => { await api("orcid_forget", { method: "POST", json: {} }); PF.ident = null; toast("verified identity removed from this device"); paintMarks(); this.mount(main); } }, "Remove verified identity") : null),
+      h("div", { class: "note gap" }, ready ? "You are sent to orcid.org to sign in and approve, then returned here. ORCID signs a token naming your iD; PTorrent checks that signature and that your record has a verified email. ORCID's access token is discarded." :
         "Not ready: Settings ▸ ORCID needs your own ORCID API client id, client secret and redirect address (free: orcid.org ▸ Developer tools)."),
       h("dl", { class: "kv" }, [["State", id.state], ["ORCID", id.orcid], ["Name", id.name], ["Verified at", id.verified_at], ["Method", id.method]]
         .flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v || "–")])),
       h("div", { style: "display:flex;gap:6px;margin:10px 0;flex-wrap:wrap" }, orcid,
         h("button", { onclick: () => act("identity_set", { orcid: orcid.value.trim() }, "ORCID set (ISO 7064 checked by the core)") }, "Set ORCID"),
-        h("button", { title: "Opens orcid.org so you can sign in and approve: only that proves you control the iD", onclick: () => ready ? orcidSignIn(os) : act("identity_verify", {}, "only the public record was checked (a claim, not a proof): set up ORCID sign-in in Settings ▸ ORCID for a real verification") }, "Verify"),
+        
         h("button", { onclick: () => act("identity_clear", {}, "identity cleared") }, "Clear")),
       h("div", { class: "note gap" }, "TO DISCUSS: who the users of this page are. Today the core has ONE identity per engine (ANONYMOUS → ORCID set → VERIFIED), " +
         "and the daemon has ONE session token for whoever opened the page. Open questions: several people on one daemon; roles " +
@@ -984,6 +984,8 @@ PAGES.settings = {
       h("div", { class: "note" }, "Kept in ~/.ptorrent/ptorrent.settings. A copy of the defaults, ptorrent.settings.default, sits beside it: if the settings file is deleted or damaged it is restored from the default (a damaged one is kept aside, never thrown away). ",
         h("button", { onclick: async () => { try { const s = await api("settings_file", { method: "POST", json: { reset: true } }); paintTheme(s.theme); toast("settings reset to the defaults"); this.mount(main); } catch (e) { toast(e.message, true); } } }, "Reset to defaults")),
       presenceBlock, seedBlock,
+      h("h3", {}, "Google (verify your email)"),
+      await googleSettings(),
       h("h3", {}, "ORCID (your own ORCID API client)"),
       h("div", { class: "field" }, h("label", {}, "Client id"), oc.id),
       h("div", { class: "field" }, h("label", {}, "Client secret"), oc.secret),
@@ -1553,3 +1555,16 @@ async function enrolScreen(code) {
   maybeWizard();
   if (new URLSearchParams(location.search).get("selftest") === "1") runSelftest();
 })();
+
+// Settings ▸ Google: the "Desktop app" client used to verify an email address. Paste the JSON Google's console downloads, or the id and secret.
+async function googleSettings() {
+  const g = (await api("google_settings").catch(() => null)) || {};
+  const id = h("input", { type: "text", size: 60, value: g.client_id || "", placeholder: "…apps.googleusercontent.com" });
+  const secret = h("input", { type: "password", size: 40, placeholder: g.secret_set ? "set (type to replace)" : "client secret" });
+  return h("div", {}, h("div", { class: "field" }, h("label", {}, "Client id"), id), h("div", { class: "field" }, h("label", {}, "Client secret"), secret),
+    h("button", { onclick: async () => {
+      try { await api("google_settings", { method: "POST", json: { client_id: id.value.trim(), client_secret: secret.value.trim() } }); secret.value = ""; toast("Google client saved on this device"); }
+      catch (e) { toast(`Google settings: ${e.message}`, true); }
+    } }, "Save Google client"),
+    h("div", { class: "note" }, "Google Cloud console ▸ Clients ▸ Create client ▸ Desktop app. Only your email address is requested. The secret stays on this device."));
+}
