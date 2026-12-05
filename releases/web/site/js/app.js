@@ -43,7 +43,7 @@ function sigmaHalf(j) {
 }
 
 // ── routing: one page at a time in #main, the sidebar is the section list ──────────────────────────────────────────
-const UI = { page: "jobs", filter: "all", jobSel: null, inspector: true, tab: "overview", lists: {} };
+const UI = { page: "jobs", filter: "all", jobSel: null, marked: new Set(), inspector: true, tab: "overview", lists: {} };
 
 // Where each list was left (Cody 2026-12-02: "remember position of seed list through updates or refreshes"): the scroll offset and the selected row's key, kept in localStorage
 // as they change, and put back once the rows are there: after the page is mounted again (an update) and after a browser refresh. Nothing secret is stored.
@@ -259,9 +259,19 @@ PAGES.jobs = {
         span(p.text, j.error ? "st-ERROR" : "", "", ), span(sigmaHalf(j)),
         h("span", {}, span(j.security?.tlp || "CLEAR", `tlp tlp-${j.security?.tlp || "CLEAR"}`)), span(j.id, "", "color:var(--mut)")];
     }, { emptyText: "No jobs yet. Press n to build a .ptorrent with a form, or File ▸ Add .ptorrent as a job to use one you already have. Help & getting started is in the sidebar.",
-      rowClass: (j) => rowTint(j),
+      rowClass: (j) => rowTint(j) + (UI.marked.has(j.id) ? " marked" : ""),
       onSelect: (i, j) => { UI.jobSel = j.id; renderInspector(); } });
     UI.lists.jobs = t.vl;
+    // several jobs at once: Ctrl/⌘-click adds or removes one, Shift-click takes the run from the selected row (Ctrl+Shift adds that run), Ctrl/⌘-A takes every row shown, a plain click goes back to one
+    t.vl.el.addEventListener("click", (e) => {                          // capture: before the list selects the row and draws it
+      const r = e.target.closest("[data-idx]"); if (!r) return;
+      const i = +r.dataset.idx, id = t.vl.items[i]?.id; if (!id) return;
+      const anchor = t.vl.items.findIndex((x) => x.id === UI.jobSel);
+      if (e.shiftKey && anchor >= 0) { if (!(e.ctrlKey || e.metaKey)) UI.marked.clear(); for (let k = Math.min(anchor, i); k <= Math.max(anchor, i); k++) UI.marked.add(t.vl.items[k].id); e.stopPropagation(); t.vl.render(); }
+      else if (e.ctrlKey || e.metaKey) { if (!UI.marked.size && anchor >= 0) UI.marked.add(UI.jobSel); UI.marked.has(id) ? UI.marked.delete(id) : UI.marked.add(id); }
+      else UI.marked.clear();
+    }, true);
+    t.vl.el.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") { e.preventDefault(); UI.marked = new Set(t.vl.items.map((x) => x.id)); t.vl.render(); count.textContent = `${UI.marked.size} selected`; } });
     const mem = Pos.attach(`jobs:${UI.filter}`, t.vl, (j) => j.id);        // one remembered position per sidebar filter
     const insp = h("div", { class: "bottom" }); const gutter = h("div", { class: "gutter", title: "drag to resize" });
     const top = h("div", { class: "top" }, t.head, t.body);
@@ -1215,8 +1225,26 @@ function moveSeedDialog(j) {
 
 // ── right-click menu on the queue list ──────────────────────────────────────────────────────────────────────────────
 function closeCtx() { document.querySelector(".ctxmenu")?.remove(); }
+// Resume every selected job that is PAUSED; the others are left alone and counted.
+async function resumeSelected() {
+  const ids = UI.marked.size ? [...UI.marked] : (UI.jobSel ? [UI.jobSel] : []);
+  const jobs = (Store.snap?.jobs || []).filter((j) => ids.includes(j.id)), paused = jobs.filter((j) => j.status === "PAUSED");
+  if (!paused.length) return toast(jobs.length ? "none of the selected jobs is PAUSED" : "select jobs first", true);
+  let ok = 0; const failed = [];
+  for (const j of paused) { try { await rpc("resume", { job_id: j.id }); ok++; } catch (e) { failed.push(`${j.name}: ${e.message}`); } }
+  await Store.refresh();
+  const left = jobs.length - paused.length;
+  toast(`${ok} resumed${left ? `, ${left} not paused (left as they were)` : ""}${failed.length ? ` · failed: ${failed.join("; ")}` : ""}`, failed.length > 0);
+}
 function openCtx(x, y, j) {
   closeCtx();
+  if (UI.marked.size > 1 && UI.marked.has(j.id)) {                      // a menu for the whole selection
+    const n = (Store.snap?.jobs || []).filter((x2) => UI.marked.has(x2.id) && x2.status === "PAUSED").length;
+    const bulk = h("div", { class: "ctxmenu", role: "menu" }, h("button", { disabled: n ? null : "disabled", onclick: () => { closeCtx(); resumeSelected(); } }, `Resume ${n} paused of ${UI.marked.size} selected`));
+    document.body.append(bulk);
+    bulk.style.left = Math.min(x, innerWidth - bulk.offsetWidth - 4) + "px"; bulk.style.top = Math.min(y, innerHeight - bulk.offsetHeight - 4) + "px";
+    return;
+  }
   const d = DL.of(j.id), running = j.status === "RUNNING", paused = j.status === "PAUSED";
   const locked = d?.files?.some((f) => f.encrypted), plain = d?.files?.some((f) => f.present);
   const seeding = j.status === "SEEDING", canSeed = (j.status === "DONE" || seeding) && !!j.progress?.artifact;
@@ -1233,7 +1261,10 @@ document.addEventListener("click", closeCtx);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeCtx(); });
 document.addEventListener("contextmenu", (e) => {
   const row = e.target.closest("#main .top .cols"); if (!row || UI.page !== "jobs" || row.closest(".thead")) return;
-  e.preventDefault(); row.click();                                   // the list's own click handler selects the row
+  e.preventDefault();
+  const hit = UI.lists.jobs?.items[+row.dataset.idx];
+  if (hit && UI.marked.size > 1 && UI.marked.has(hit.id)) return openCtx(e.clientX, e.clientY, hit);      // right-click inside a selection keeps it
+  row.click();                                                       // the list's own click handler selects the row
   const j = selectedJob(); if (j) openCtx(e.clientX, e.clientY, j);
 });
 
@@ -1256,6 +1287,7 @@ async function doAct(a) {
     case "remove": return need() && removeFromQueue(j);
     case "pause": return need() && act(j.status === "PAUSED" ? "resume" : "pause", { job_id: j.id }, j.status === "PAUSED" ? "resumed" : "paused");
     case "abort": return need() && act("abort", { job_id: j.id }, "aborted");
+    case "resume_selected": return resumeSelected();
     case "pause_all": return act("pause_all", {}, "all paused");
     case "resume_all": return act("resume_all", {}, "all resumed");
     case "seed_job": {                                                // right-click ▸ Seed / Stop seeding on a finished job: the status follows (DONE <-> SEEDING)
