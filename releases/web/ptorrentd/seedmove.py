@@ -17,7 +17,7 @@ import shutil
 import threading
 import time
 
-from .downloads import DownloadsError, expected_names
+from .downloads import DownloadsError
 
 CHUNK = 8 << 20
 SPARE = 1 << 30                       # keep 1 GiB free on the destination drive
@@ -66,7 +66,7 @@ class SeedMover:
         if os.path.realpath(src) == os.path.realpath(dest):
             raise SeedMoveError("the files are already in that folder", 409)
         files = []
-        for name in expected_names(self.downloads._job_raw(j)):
+        for name in self.downloads.names_for(j.id, j):
             for cand in (name, name + ".ptenc"):
                 p = os.path.join(src, cand)
                 if os.path.isfile(p):

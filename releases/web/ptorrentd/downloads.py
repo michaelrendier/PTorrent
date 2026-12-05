@@ -12,9 +12,11 @@ State per job: ``ok`` (everything expected is there), ``missing`` (something exp
 a job whose files are all absent and that has not finished is "not downloaded yet" (not an error); files that were there and are gone, or a finished job whose
 files are gone, are an error. The page paints those red.
 """
+import hashlib
 import json
 import os
 import re
+import shutil
 import tempfile
 import unicodedata
 
@@ -41,6 +43,14 @@ def expected_names(raw) -> list:
     return out
 
 
+def _sha(path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
 class Downloads:
     def __init__(self, engine_dir: str, engine, default_dir: str = "~/Downloads/PTorrent", library_dir: str = ""):
         self.path = os.path.join(os.path.expanduser(engine_dir), "profile", "downloads.json")
@@ -64,7 +74,8 @@ class Downloads:
                 "jobs": {str(k): v for k, v in jobs.items() if isinstance(v, str)},
                 "files": {str(k): v for k, v in files.items() if isinstance(v, str)},
                 "ignored": {str(k): True for k, v in d.get("ignored").items() if v is True} if isinstance(d.get("ignored"), dict) else {},
-                "had": {str(k): True for k, v in d.get("had").items() if v is True} if isinstance(d.get("had"), dict) else {}}
+                "had": {str(k): True for k, v in d.get("had").items() if v is True} if isinstance(d.get("had"), dict) else {},
+                "published": {str(k): v for k, v in d["published"].items() if isinstance(v, dict) and isinstance(v.get("name"), str) and _SEG.match(v["name"]) and v["name"] not in (".", "..")} if isinstance(d.get("published"), dict) else {}}
 
     def _write(self, d: dict):
         os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
@@ -117,15 +128,59 @@ class Downloads:
         self._write(d)
         return self.status()
 
+    # ── the finished file, put where the page says it is saved (Cody 2026-12-05: "not one thing that those jobs show is downloaded...exists") ──
+    def publish(self) -> list:
+        """Copy each finished job's artifact from the engine's store into the job's folder under its readable name.  Once per artifact (a file the owner later removes is not
+        put back); nothing is overwritten (a different file of that name gets the new one named ``…-<hash8>``); the store keeps its own copy.  Returns the paths written."""
+        store, jobs = getattr(self.engine, "artifacts", None), getattr(self.engine, "_jobs", None) or {}
+        if store is None:
+            return []
+        st, wrote, dirty = self._read(), [], False
+        for jid, j in sorted(jobs.items()):
+            h = (getattr(j, "progress", None) or {}).get("artifact")
+            if not h or jid in self.moving or str(getattr(j, "status", "")) not in ("DONE", "SEEDING") or (st["published"].get(jid) or {}).get("hash") == h:
+                continue
+            art = store.get(h)
+            if art is None:
+                continue
+            src = store._path(art.job_id, h, os.path.splitext(art.file_name)[1] or ".bin")
+            name = os.path.basename(art.file_name)
+            loc = st["jobs"].get(jid) or self.seeds_dir(st)
+            if not (_SEG.match(name) and name not in (".", "..") and os.path.isfile(src)):
+                continue
+            try:
+                os.makedirs(loc, exist_ok=True)
+                dst = os.path.join(loc, name)
+                if os.path.exists(dst) and not (os.path.getsize(dst) == os.path.getsize(src) and _sha(dst) == h):
+                    stem, ext = os.path.splitext(name)
+                    name = f"{stem}-{h[:8]}{ext}"
+                    dst = os.path.join(loc, name)
+                if not os.path.exists(dst):
+                    shutil.copyfile(src, dst + ".part")
+                    os.replace(dst + ".part", dst)
+                    wrote.append(dst)
+            except OSError:
+                continue                                       # tried again on the next pass
+            st["published"][jid] = {"hash": h, "name": name}
+            dirty = True
+        if dirty:
+            self._write(st)
+        return wrote
+
     # ── what is on disk ──
     def _job_raw(self, j):
         raw = getattr(getattr(j, "pf", None), "raw", None)
         return raw if isinstance(raw, dict) else {}
 
+    def names_for(self, jid, j, st=None) -> list:
+        """The files this job has on disk: its published artifact when there is one (that IS what it downloaded; a .bin the document names is built later), else the document's names."""
+        pub = (st or self._read())["published"].get(jid)
+        return [pub["name"]] if pub else expected_names(self._job_raw(j))
+
     def _one(self, jid, j, st) -> dict:
         loc = st["jobs"].get(jid) or self.seeds_dir(st)
         files = []
-        for name in expected_names(self._job_raw(j)):
+        for name in self.names_for(jid, j, st):
             p = os.path.join(loc, name)
             try:
                 present = os.path.isfile(p)

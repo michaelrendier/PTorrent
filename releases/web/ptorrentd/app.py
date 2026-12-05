@@ -945,6 +945,7 @@ def build_app(engine_dir: str, port: int, token: str, site_dir: str = SITE_DIR, 
     evaluation = Evaluation(engine, downloads)
     def _every_30s():                                                   # the automatic evaluation trigger and the "data set deleted -> back to QUEUED" check
         evaluation.autorun_once()
+        downloads.publish()                                             # finished files appear in the job's folder
         downloads.reconcile()
     task = cherrypy.process.plugins.BackgroundTask(30, _every_30s)
     cherrypy.engine.subscribe("start", task.start)

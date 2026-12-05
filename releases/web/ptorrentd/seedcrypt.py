@@ -202,13 +202,12 @@ class SeedCrypt:
         self.engine = engine
 
     def _files(self, job):
-        from .downloads import expected_names
         j = (getattr(self.engine, "_jobs", None) or {}).get(job)
         if j is None:
             raise SeedCryptError("no such job", 404)
         st = self.downloads._read()
         loc = st["jobs"].get(job) or self.downloads.seeds_dir(st)
-        names = expected_names(self.downloads._job_raw(j))
+        names = self.downloads.names_for(j.id, j)
         if not names:
             raise SeedCryptError("this job names no seed files", 409)
         return loc, names
