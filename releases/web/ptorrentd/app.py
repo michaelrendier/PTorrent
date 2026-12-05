@@ -41,6 +41,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SITE_DIR = os.path.join(os.path.dirname(HERE), "site")          # releases/web/site: the browser face
 SSE_POLL_S = 0.5                                                 # the core never calls back; progress is polled
 SSE_HEARTBEAT_S = 15.0
+STATE_EVERY_S = 5.0                                              # the daemon tells every open page to redraw at least this often
 REDACT_KEYS = {"secret"}                                         # never put a grant secret on the event stream
 
 # JSON-RPC 2.0 error codes (https://www.jsonrpc.org/specification#error_object)
@@ -182,9 +183,14 @@ class Api:
         cherrypy.response.headers["Cache-Control"] = "no-cache"
         engine, single, with_name = self.engine, bool(once), named != "0"
 
+        def jobs_now():                                   # what the page draws: every job's status, progress and error
+            with engine._lock:
+                return tuple((j.id, j.status, j.error, repr(j.progress)) for j in engine._jobs.values())
+
         def gen():
             nonlocal seq
             last_beat = time.monotonic()
+            seen, told, looked = None, 0.0, 0.0           # the daemon's own regular update (Cody 2026-12-04): STATE when anything changed, and at least every STATE_EVERY_S
             yield "retry: 2000\n\n"
             while True:
                 batch = engine.events(since_seq=seq, limit=500)
@@ -197,6 +203,12 @@ class Api:
                 if time.monotonic() - last_beat > SSE_HEARTBEAT_S:
                     last_beat = time.monotonic()
                     yield ": heartbeat\n\n"
+                now = time.monotonic()
+                if not single and now - looked >= 1.0:
+                    looked, cur = now, jobs_now()
+                    if cur != seen or now - told >= STATE_EVERY_S:
+                        seen, told = cur, now
+                        yield ("event: STATE\n" if with_name else "") + 'data: {"kind": "STATE"}\n\n'      # no id: Last-Event-ID stays on the event log
                 if not batch:
                     time.sleep(SSE_POLL_S)
         return gen()

@@ -17,7 +17,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="ptorrentd", description="PTorrent loopback daemon (127.0.0.1 only)")
     ap.add_argument("--engine", default="~/.ptorrent", help="Engine base directory (default ~/.ptorrent)")
     ap.add_argument("--port", type=int, default=8801, help="TCP port on 127.0.0.1 (default 8801)")
-    ap.add_argument("--threads", type=int, default=8)
+    ap.add_argument("--threads", type=int, default=40, help="worker threads: every open page holds one for its event stream (8 froze the page, 2026-12-04)")
     ap.add_argument("--allow-origin", action="append", default=[],
                     help="another origin that may call /api (repeatable), e.g. http://localhost behind Apache")
     ap.add_argument("--token-file", help="write the session token here (mode 600) instead of printing it")
