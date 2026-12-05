@@ -86,19 +86,31 @@ export const Store = {
   },
   connect() {
     // named=0: every kind arrives at onmessage (named SSE events only reach listeners registered by exact name).
-    const es = new EventSource(Daemon.url(`api/events?since=${this.seq}&named=0&token=${encodeURIComponent(Session.token)}`));
+    // Start near the end of the event log (the Log page keeps maxEvents): replaying it all from 0 sent 87,215 events on every page load.
+    if (!this.seq && this.snap?.events_seq) this.seq = Math.max(0, this.snap.events_seq - this.maxEvents);
+    let es = null, heard = Date.now();
     let pending = null;                               // coalesce bursts: one snapshot refresh per 300 ms at most
+    const soon = () => { if (!pending) pending = setTimeout(() => { pending = null; this.refresh().catch(() => {}); }, 300); };
     const onEvent = (ev) => {
+      heard = Date.now();
       const data = JSON.parse(ev.data);
+      if (data.kind === "STATE") return soon();       // the daemon's regular update: redraw, nothing to log
       this.seq = data.seq;
       this.events.push(data);
       if (this.events.length > this.maxEvents) this.events.splice(0, this.events.length - this.maxEvents);
       this.emit("event");
-      if (!pending) pending = setTimeout(() => { pending = null; this.refresh().catch(() => {}); }, 300);
+      soon();
     };
-    es.onmessage = onEvent;
-    es.onopen = () => { this.conn = "live"; this.emit("conn"); };
-    es.onerror = () => { this.conn = "reconnecting"; this.emit("conn"); };   // EventSource retries; Last-Event-ID replays
+    const open = () => {
+      es?.close(); heard = Date.now();
+      es = new EventSource(Daemon.url(`api/events?since=${this.seq}&named=0&token=${encodeURIComponent(Session.token)}`));
+      es.onmessage = onEvent;
+      es.onopen = () => { this.conn = "live"; this.emit("conn"); soon(); };
+      es.onerror = () => { this.conn = "reconnecting"; this.emit("conn"); };   // EventSource retries; Last-Event-ID replays
+    };
+    open();
+    // The daemon speaks at least every 5 s.  Silence for 20 s means the stream is dead (EventSource gives up for good after some errors): open a new one.
+    setInterval(() => { if (Date.now() - heard > 20000) { this.conn = "reconnecting"; this.emit("conn"); soon(); open(); } }, 5000);
     return es;
   },
 };
