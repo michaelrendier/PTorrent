@@ -17,6 +17,7 @@ import re
 import urllib.parse
 
 from .net import HttpClient
+from . import textcheck as _textcheck
 
 # ── HTML -> prose ──────────────────────────────────────────────────────────
 
@@ -165,7 +166,10 @@ def resolve(url: str, *, order: list[str], http: HttpClient, robots,
             if r.status != 200 or not r.body:
                 return Resolved("html", status=r.status, sha256=r.sha256)
             ctype = r.headers.get("Content-Type", "")
-            body = r.body.decode("utf-8", "replace")
+            body = _textcheck.decode(r.body, ctype)
+            why = _textcheck.problem(body)
+            if why:
+                raise ValueError(why)                          # crawl.py marks the item ERROR; nothing unreadable is saved
             if "application/json" in ctype:
                 try:
                     data = json.loads(body)

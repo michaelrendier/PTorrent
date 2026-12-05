@@ -55,7 +55,7 @@ _DEFAULT_CRAWL_POLITENESS = {
 }
 _DEFAULT_CRAWL_HTTP = {
     "timeout_s": 15,
-    "max_bytes_per_page": 2_000_000,
+    "max_bytes_per_page": 64_000_000,        # ASSIGNED (was 2,000,000, which cut Livy); a larger page is an ERROR, never a part
     "accept": ["text/html", "application/json", "text/plain"],
     "range_resume": True,
     "conditional": True,

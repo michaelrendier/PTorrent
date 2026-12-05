@@ -263,7 +263,7 @@ class HttpResponse:
 
 class HttpClient:
     def __init__(self, ua: str, accept_language: str = "en",
-                 timeout: float = 15.0, max_bytes: int = 2_000_000,
+                 timeout: float = 15.0, max_bytes: int = 64_000_000,
                  from_header: str | None = None, etag_store=None):
         self.ua = ua
         self.accept_language = accept_language
@@ -294,19 +294,26 @@ class HttpClient:
         return h
 
     @staticmethod
-    def _decompress(data: bytes, enc: str) -> bytes:
+    def _decompress(data: bytes, enc: str, limit: int) -> bytes:
+        """Unzip completely or raise.  Raw compressed bytes are never handed on as the page."""
         enc = (enc or "").lower()
-        try:
-            if enc == "gzip":
-                return gzip.decompress(data)
-            if enc == "deflate":
-                try:
-                    return zlib.decompress(data)
-                except zlib.error:
-                    return zlib.decompress(data, -zlib.MAX_WBITS)
-        except Exception:
+        if enc not in ("gzip", "x-gzip", "deflate"):
             return data
-        return data
+        out, rest = b"", data
+        try:
+            while True:
+                wbits = 31 if enc != "deflate" else (15 if rest[:1] == b"x" else -zlib.MAX_WBITS)
+                d = zlib.decompressobj(wbits)
+                out += d.decompress(rest, limit + 1 - len(out))
+                if len(out) > limit:
+                    raise TooLarge(f"page is larger than max_bytes_per_page ({limit:,}) once unzipped")
+                if not d.eof:
+                    raise NetError("compressed answer is cut short")
+                rest = d.unused_data
+                if enc == "deflate" or rest[:2] != b"\x1f\x8b":
+                    return out
+        except zlib.error as e:
+            raise NetError(f"answer could not be unzipped: {e}") from None
 
     def get(self, url: str, accept: list[str] | None = None,
             extra_headers: dict | None = None) -> HttpResponse:
@@ -315,8 +322,13 @@ class HttpClient:
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 raw = r.read(self.max_bytes + 1)
+                if len(raw) > self.max_bytes:              # never keep the first part of a page and call it the page
+                    raise TooLarge(f"page is larger than max_bytes_per_page ({self.max_bytes:,})")
+                length = r.headers.get("Content-Length")
+                if length and length.isdigit() and len(raw) < int(length):
+                    raise NetError(f"answer cut short: {len(raw):,} of {int(length):,} bytes")
                 enc = r.headers.get("Content-Encoding", "")
-                body = self._decompress(raw, enc)[: self.max_bytes]
+                body = self._decompress(raw, enc, self.max_bytes)
                 resp = HttpResponse(url, r.status, dict(r.headers), body)
         except urllib.error.HTTPError as e:
             if e.code == 304:
@@ -342,3 +354,7 @@ class HttpClient:
 
 class NetError(Exception):
     pass
+
+
+class TooLarge(ValueError):
+    """The same every time: the crawler marks the item ERROR without retrying."""

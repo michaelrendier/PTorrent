@@ -21,6 +21,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from . import chain as _chain
+from . import textcheck as _textcheck
+from .net import NetError
 from . import custody as _custody
 from . import labels as _labels
 from . import phonebook as _pb
@@ -422,11 +424,27 @@ class Engine:
                 j.progress = {"studied": studied, "skipped": skipped,
                               "items": counts}
                 self._persist_job(j)
+        # FINAL CHECK before the job finishes (2026-12-05): every kept page is read again (the spool may hold pages from an older run); a damaged one is left out and marked ERROR.
+        damaged = {}
+        for i in sorted(chunks):
+            why = _textcheck.problem(chunks[i].decode("utf-8", "replace"))
+            if why:
+                damaged[i] = why
+        for i, why in damaged.items():
+            del chunks[i]
+            studied -= 1
+            self.db.execute("UPDATE items SET status=?, detail=? WHERE job_id=? AND idx=?", ("ERROR", why[:200], j.id, i))
+            self._emit("ITEM_ERROR", {"idx": i, "detail": why[:200]}, j.id)
+        counts = {r["status"]: r["c"] for r in self.db.query("SELECT status, COUNT(*) c FROM items WHERE job_id=? GROUP BY status", (j.id,))}
+        failed = counts.get("ERROR", 0)
+        j.progress = {"studied": studied, "skipped": skipped, "items": counts, "check": {"kept": len(chunks) + len(rows_by_idx), "failed": failed}}
         blob_chunks = [chunks[i] for i in sorted(chunks)]
         rows_out = [r for i in sorted(rows_by_idx) for r in rows_by_idx[i]]
         if j.cancel.is_set():                               # aborted: keep the spool so the job can be started again and carry on
             return
 
+        if not chunks and not rows_by_idx and failed:
+            raise PtError(PtErr.E_IO, f"every page failed ({failed}): see Items; nothing was saved")
         # artifact-before-stream: write the accumulated payload, then ACQUIRE
         payload = (b"\n\n".join(blob_chunks) if blob_chunks
                    else json.dumps(rows_out, ensure_ascii=False).encode("utf-8"))
@@ -438,6 +456,10 @@ class Engine:
                 source_url=(pf.crawl_seeds()[0]["url"] if pf.crawl_seeds() else ""),
                 marking=marking, retain=True,
                 ext=".json" if rows_out else ".txt")
+            path = self.artifacts._path(art.job_id, art.file_hash, ".json" if rows_out else ".txt")
+            with open(path, "rb") as f:                      # the file on disk is the one that was checked
+                if sha256_bytes(f.read()) != art.file_hash:
+                    raise PtError(PtErr.E_IO, "the saved file does not match what was fetched: nothing is kept as finished")
             self.custody.add_tx(_chain.ANNOUNCE, actor=self.identity.peer_id(),
                                 object_hash=art.file_hash, file_name=art.file_name,
                                 file_size=art.size, marking=marking,
@@ -530,7 +552,10 @@ class Engine:
                     if not ok:
                         return None
                 with crawler.sched.slot(url):
-                    r = crawler.http.get(url, accept=["image/*", "*/*"])
+                    try:
+                        r = crawler.http.get(url, accept=["image/*", "*/*"])
+                    except (NetError, ValueError):
+                        return None
                 return r.body if r.status == 200 and r.body else None
 
             def _acq(url, sha, size):

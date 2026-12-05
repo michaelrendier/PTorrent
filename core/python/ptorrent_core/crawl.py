@@ -166,7 +166,7 @@ class Crawler:
                     break
                 except (UnicodeError, ValueError) as e:       # an address or answer that cannot be handled is the same every time: no retries, this page is marked ERROR and the job goes on
                     it.status = ItemState.ERROR
-                    it.detail = f"cannot request: {type(e).__name__}: {e}"[:200]
+                    it.detail = f"{type(e).__name__}: {e}"[:200]
                     self._persist(job_id, it)
                     self.event("ITEM_ERROR", {"idx": it.idx, "detail": it.detail})
                     res = None
