@@ -1,0 +1,4 @@
+# Downloaded files stay LOCAL (licences vary); only the source notes are committed.
+*
+!.gitignore
+!*.md
