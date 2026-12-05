@@ -67,3 +67,20 @@ def test_text_check():
     assert textcheck.problem("a\x00b")
     assert textcheck.decode("café".encode("latin-1"), "text/html; charset=ISO-8859-1") == "café"
     assert textcheck.decode(b'<?xml version="1.0" encoding="ISO-8859-1"?><a>caf\xe9</a>').endswith("café</a>")
+
+
+def test_a_job_that_gets_nothing_is_an_error_not_an_empty_file(tmp_path, base):
+    import time
+
+    from ptorrent_core import Engine
+    eng = Engine(str(tmp_path))
+    CASES["/empty"] = (b"", {})
+    jid = eng.add({"ptorrent_version": "1.2", "type": "corpus", "name": "nothing", "bin": "n.bin", "primary_tags": ["X"], "color": "cyan", "description": "t",
+                   "crawl": {"seeds": [{"tag": "W", "url": base + "/empty"}], "policy": {"respect_robots": False, "default_delay_s": 0}}})["job_id"]
+    eng.start(jid)
+    for _ in range(200):
+        if eng._jobs[jid].status not in ("RUNNING", "PREFLIGHT"):
+            break
+        time.sleep(0.05)
+    j = eng._jobs[jid]
+    assert j.status == "ERROR" and "nothing was saved" in j.error and not j.progress.get("artifact")

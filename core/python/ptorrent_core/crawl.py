@@ -91,7 +91,7 @@ class Crawler:
         self.http = HttpClient(
             ua=pol["ua"], accept_language=pol["accept_language"],
             timeout=http_cfg["timeout_s"], max_bytes=http_cfg["max_bytes_per_page"],
-            from_header=None, etag_store=db)
+            from_header=None, etag_store=None)      # no "not modified" answers: a job keeps no earlier copy to reuse, so a 304 left it with nothing (2026-12-05)
         self._backoff = pol["backoff"]
 
     # ── frontier ──

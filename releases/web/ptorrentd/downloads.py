@@ -51,6 +51,13 @@ def _sha(path) -> str:
     return h.hexdigest()
 
 
+def folder_name(title) -> str:
+    """The .ptorrent's title as one folder name: UTF-8 kept; separators and control characters replaced; at most 200 bytes (never splitting a character)."""
+    t = unicodedata.normalize("NFC", str(title or ""))
+    t = re.sub(r"[/\\\x00-\x1f\x7f]+", "-", t).strip(" .")
+    return t.encode("utf-8")[:200].decode("utf-8", "ignore").rstrip(" .") or "untitled"
+
+
 class Downloads:
     def __init__(self, engine_dir: str, engine, default_dir: str = "~/Downloads/PTorrent", library_dir: str = ""):
         self.path = os.path.join(os.path.expanduser(engine_dir), "profile", "downloads.json")
@@ -130,38 +137,54 @@ class Downloads:
 
     # ── the finished file, put where the page says it is saved (Cody 2026-12-05: "not one thing that those jobs show is downloaded...exists") ──
     def publish(self) -> list:
-        """Copy each finished job's artifact from the engine's store into the job's folder under its readable name.  Once per artifact (a file the owner later removes is not
-        put back); nothing is overwritten (a different file of that name gets the new one named ``…-<hash8>``); the store keeps its own copy.  Returns the paths written."""
+        """Put each finished job's artifact in a folder named after the .ptorrent title, as a torrent does (Cody 2026-12-05), inside the job's location, which then IS that folder.
+        Once per artifact (a file the owner later removes is not put back); nothing is overwritten (a different file of that name gets the new one named ``…-<hash8>``); the store
+        keeps its own copy.  A file published before folders existed is moved into its folder.  Returns the paths written or moved."""
         store, jobs = getattr(self.engine, "artifacts", None), getattr(self.engine, "_jobs", None) or {}
         if store is None:
             return []
         st, wrote, dirty = self._read(), [], False
         for jid, j in sorted(jobs.items()):
+            if jid in self.moving or str(getattr(j, "status", "")) not in ("DONE", "SEEDING"):
+                continue
             h = (getattr(j, "progress", None) or {}).get("artifact")
-            if not h or jid in self.moving or str(getattr(j, "status", "")) not in ("DONE", "SEEDING") or (st["published"].get(jid) or {}).get("hash") == h:
+            had = st["published"].get(jid) or {}
+            if not h or (had.get("hash") == h and had.get("folder")):
                 continue
             art = store.get(h)
             if art is None:
                 continue
+            folder = folder_name(getattr(getattr(j, "pf", None), "name", "") or jid)
+            base = st["jobs"].get(jid) or self.seeds_dir(st)
+            dest = base if os.path.basename(base.rstrip("/")) == folder else os.path.join(base, folder)
             src = store._path(art.job_id, h, os.path.splitext(art.file_name)[1] or ".bin")
             name = os.path.basename(art.file_name)
-            loc = st["jobs"].get(jid) or self.seeds_dir(st)
-            if not (_SEG.match(name) and name not in (".", "..") and os.path.isfile(src)):
+            if not (_SEG.match(name) and name not in (".", "..")):
                 continue
             try:
-                os.makedirs(loc, exist_ok=True)
-                dst = os.path.join(loc, name)
-                if os.path.exists(dst) and not (os.path.getsize(dst) == os.path.getsize(src) and _sha(dst) == h):
-                    stem, ext = os.path.splitext(name)
-                    name = f"{stem}-{h[:8]}{ext}"
-                    dst = os.path.join(loc, name)
-                if not os.path.exists(dst):
-                    shutil.copyfile(src, dst + ".part")
-                    os.replace(dst + ".part", dst)
-                    wrote.append(dst)
+                os.makedirs(dest, exist_ok=True)
+                if had.get("hash") == h:                       # published flat by the first version: move it, do not copy it again
+                    old, new = os.path.join(base, had["name"]), os.path.join(dest, had["name"])
+                    if os.path.isfile(old) and not os.path.exists(new):
+                        os.replace(old, new)
+                        wrote.append(new)
+                    name = had["name"]
+                else:
+                    if not os.path.isfile(src):
+                        continue
+                    dst = os.path.join(dest, name)
+                    if os.path.exists(dst) and not (os.path.getsize(dst) == os.path.getsize(src) and _sha(dst) == h):
+                        stem, ext = os.path.splitext(name)
+                        name = f"{stem}-{h[:8]}{ext}"
+                        dst = os.path.join(dest, name)
+                    if not os.path.exists(dst):
+                        shutil.copyfile(src, dst + ".part")
+                        os.replace(dst + ".part", dst)
+                        wrote.append(dst)
             except OSError:
                 continue                                       # tried again on the next pass
-            st["published"][jid] = {"hash": h, "name": name}
+            st["published"][jid] = {"hash": h, "name": name, "folder": folder}
+            st["jobs"][jid] = dest
             dirty = True
         if dirty:
             self._write(st)

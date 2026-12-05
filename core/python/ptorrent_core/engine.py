@@ -443,8 +443,8 @@ class Engine:
         if j.cancel.is_set():                               # aborted: keep the spool so the job can be started again and carry on
             return
 
-        if not chunks and not rows_by_idx and failed:
-            raise PtError(PtErr.E_IO, f"every page failed ({failed}): see Items; nothing was saved")
+        if not chunks and not rows_by_idx:                   # an empty result is not a finished job (it was saved as "[]" and shown SEEDING, 2026-12-05)
+            raise PtError(PtErr.E_IO, f"no page gave any content ({failed} failed, {skipped} skipped): see Items; nothing was saved")
         # artifact-before-stream: write the accumulated payload, then ACQUIRE
         payload = (b"\n\n".join(blob_chunks) if blob_chunks
                    else json.dumps(rows_out, ensure_ascii=False).encode("utf-8"))
