@@ -73,6 +73,10 @@ body.framed #back-app { display:none; }
 #libmodal .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; width:min(760px,100%); padding:14px; }
 .librow { display:flex; gap:8px; align-items:center; width:100%; text-align:left; margin-top:6px; }
 .librow .nm { flex:1; min-width:0; } .librow .nm b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .librow .nm span { color:var(--mut); font-size:13px; }
+.sanlist { max-height:55vh; overflow:auto; border:1px solid var(--line); border-radius:10px; padding:0 12px; margin-top:6px; }
+.sanrule { border-bottom:1px solid var(--line); padding-bottom:8px; } .sanrule:last-child { border-bottom:0; }
+pre.sanre { background:var(--panel2); border:1px solid var(--line); border-radius:6px; padding:6px 8px; margin:4px 0 4px 34px; font-size:13px; white-space:pre-wrap; word-break:break-all; }
+ol.sanex { margin:2px 0 0 34px; padding-left:20px; font-size:13px; color:var(--mut); }
 .mark-ok { color:var(--ok); } .mark-bad { color:var(--bad); }
 .toast { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(90px + env(safe-area-inset-bottom)); background:var(--sel); border:1px solid var(--acc); padding:10px 16px; border-radius:10px; z-index:9; max-width:90vw; }
 .toast.bad { border-color:var(--bad); }
@@ -85,6 +89,7 @@ body.framed #back-app { display:none; }
 <div id="libmodal" hidden role="dialog" aria-label="Library"><div class="panel"><div class="row" style="align-items:center"><h2 style="margin:0">Library</h2><button class="small fix" type="button" onclick="document.getElementById('libmodal').hidden=true">Close ×</button></div><div id="libbody"></div></div></div>
 <footer class="bar"><button id="back">‹ Back</button><div class="status" id="status"></div><button class="primary" id="next">Next ›</button></footer>
 
+<script src="js/sanitizers.js"></script>
 <script id="pt-logic">
 // ════ LOGIC (pure: no DOM). Mirrors ptorrent_core: ptfile._validate, labels.validate, jexpr, wizard.build, sigma.classify. ════
 const PT = (() => {
@@ -414,7 +419,7 @@ function buildSecurity(a, warnings) {
 }
 // What the form models, per block: any OTHER key in a loaded file is kept as it was (spec §0: unknown fields are never discarded).
 const MODELLED = {
-  top: ["ptorrent_version","type","name","description","color","bin","requires_bin","primary_tags","source","crawl","distribution","security","resources","evaluation","phonebook","data_model"],
+  top: ["ptorrent_version","type","name","description","color","bin","requires_bin","primary_tags","source","crawl","distribution","security","resources","evaluation","phonebook","data_model","sanitize"],
   source: ["mode","endpoint","format","query","url","value_col","pagination","total_known"],
   data_model: ["type","dimensions","units","native_format","access"],
   evaluation: ["methodology","j_col","j_num_col","j_den_col","j_expr","j_expr_cols","fn","fn_params","prediction","J_ambient","max_rows","σ_table","modules","auto"],
@@ -457,6 +462,12 @@ function build(a) {
     sec = { ...extra, ...sec, ...extra, labels: truthy(labels) ? labels : undefined }; if (sec.labels === undefined) delete sec.labels;
   }
   if (sec) doc.security = sec;
+  const san = isObj(a.sanitize) ? a.sanitize : {};                    // sanitizers the author chose (recorded; the engine does not apply them yet)
+  const script = String(san.script || ""), regex = {}, action = {};    // every chosen expression is written out in full: the .ptorrent defines it, not this page
+  for (const r of (typeof SANITIZERS !== "undefined" ? SANITIZERS : [])) if ((san.rules || []).includes(r.id)) r.regex.forEach((x, i) => { regex[r.names[i]] = x; action[r.names[i]] = r.actions[i]; });
+  for (const [n, x] of Object.entries(san.extra || {})) if (!(n in regex)) { regex[n] = x.regex; if (x.action) action[n] = x.action; }      // hand-written ones in a loaded file are kept as they are
+  const named = Object.keys(regex).length;
+  if (["corpus", "dataset", "transfer"].includes(t) && (named || script.trim())) doc.sanitize = { ...(named ? { dialect: "python-re", regex, action } : {}), ...(script.trim() ? { script } : {}) };
   let listing = a.seed_listing || "off"; if (tlpOf(doc.security) !== "CLEAR") listing = "off";
   doc.distribution = { seed_listing: listing, trackers: a.trackers || [] };
   const res = clean(a.resources); if (res) doc.resources = res;
@@ -485,7 +496,7 @@ const cname = (c) => { try { return (dnames && dnames.of(c)) || c; } catch { ret
 const clist = () => [...PT.COUNTRY_CODES].map((code) => ({ code, name: cname(code) })).sort((a, b) => a.name.localeCompare(b.name));
 const fresh = () => ({ type: "corpus", name: "", description: "", color: "gold", primary_tags: [], bin: "", requires_bin: "", seeds: [], source: {}, data_model: {}, evaluation: { method: "j_expr" },
   phonebook: {}, hazards: [], level3_test: null, atlas_offensive: true, atlas_techniques: ["AML.T0019", "AML.T0020"], atlas_mitigations: [], atlas_note: "", embargo_until: "", contact_orcid: "",
-  cwe: [], cvss: {}, cve_id: "", lawful_basis: "", seed_listing: "off", trackers: [], resources: {}, crawl: {}, securityKeep: null, keepSecurity: false, raw: null,
+  cwe: [], cvss: {}, cve_id: "", lawful_basis: "", seed_listing: "off", trackers: [], resources: {}, crawl: {}, sanitize: { rules: [], script: "" }, securityKeep: null, keepSecurity: false, raw: null,
   cyber: false, cyber_tlp: "", disc_status: "", disc_cve: "", disc_reported: "", country: "", jurisdiction_ack: false, libName: "" });
 let S = fresh(), step = 0, loadedName = "";
 const params = new URLSearchParams(location.search);
@@ -589,10 +600,40 @@ const card = (title, help, ...kids) => h("section", { class: "card" }, h("h2", {
 
 // ── the steps ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 const crawls = () => ["corpus", "dataset", "transfer"].includes(S.type);
+// The Sanitize step: any number of rules at once (check boxes), each shown with its regular expression and what every part of it does, in a list that scrolls on its own.
+function sanitizeStep() {
+  if (!PT.isObj(S.sanitize)) S.sanitize = { rules: [], script: "" };
+  const known = typeof SANITIZERS !== "undefined" ? SANITIZERS : [];
+  const count = h("div", { class: "help" });
+  const showCount = () => { count.textContent = `${(S.sanitize.rules || []).length} of ${known.length} selected. They run in the order listed.`; };
+  const rows = known.map((r) => {
+    const box = h("input", { type: "checkbox", id: `san-${r.id}`, value: r.id });
+    box.checked = (S.sanitize.rules || []).includes(r.id);
+    box.addEventListener("change", () => {
+      const on = new Set(S.sanitize.rules || []); box.checked ? on.add(r.id) : on.delete(r.id);
+      S.sanitize.rules = known.map((x) => x.id).filter((x) => on.has(x));       // always in catalogue order
+      showCount(); changed();
+    });
+    return h("div", { class: "sanrule" },
+      h("label", { class: "check" }, box, h("span", {}, h("b", {}, r.name), ` · ${r.kind}`, h("div", { class: "help" }, r.description))),
+      r.regex.map((x) => h("pre", { class: "sanre" }, x)),
+      h("ol", { class: "sanex" }, r.explain.map((x) => h("li", {}, x))));
+  });
+  showCount();
+  const mine = Object.entries(S.sanitize.extra || {});
+  if (mine.length) rows.unshift(h("div", { class: "sanrule" }, h("b", {}, "Written in this file (not in the list)"), mine.map(([n, x]) => h("div", {}, h("div", { class: "help" }, `${n} · ${x.action || "no action given"}`), h("pre", { class: "sanre" }, x.regex)))));
+  const script = h("textarea", { class: "code", spellcheck: "false", placeholder: "your own sanitizing code" });
+  script.value = S.sanitize.script || ""; script.addEventListener("input", () => { S.sanitize.script = script.value; changed(); });
+  return h("div", {}, h("h2", {}, "Sanitize"),
+    h("div", { class: "note" }, "Each expression you tick is written into the .ptorrent as name: regex. The engine does not apply them yet."),
+    count, h("div", { class: "sanlist", role: "group", "aria-label": "Sanitizers" }, rows),
+    field("Custom sanitization", "your own code, saved with the file; it is not run, and code from someone else's .ptorrent will have to be shown and approved first", script));
+}
 function stepList() {
   const L = [{ id: "basics", t: "Basics" }];
   L.push({ id: "source", t: S.type === "corpus" || S.type === "transfer" ? "Pages" : S.type === "phonebook" ? "Dataset entry" : "Data source" });
   if (S.type === "evaluation") L.push({ id: "evaluate", t: "Evaluation" });
+  if (["corpus", "dataset", "transfer"].includes(S.type)) L.push({ id: "sanitize", t: "Sanitize" });
   L.push({ id: "safety", t: "Safety" }, { id: "share", t: "Sharing" });
   if (crawls()) L.push({ id: "crawl", t: "Crawl policy" });
   L.push({ id: "review", t: "Review & save" });
@@ -620,6 +661,7 @@ function cyberCards() {
   ];
 }
 const VIEWS = {
+  sanitize() { return [sanitizeStep()]; },
   basics() {
     const cards = Object.entries(PT.TYPES).map(([k, [nm, d]]) => h("button", { type: "button", class: "pick", "aria-pressed": String(S.type === k), onclick: () => { S.type = k; step = Math.min(step, stepList().length - 1); changed(); render(); } }, h("b", {}, nm), h("span", {}, d)));
     const sw = Object.entries(PT.COLORS).map(([k, c]) => h("button", { type: "button", class: "sw", title: k, "aria-label": k, "aria-pressed": String(S.color === k), style: `background:${c}`, onclick: () => { S.color = k; changed(); render(); } }));
@@ -846,6 +888,14 @@ function save() { if (blocked()) return; const a = h("a", { href: URL.createObje
 async function share() { if (blocked()) return; const f = new File([asText()], fileName(), { type: "application/json" });
   if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: S.name }); } catch {} } else toast("Sharing a file is not available here: use Save", true); }
 async function copy() { try { await navigator.clipboard.writeText(asText()); toast("JSON copied"); } catch { const r = document.createRange(); r.selectNodeContents($("#json")); getSelection().removeAllRanges(); getSelection().addRange(r); toast("Selected: copy it yourself", true); } }
+// A loaded file's expressions: a catalogue rule is ticked when ALL its expressions are there word for word; anything else stays as the file wrote it.
+function readSanitize(san) {
+  san = PT.isObj(san) ? san : {};
+  const regex = PT.isObj(san.regex) ? { ...san.regex } : {}, action = PT.isObj(san.action) ? san.action : {}, rules = [], extra = {};
+  for (const r of (typeof SANITIZERS !== "undefined" ? SANITIZERS : [])) if (r.regex.every((x, i) => regex[r.names[i]] === x)) { rules.push(r.id); r.names.forEach((n) => delete regex[n]); }
+  for (const [n, x] of Object.entries(regex)) extra[n] = { regex: x, action: action[n] };
+  return { rules, extra, script: san.script || "" };
+}
 function fromDoc(doc) {                                   // a loaded file -> form state (the inverse of PT.build); the original stays in S.raw
   if (!PT.isObj(doc) || typeof doc.type !== "string" || !(doc.type in PT.TYPES)) throw new Error("this is not a .ptorrent file (no valid type)");
   const n = fresh(); n.raw = PT.clone(doc); n.type = doc.type; n.name = doc.name || ""; n.description = doc.description || ""; n.color = doc.color || "gold"; n.primary_tags = [...(doc.primary_tags || [])];
@@ -853,7 +903,7 @@ function fromDoc(doc) {                                   // a loaded file -> fo
   const seeds = (doc.crawl && doc.crawl.seeds) || doc.urls || []; n.seeds = seeds.filter((s) => s && s.url).map((s) => ({ tag: s.tag || "", url: s.url }));
   n.crawl = PT.clone(doc.crawl || {}); delete n.crawl.seeds; n.source = PT.clone(doc.source || {}); n.data_model = PT.clone(doc.data_model || {}); n.phonebook = PT.clone(doc.phonebook || {});
   const ev = PT.clone(doc.evaluation || {}); delete ev.j_expr_cols; delete ev["σ_table"]; ev.method = ev.j_expr ? "j_expr" : ev.j_col ? "j_col" : ev.j_num_col ? "j_num_col" : ev.fn ? "fn" : "j_expr"; n.evaluation = ev;
-  n.resources = PT.clone(doc.resources || {}); n.seed_listing = (doc.distribution || {}).seed_listing || "off"; n.trackers = [...((doc.distribution || {}).trackers || [])];
+  n.resources = PT.clone(doc.resources || {}); n.sanitize = readSanitize(doc.sanitize); n.seed_listing = (doc.distribution || {}).seed_listing || "off"; n.trackers = [...((doc.distribution || {}).trackers || [])];
   if (PT.isObj(doc.security) && Object.keys(doc.security).length) {
     n.securityKeep = PT.clone(doc.security); n.keepSecurity = true; const sc = doc.security;
     if (sc.track === "cybersecurity") { n.cyber = true; n.cyber_tlp = (sc.labels || {}).tlp || ""; n.disc_status = (sc.disclosure || {}).status || ""; n.disc_cve = (sc.disclosure || {}).cve_id || "";
