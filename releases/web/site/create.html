@@ -463,8 +463,11 @@ function build(a) {
   }
   if (sec) doc.security = sec;
   const san = isObj(a.sanitize) ? a.sanitize : {};                    // sanitizers the author chose (recorded; the engine does not apply them yet)
-  const rules = (san.rules || []).filter((x) => typeof x === "string"), script = String(san.script || "");
-  if (["corpus", "dataset", "transfer"].includes(t) && (rules.length || script.trim())) doc.sanitize = { ...(rules.length ? { rules } : {}), ...(script.trim() ? { script } : {}) };
+  const script = String(san.script || ""), regex = {}, action = {};    // every chosen expression is written out in full: the .ptorrent defines it, not this page
+  for (const r of (typeof SANITIZERS !== "undefined" ? SANITIZERS : [])) if ((san.rules || []).includes(r.id)) r.regex.forEach((x, i) => { regex[r.names[i]] = x; action[r.names[i]] = r.actions[i]; });
+  for (const [n, x] of Object.entries(san.extra || {})) if (!(n in regex)) { regex[n] = x.regex; if (x.action) action[n] = x.action; }      // hand-written ones in a loaded file are kept as they are
+  const named = Object.keys(regex).length;
+  if (["corpus", "dataset", "transfer"].includes(t) && (named || script.trim())) doc.sanitize = { ...(named ? { dialect: "python-re", regex, action } : {}), ...(script.trim() ? { script } : {}) };
   let listing = a.seed_listing || "off"; if (tlpOf(doc.security) !== "CLEAR") listing = "off";
   doc.distribution = { seed_listing: listing, trackers: a.trackers || [] };
   const res = clean(a.resources); if (res) doc.resources = res;
@@ -617,10 +620,12 @@ function sanitizeStep() {
       h("ol", { class: "sanex" }, r.explain.map((x) => h("li", {}, x))));
   });
   showCount();
+  const mine = Object.entries(S.sanitize.extra || {});
+  if (mine.length) rows.unshift(h("div", { class: "sanrule" }, h("b", {}, "Written in this file (not in the list)"), mine.map(([n, x]) => h("div", {}, h("div", { class: "help" }, `${n} · ${x.action || "no action given"}`), h("pre", { class: "sanre" }, x.regex)))));
   const script = h("textarea", { class: "code", spellcheck: "false", placeholder: "your own sanitizing code" });
   script.value = S.sanitize.script || ""; script.addEventListener("input", () => { S.sanitize.script = script.value; changed(); });
   return h("div", {}, h("h2", {}, "Sanitize"),
-    h("div", { class: "note" }, "Your choices are saved in the .ptorrent. The engine does not apply them yet."),
+    h("div", { class: "note" }, "Each expression you tick is written into the .ptorrent as name: regex. The engine does not apply them yet."),
     count, h("div", { class: "sanlist", role: "group", "aria-label": "Sanitizers" }, rows),
     field("Custom sanitization", "your own code, saved with the file; it is not run, and code from someone else's .ptorrent will have to be shown and approved first", script));
 }
@@ -883,6 +888,14 @@ function save() { if (blocked()) return; const a = h("a", { href: URL.createObje
 async function share() { if (blocked()) return; const f = new File([asText()], fileName(), { type: "application/json" });
   if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: S.name }); } catch {} } else toast("Sharing a file is not available here: use Save", true); }
 async function copy() { try { await navigator.clipboard.writeText(asText()); toast("JSON copied"); } catch { const r = document.createRange(); r.selectNodeContents($("#json")); getSelection().removeAllRanges(); getSelection().addRange(r); toast("Selected: copy it yourself", true); } }
+// A loaded file's expressions: a catalogue rule is ticked when ALL its expressions are there word for word; anything else stays as the file wrote it.
+function readSanitize(san) {
+  san = PT.isObj(san) ? san : {};
+  const regex = PT.isObj(san.regex) ? { ...san.regex } : {}, action = PT.isObj(san.action) ? san.action : {}, rules = [], extra = {};
+  for (const r of (typeof SANITIZERS !== "undefined" ? SANITIZERS : [])) if (r.regex.every((x, i) => regex[r.names[i]] === x)) { rules.push(r.id); r.names.forEach((n) => delete regex[n]); }
+  for (const [n, x] of Object.entries(regex)) extra[n] = { regex: x, action: action[n] };
+  return { rules, extra, script: san.script || "" };
+}
 function fromDoc(doc) {                                   // a loaded file -> form state (the inverse of PT.build); the original stays in S.raw
   if (!PT.isObj(doc) || typeof doc.type !== "string" || !(doc.type in PT.TYPES)) throw new Error("this is not a .ptorrent file (no valid type)");
   const n = fresh(); n.raw = PT.clone(doc); n.type = doc.type; n.name = doc.name || ""; n.description = doc.description || ""; n.color = doc.color || "gold"; n.primary_tags = [...(doc.primary_tags || [])];
@@ -890,7 +903,7 @@ function fromDoc(doc) {                                   // a loaded file -> fo
   const seeds = (doc.crawl && doc.crawl.seeds) || doc.urls || []; n.seeds = seeds.filter((s) => s && s.url).map((s) => ({ tag: s.tag || "", url: s.url }));
   n.crawl = PT.clone(doc.crawl || {}); delete n.crawl.seeds; n.source = PT.clone(doc.source || {}); n.data_model = PT.clone(doc.data_model || {}); n.phonebook = PT.clone(doc.phonebook || {});
   const ev = PT.clone(doc.evaluation || {}); delete ev.j_expr_cols; delete ev["σ_table"]; ev.method = ev.j_expr ? "j_expr" : ev.j_col ? "j_col" : ev.j_num_col ? "j_num_col" : ev.fn ? "fn" : "j_expr"; n.evaluation = ev;
-  n.resources = PT.clone(doc.resources || {}); n.sanitize = { rules: [...((doc.sanitize || {}).rules || [])], script: (doc.sanitize || {}).script || "" }; n.seed_listing = (doc.distribution || {}).seed_listing || "off"; n.trackers = [...((doc.distribution || {}).trackers || [])];
+  n.resources = PT.clone(doc.resources || {}); n.sanitize = readSanitize(doc.sanitize); n.seed_listing = (doc.distribution || {}).seed_listing || "off"; n.trackers = [...((doc.distribution || {}).trackers || [])];
   if (PT.isObj(doc.security) && Object.keys(doc.security).length) {
     n.securityKeep = PT.clone(doc.security); n.keepSecurity = true; const sc = doc.security;
     if (sc.track === "cybersecurity") { n.cyber = true; n.cyber_tlp = (sc.labels || {}).tlp || ""; n.disc_status = (sc.disclosure || {}).status || ""; n.disc_cve = (sc.disclosure || {}).cve_id || "";

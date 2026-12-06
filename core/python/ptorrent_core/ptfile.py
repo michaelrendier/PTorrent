@@ -10,6 +10,8 @@ Spec v1.2 additions modelled: `crawl` block, `distribution` block, `security.lab
 """
 from __future__ import annotations
 
+import re
+
 import json
 from dataclasses import dataclass, field
 from enum import Enum
@@ -156,6 +158,22 @@ class PtFile:
         }
 
 
+def _check_sanitize(san) -> None:
+    """``sanitize``: {dialect, regex: {name: regex}, action: {name: what happens to a match}, script}.  Every expression must be one this engine can compile."""
+    from .sanitizers import ACTIONS
+    if not isinstance(san, dict) or not isinstance(san.get("regex", {}), dict) or not isinstance(san.get("action", {}), dict):
+        raise PtError(PtErr.E_PARSE, "sanitize: {regex: {name: regex}, action: {name: action}}")
+    for name, rx in san.get("regex", {}).items():
+        if not isinstance(rx, str) or len(rx) > 2000:
+            raise PtError(PtErr.E_PARSE, f"sanitize.regex[{name!r}]: a regular expression of at most 2000 characters")
+        try:
+            re.compile(rx)
+        except re.error as e:
+            raise PtError(PtErr.E_PARSE, f"sanitize.regex[{name!r}] does not compile: {e}") from None
+        if san.get("action", {}).get(name) not in ACTIONS:
+            raise PtError(PtErr.E_PARSE, f"sanitize.action[{name!r}] must be one of {', '.join(ACTIONS)}")
+
+
 def _need(obj: dict, key: str, kind=str):
     if key not in obj:
         raise PtError(PtErr.E_PARSE, f"missing required field {key!r}")
@@ -243,6 +261,9 @@ def _validate(pf: PtFile) -> None:
         if pf.j_method is JMethod.NONE and not pf.evaluation.get("modules"):
             raise PtError(PtErr.E_PARSE,
                           "evaluation job declares no J method (j_col / j_num_col+j_den_col / j_expr / fn)")
+    san = pf.raw.get("sanitize")
+    if san is not None:
+        _check_sanitize(san)
     if pf.type == JobType.PHONEBOOK and not pf.phonebook.get("dataset_url"):
         raise PtError(PtErr.E_PARSE, "phonebook entry needs phonebook.dataset_url")
 

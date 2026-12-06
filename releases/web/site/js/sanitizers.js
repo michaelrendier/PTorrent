@@ -8,6 +8,12 @@ const SANITIZERS = [
   "regex": [
    "[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f\\u200b\\ufeff\\ufffd]"
   ],
+  "names": [
+   "Clean characters"
+  ],
+  "actions": [
+   "remove"
+  ],
   "explain": [
    "control codes, sparing tab, newline and return",
    "zero-width space \\u200b",
@@ -22,6 +28,12 @@ const SANITIZERS = [
   "description": "Mends words split across two lines.",
   "regex": [
    "(?<=[^\\W\\d_])-\\n[ \\t]*(?=[a-zα-ω])"
+  ],
+  "names": [
+   "Rejoin hyphens"
+  ],
+  "actions": [
+   "remove"
   ],
   "explain": [
    "a letter of any alphabet comes before",
@@ -38,6 +50,14 @@ const SANITIZERS = [
    "[^\\S\\n]+",
    "\\n\\s*\\n\\s*(?=\\n)"
   ],
+  "names": [
+   "Tidy space 1",
+   "Tidy space 2"
+  ],
+  "actions": [
+   "space",
+   "newline"
+  ],
   "explain": [
    "first: a run of whitespace other than newlines becomes one space",
    "second: three or more line breaks leave one blank line"
@@ -50,6 +70,12 @@ const SANITIZERS = [
   "description": "Drops TEI header, editors' notes and references.",
   "regex": [
    "(?s)<(teiHeader|note|bibl|ref)\\b[^>]*?(?:/>|>.*?</\\1>)"
+  ],
+  "names": [
+   "XML apparatus"
+  ],
+  "actions": [
+   "space"
   ],
   "explain": [
    "(?s): the dot also matches newlines",
@@ -67,6 +93,12 @@ const SANITIZERS = [
   "regex": [
    "(?s)<!--.*?-->|<\\?.*?\\?>|<![^>]*>|</?[A-Za-z][^<>]*>"
   ],
+  "names": [
+   "Markup tags"
+  ],
+  "actions": [
+   "space"
+  ],
   "explain": [
    "comments",
    "XML declarations",
@@ -82,6 +114,12 @@ const SANITIZERS = [
   "regex": [
    "(?s)\\A.*?\\*\\*\\* ?START OF TH(?:E|IS) PROJECT GUTENBERG.*?\\*\\*\\*|\\*\\*\\* ?END OF TH(?:E|IS) PROJECT GUTENBERG.*\\Z"
   ],
+  "names": [
+   "Gutenberg wrapper"
+  ],
+  "actions": [
+   "remove"
+  ],
   "explain": [
    "from the very beginning through the START banner",
    "or from the END banner to the end of the file"
@@ -94,6 +132,12 @@ const SANITIZERS = [
   "description": "Removes web and mail addresses.",
   "regex": [
    "\\b(?:https?://|www\\.)[^\\s<>\\\"']*[^\\s<>\\\"'.,;:!?)\\]]|\\b[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+"
+  ],
+  "names": [
+   "Links and emails"
+  ],
+  "actions": [
+   "remove"
   ],
   "explain": [
    "http://, https:// or www.",
@@ -110,6 +154,12 @@ const SANITIZERS = [
   "regex": [
    "\\[(?:\\d{1,3}(?:\\s*[,–-]\\s*\\d{1,3})*|citation needed|edit)\\]"
   ],
+  "names": [
+   "Citation marks"
+  ],
+  "actions": [
+   "remove"
+  ],
   "explain": [
    "a number, list or range in brackets",
    "or the wiki marks 'citation needed' and 'edit'",
@@ -123,6 +173,12 @@ const SANITIZERS = [
   "description": "Drops short lines that do not end like a sentence.",
   "regex": [
    "(?m)^(?![^\\n]*[.!?;·:][\\\"'”’)\\]]*[ \\t]*$)[^\\n]{0,60}$\\n?"
+  ],
+  "names": [
+   "Menu lines"
+  ],
+  "actions": [
+   "remove"
   ],
   "explain": [
    "(?m): ^ and $ work per line",
@@ -139,6 +195,12 @@ const SANITIZERS = [
   "regex": [
    "\\b(C|Cn|L|M|M'|P|Q|T|Ti|Sex|A|D|Ser|Sp|App|Mam|N|K)\\.(?=\\s+[A-Z])"
   ],
+  "names": [
+   "Latin names"
+  ],
+  "actions": [
+   "protect"
+  ],
   "explain": [
    "the Roman first-name abbreviations",
    "only when a capital letter follows",
@@ -152,6 +214,12 @@ const SANITIZERS = [
   "description": "Keeps complete sentences only.",
   "regex": [
    "(?:(?<=[.!?][\\s\\\"”’)])|\\A|(?<=\\n))\\s*([A-ZÀ-ÞΑ-Ω\\\"“‘(](?:[^.!?\\n]|(?<=\\b[A-Z])\\.|(?<=\\b(?:Mr|Dr|St|vs))\\.|(?<=\\d)\\.(?=\\d)){15,}?[.!?][\\\"”’)]?)(?=\\s|\\Z)"
+  ],
+  "names": [
+   "Usage (complete sentences)"
+  ],
+  "actions": [
+   "keep"
   ],
   "explain": [
    "starts after a sentence end, a new line or the start of the text",
@@ -170,6 +238,12 @@ const SANITIZERS = [
   "regex": [
    "[^.;·\\u037e\\u0387\\n][^.;\\u037e\\n]{14,}?[.;\\u037e]"
   ],
+  "names": [
+   "Greek sentences"
+  ],
+  "actions": [
+   "keep"
+  ],
   "explain": [
    "starts on a character that is not punctuation",
    "15 or more characters",
@@ -184,6 +258,12 @@ const SANITIZERS = [
   "regex": [
    "^(?:\\W*\\b[^\\W\\d_][\\w’'-]*\\b){4,}"
   ],
+  "names": [
+   "Four-word minimum"
+  ],
+  "actions": [
+   "keep"
+  ],
   "explain": [
    "a word starting with a letter",
    "at least four in a row"
@@ -196,6 +276,12 @@ const SANITIZERS = [
   "description": "Keeps numbers with their units.",
   "regex": [
    "(?<![\\w.])[-+−]?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?(?:(?:[eE]|\\s?×\\s?10\\^?)[-+−]?\\d+)?(?:\\s?(?:%|‰|°[CF]?|[numkMGT]?(?:m|g|s|Hz|eV|K|Pa|J|W|V|A|B)\\b(?:\\^-?\\d+|[²³⁻¹]+)?))?"
+  ],
+  "names": [
+   "Numeric"
+  ],
+  "actions": [
+   "keep"
   ],
   "explain": [
    "not inside a word, so v2 is skipped",
@@ -214,6 +300,14 @@ const SANITIZERS = [
    "(?s)\\$\\$.+?\\$\\$|(?<![\\\\$])\\$(?!\\s)[^$\\n]+?(?<![\\s\\\\])\\$(?!\\d)|\\\\\\[.+?\\\\\\]|\\\\\\(.+?\\\\\\)|\\\\begin\\{(equation|align|gather|multline)(\\*?)\\}.+?\\\\end\\{\\1\\2\\}",
    "(?m)^[^\\n]*[=≤≥≈≠∑∏∫√∂∇±×÷∈∀∃→↦⊂∞][^\\n]*$"
   ],
+  "names": [
+   "Maths 1",
+   "Maths 2"
+  ],
+  "actions": [
+   "keep",
+   "keep"
+  ],
   "explain": [
    "$$..$$, $..$ (not prices), \\[..\\], \\(..\\)",
    "named environments with a matching \\end",
@@ -228,6 +322,12 @@ const SANITIZERS = [
   "regex": [
    "(?m)^[ \\t]*(?:def|class|import|from|return|if|elif|else|for|while|try|except|with|@)\\b[^\\n]*$"
   ],
+  "names": [
+   "Code: Python"
+  ],
+  "actions": [
+   "keep"
+  ],
   "explain": [
    "lines starting with a Python keyword",
    "weak: an English line starting 'for' matches too"
@@ -240,6 +340,12 @@ const SANITIZERS = [
   "description": "Keeps lines that look like C.",
   "regex": [
    "(?m)^[ \\t]*(?:#\\s*(?:include|define|if|ifdef|ifndef|endif)\\b[^\\n]*|[^\\n]*[;{}][ \\t]*(?://[^\\n]*)?)$"
+  ],
+  "names": [
+   "Code: C"
+  ],
+  "actions": [
+   "keep"
   ],
   "explain": [
    "preprocessor lines",

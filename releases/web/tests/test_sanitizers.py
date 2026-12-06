@@ -38,9 +38,20 @@ def test_keeping_rules():
     assert R["python"][0].search("    return x") and R["c"][0].search("int x = 1;")
 
 
-def test_a_job_that_records_sanitizers_is_accepted_and_keeps_them(tmp_path):
+def doc_with(san):
+    return {"ptorrent_version": "1.2", "type": "corpus", "name": "san", "bin": "s.bin", "primary_tags": ["X"], "color": "cyan", "description": "t",
+            "sanitize": san, "crawl": {"seeds": [{"tag": "W", "url": "https://example.org/x"}]}}
+
+
+def test_a_job_defines_its_sanitizers_in_full(tmp_path):
     eng = Engine(str(tmp_path))
-    doc = {"ptorrent_version": "1.2", "type": "corpus", "name": "san", "bin": "s.bin", "primary_tags": ["X"], "color": "cyan", "description": "t",
-           "sanitize": {"rules": ["tags", "usage"], "script": "# mine"}, "crawl": {"seeds": [{"tag": "W", "url": "https://example.org/x"}]}}
-    jid = eng.add(doc)["job_id"]
-    assert eng._jobs[jid].pf.raw["sanitize"] == doc["sanitize"]
+    regex = {n: x for r in RULES for n, x in zip(r["names"], r["regex"])}
+    san = {"dialect": "python-re", "regex": regex, "action": {n: a for r in RULES for n, a in zip(r["names"], r["actions"])}, "script": "# mine"}
+    jid = eng.add(doc_with(san))["job_id"]
+    assert eng._jobs[jid].pf.raw["sanitize"] == san and len(regex) == len(RULES) + 2
+
+
+@pytest.mark.parametrize("san", [{"regex": {"bad": "("}, "action": {"bad": "remove"}}, {"regex": {"x": "a"}}, {"regex": {"x": "a"}, "action": {"x": "format"}}, {"regex": ["a"]}, "tags"])
+def test_a_sanitizer_that_cannot_be_run_is_refused(tmp_path, san):
+    with pytest.raises(Exception, match="sanitize"):
+        Engine(str(tmp_path)).add(doc_with(san))
