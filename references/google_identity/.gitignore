@@ -1,4 +1,5 @@
-# Downloaded files stay LOCAL (licences vary); only the source notes are committed.
+# Cody 2026-12-05: reference literature is ALWAYS ignored. Only our own source notes are tracked.
 *
 !.gitignore
-!*.md
+!SOURCES.md
+!CITATION.md
