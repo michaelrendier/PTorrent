@@ -200,6 +200,31 @@ class Downloads:
         pub = (st or self._read())["published"].get(jid)
         return [pub["name"]] if pub else expected_names(self._job_raw(j))
 
+    def on_disk(self, j, loc, st) -> list:
+        """What this job has ALREADY put on this machine, looked for afresh on every call (Cody 2026-12-06: queued jobs whose data is here should say so).  Looked for, in the job's
+        folder and in the seeds folder: the product the document names (``bin``, ``output``) and a folder named after the title that holds files (where finished jobs are published).
+        The ``txt`` of a corpus is its list of addresses, not downloaded data, so it does not count.  Returns [{path, size, files, kind}]: kind "result" for a ``.peval`` (an evaluation's output, a few kilobytes: NOT the data set it was computed from), else "data".
+        FAILED 2026-12-06: the first version called a 1 kB .peval beside a telescope job its data."""
+        raw = self._job_raw(j)
+        title = folder_name(getattr(getattr(j, "pf", None), "name", "") or "")
+        products = expected_names({k: raw.get(k) for k in ("bin", "output")})
+        found, seen = [], set()
+        for base in (loc, self.seeds_dir(st)):
+            for p in [os.path.join(base, n) for n in products] + [os.path.join(base, title)]:
+                if p in seen:
+                    continue
+                seen.add(p)
+                try:
+                    if os.path.isfile(p) and os.path.getsize(p):
+                        found.append({"path": p, "size": os.path.getsize(p), "files": 1, "kind": "result" if p.endswith(".peval") else "data"})
+                    elif os.path.isdir(p) and os.path.basename(p) == title:
+                        sizes = [e.stat().st_size for e in os.scandir(p) if e.is_file() and e.stat().st_size and not e.name.endswith(".part")]
+                        if sizes:
+                            found.append({"path": p, "size": sum(sizes), "files": len(sizes), "kind": "data"})
+                except OSError:
+                    continue
+        return found
+
     def _one(self, jid, j, st) -> dict:
         loc = st["jobs"].get(jid) or self.seeds_dir(st)
         files = []
@@ -228,7 +253,7 @@ class Downloads:
         # never in the folder is not "missing" anything (Prime Directive III part 4 turned red for monad_war.bin, which nothing had ever put there; 2026-12-02).
         problem = state == "missing" and (seen or bool(st["had"].get(jid)) or (done and not has_artifact)) and not moving
         return {"location": loc, "own": jid in st["jobs"], "ptorrent_file": st["files"].get(jid, ""), "state": state, "seen": seen,
-                "complete": state == "ok", "problem": problem, "moving": moving, "ignored": problem and jid in st["ignored"], "files": files}
+                "complete": state == "ok", "on_disk": self.on_disk(j, loc, st), "problem": problem, "moving": moving, "ignored": problem and jid in st["ignored"], "files": files}
 
     def reconcile(self) -> list:
         """A finished job whose data set has been DELETED goes back to QUEUED (the engine's ``start`` ignores a DONE job, so "fetch again" did nothing).

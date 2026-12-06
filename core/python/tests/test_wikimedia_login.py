@@ -92,6 +92,29 @@ def test_http_client_adds_the_bearer_only_for_wikipedia(tmp_path):
     lg = WikimediaLogin(str(tmp_path), post=Fake([{"access_token": "tok", "expires_in": 3600}]))
     lg.save({"client_id": CID, "client_secret": SEC, "enabled": True})
     c = HttpClient("Mozilla/5.0 x", login=lg)
-    assert c._headers("https://en.wikipedia.org/wiki/X", [], None)["Authorization"] == "Bearer tok"
+    assert c._headers(WP, [], None)["Authorization"] == "Bearer tok"
+    assert "Authorization" not in c._headers("https://en.wikipedia.org/wiki/X", [], None)          # an article page answers 400 to a token
     assert "Authorization" not in c._headers("https://mast.stsci.edu/", [], None)
     assert "Authorization" not in HttpClient("Mozilla/5.0 x")._headers("https://en.wikipedia.org/wiki/X", [], None)
+
+
+def test_only_api_addresses_carry_the_login(tmp_path):
+    lg = WikimediaLogin(str(tmp_path), post=Fake([]))
+    lg.save({"client_id": CID, "client_secret": SEC, "enabled": True})
+    for api in ("https://en.wikipedia.org/w/api.php?a=1", "https://en.wikipedia.org/w/rest.php/v1/page/X", "https://en.wikipedia.org/api/rest_v1/page/summary/X"):
+        assert lg.active(api), api
+    for page in ("https://en.wikipedia.org/wiki/Steiner_chain", "https://en.wikipedia.org/", "https://en.wikipedia.org/w/index.php?title=X"):
+        assert not lg.active(page), page
+
+
+def test_the_login_stays_on_the_project_the_consumer_was_registered_for(tmp_path):
+    lg = WikimediaLogin(str(tmp_path), post=Fake([]))
+    lg.save({"client_id": CID, "client_secret": SEC, "enabled": True})
+    de = "https://de.wikipedia.org/w/api.php"
+    assert lg.view()["project"] == "en.wikipedia.org" and lg.active(WP) and not lg.active(de)
+    lg.save({"project": "*"})
+    assert lg.active(de) and lg.active(WP)
+    lg.save({"project": "de.wikipedia.org"})
+    assert lg.active(de) and not lg.active(WP)
+    with pytest.raises(LoginError):
+        lg.save({"project": "example.org"})

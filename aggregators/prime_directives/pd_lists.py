@@ -394,4 +394,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    from ptorrent_core.wikimedia_login import WikimediaLogin          # wp.py has already put core/python on the path
+    wp.LOGIN = WikimediaLogin("~/.ptorrent")                         # does nothing unless sign-in is switched on in Settings
     main()

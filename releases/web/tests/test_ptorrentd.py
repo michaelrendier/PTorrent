@@ -711,3 +711,37 @@ def test_wikimedia_login_is_off_by_default_never_returns_a_secret_and_tests_for_
     assert http(server, "/api/wikimedia_login_test", method="GET")[0] == 405
     http(server, "/api/wikimedia_login", method="DELETE")
     assert json.loads(http(server, "/api/wikimedia_login")[2])["enabled"] is False
+
+
+def test_a_queued_job_whose_data_is_already_on_disk_says_so(tmp_path):
+    from ptorrentd.downloads import Downloads
+
+    class PF:
+        name = "Some Corpus"
+        raw = {"bin": "monad_some.bin", "txt": "some.txt"}
+
+    class J:
+        pf, status, progress = PF(), "QUEUED", {}
+
+    class E:
+        _jobs = {"j1": J()}
+
+    d = Downloads(str(tmp_path / "engine"), E(), default_dir=str(tmp_path / "dl"))
+    seeds = tmp_path / "dl" / "seeds"
+    seeds.mkdir(parents=True)
+    (seeds / "some.txt").write_text("[A] https://example.org/")
+    assert d.status()["jobs"]["j1"]["on_disk"] == []                     # the address list alone is not data
+    (seeds / "monad_some.bin").write_bytes(b"x" * 10)
+    got = d.status()["jobs"]["j1"]["on_disk"]
+    assert [(g["size"], g["kind"]) for g in got] == [(10, "data")]
+    PF.raw = {"output": "some.peval"}
+    (seeds / "some.peval").write_text("{}")
+    assert [g["kind"] for g in d.status()["jobs"]["j1"]["on_disk"]] == ["result"]     # an evaluation result is not the data
+    PF.raw = {"bin": "monad_some.bin", "txt": "some.txt"}
+    (seeds / "Some Corpus").mkdir()
+    (seeds / "Some Corpus" / "some-corpus.txt").write_text("text")
+    (seeds / "Some Corpus" / "half.part").write_text("zz")
+    got = d.status()["jobs"]["j1"]["on_disk"]
+    assert len(got) == 2 and got[1]["files"] == 1 and got[1]["size"] == 4
+    (seeds / "monad_some.bin").unlink()
+    assert len(d.status()["jobs"]["j1"]["on_disk"]) == 1                 # looked for afresh every time

@@ -7,7 +7,7 @@ tokens (OAuth 2 client credentials); if you cannot, make sure the client keeps t
   oauth2        client id + client secret of an OAuth 2 consumer you registered; the secret is traded for a short-lived Bearer token (``TOKEN_URL``), renewed before it ends.
   bot_password  ``Name@botname`` + a password made at Special:BotPasswords; logged in with action=login (token first), the session cookies kept and sent back.
 
-Nothing here logs in unless ``enabled`` is true, and credentials are sent ONLY to Wikipedia (useragent.is_wikipedia) over https.  The file ``wikimedia_login.json`` is mode 0600 beside the
+Nothing here logs in unless ``enabled`` is true, and credentials are sent ONLY to Wikipedia (useragent.is_wikipedia) API addresses (API_PATHS) over https.  The file ``wikimedia_login.json`` is mode 0600 beside the
 profile, never in a repository, never returned by ``view()`` (the secret shows only as set / not set), never written to the custody chain.  Wikimedia asks for at most 3 requests at once.
 Whether client credentials work for a given consumer is not settled in the documentation: ``test()`` tries it for real and reports the answer, so nobody has to guess.
 """
@@ -29,7 +29,9 @@ from . import useragent
 FILE = "wikimedia_login.json"
 TOKEN_URL = "https://meta.wikimedia.org/w/rest.php/oauth2/access_token"
 API_URL = "https://en.wikipedia.org/w/api.php"
+API_PATHS = ("/w/api.php", "/w/rest.php", "/api/rest_v1/")          # where a login is understood; never on article pages
 METHODS = ("oauth2", "bot_password")
+PROJECT = "en.wikipedia.org"          # the wiki a consumer was registered for ("*" = all); the login is offered nowhere else
 _ID = re.compile(r"^[0-9a-f]{16,64}$", re.I)
 _SECRET = re.compile(r"^[0-9a-zA-Z]{16,128}$")
 _BOT_USER = re.compile(r"^[^@\s|]{1,85}@[^@\s|]{1,50}$")
@@ -43,6 +45,7 @@ class LoginError(ValueError):
 def explanation() -> dict:
     """The text the settings page shows (one place, so the curses and Android skins can say the same)."""
     return {
+        "scope": "The login is used for the API addresses of the project your consumer was registered for, and nowhere else: ordinary article pages refuse it.",
         "why": "A Wikipedia request with no identification is allowed about 10 a minute; one with a compliant User-Agent about 200; a logged-in established editor about 2,000; "
                "a bot-flagged account is exempt (Wikimedia's own table, new in 2026 and subject to change).  Signing in lets PTorrent's Wikipedia downloads run in the faster class.",
         "which": "Prefer OAuth 2 (Wikipedia's own page says OAuth is more secure and should be preferred whenever the program supports it): register an owner-only consumer at meta.wikimedia.org "
@@ -108,7 +111,7 @@ class WikimediaLogin:
     def view(self) -> dict:
         s = _read(self.path)
         return {"enabled": bool(s.get("enabled")), "method": s.get("method") or "oauth2", "client_id": s.get("client_id", ""), "secret_set": bool(s.get("client_secret")),
-                "bot_user": s.get("bot_user", ""), "bot_password_set": bool(s.get("bot_password")), "explanation": explanation()}
+                "project": s.get("project") or PROJECT, "bot_user": s.get("bot_user", ""), "bot_password_set": bool(s.get("bot_password")), "explanation": explanation()}
 
     def save(self, doc: dict) -> dict:
         if not isinstance(doc, dict):
@@ -129,6 +132,10 @@ class WikimediaLogin:
             raise LoginError("bot password: 16 to 128 characters with no spaces")
         out = {"method": method, "client_id": cid or cur.get("client_id", ""), "client_secret": sec or cur.get("client_secret", ""),
                "bot_user": bu or cur.get("bot_user", ""), "bot_password": bp or cur.get("bot_password", "")}      # a blank secret keeps the stored one
+        project = str(doc.get("project") or cur.get("project") or PROJECT).strip().lower()
+        if project != "*" and not re.fullmatch(r"([a-z0-9-]+\.)?wikipedia\.org", project):
+            raise LoginError("project: a Wikipedia host such as en.wikipedia.org, or * for all")
+        out["project"] = project
         enabled = bool(doc.get("enabled", cur.get("enabled", False)))
         if enabled and not ((method == "oauth2" and out["client_id"] and out["client_secret"]) or (method == "bot_password" and out["bot_user"] and out["bot_password"])):
             raise LoginError("switching on needs the credentials for the chosen method")
@@ -151,7 +158,12 @@ class WikimediaLogin:
         return _read(self.path)
 
     def active(self, url: str) -> bool:
-        return bool(self._s().get("enabled")) and url.startswith("https://") and useragent.is_wikipedia(url)
+        # API addresses only.  FAILED 2026-12-06: the first version sent the Bearer token with every Wikipedia request; an ordinary article page (/wiki/Steiner_chain)
+        # then answered 400 Bad Request (200 without the token), so every page download would have failed with sign-in on.
+        s, u = self._s(), urllib.parse.urlsplit(url)
+        project = s.get("project") or PROJECT
+        return (bool(s.get("enabled")) and url.startswith("https://") and useragent.is_wikipedia(url)
+                and project in ("*", (u.hostname or "").lower()) and u.path.startswith(API_PATHS))
 
     def _bearer(self, s: dict) -> str:
         now = self._clock()

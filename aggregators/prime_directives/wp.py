@@ -22,6 +22,16 @@ _last = [0.0]
 _clock, _sleep = time.time, time.sleep                      # replaceable in tests
 
 
+LOGIN = None                                  # a wikimedia_login.WikimediaLogin, set by the command line; None (tests, imports) = anonymous
+
+
+def _headers(url):
+    h = {"User-Agent": useragent.wikipedia(url), "Accept": "application/json"}
+    if LOGIN is not None:
+        h.update(LOGIN.headers_for(url))
+    return h
+
+
 class WpError(RuntimeError):
     pass
 
@@ -35,11 +45,12 @@ def _wait():
 def api(**p):
     p.update(format="json", formatversion="2", maxlag="5")
     url = "https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode(p)
-    req = urllib.request.Request(url, headers={"User-Agent": useragent.wikipedia(url), "Accept": "application/json"})
+    req = urllib.request.Request(url, headers=_headers(url))
+    opener = LOGIN.opener_for(url) if LOGIN is not None else None
     for attempt in range(RETRIES):
         _wait()
         try:
-            with urllib.request.urlopen(req, timeout=40) as f:
+            with (opener.open(req, timeout=40) if opener else urllib.request.urlopen(req, timeout=40)) as f:
                 _last[0] = _clock()
                 d = json.loads(f.read())
         except urllib.error.HTTPError as e:

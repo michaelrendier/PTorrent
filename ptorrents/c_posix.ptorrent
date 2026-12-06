@@ -12,5 +12,364 @@
   "primary_weight": 2.0,
   "context_weight": 1.0,
   "color": "purple",
-  "description": "C language and POSIX specification. Low-level vocabulary: memory, sockets, processes, file descriptors. Required for monad.c self-comprehension. The compression ignition engine understands its own substrate."
+  "description": "C language and POSIX specification. Low-level vocabulary: memory, sockets, processes, file descriptors. Required for monad.c self-comprehension. The compression ignition engine understands its own substrate.",
+  "urls": [
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/language"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/language/type"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/language/arithmetic_types"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/language/undefined_behavior"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/language/object"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/language/lifetime"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/language/storage_duration"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/language/pointer"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/language/struct"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/language/array"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/language/function"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/language/scope"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/language/const"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/language/restrict"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/language/preprocessor"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/preprocessor"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/language/conversion"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/language/value_category"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/language/operator_arithmetic"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/language/operator_logical"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/language/operator_assignment"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/memory"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/string/byte"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/numeric/math"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/io"
+    },
+    {
+      "tag": "SPEC",
+      "url": "https://en.cppreference.com/w/c/types/integer"
+    },
+    {
+      "tag": "POSIX",
+      "url": "https://pubs.opengroup.org/onlinepubs/9699919799/functions/pthread_create.html"
+    },
+    {
+      "tag": "MANPAGE",
+      "url": "https://man7.org/linux/man-pages/man3/pthread_create.3.html"
+    },
+    {
+      "tag": "POSIX",
+      "url": "https://pubs.opengroup.org/onlinepubs/9699919799/functions/pthread_mutex_lock.html"
+    },
+    {
+      "tag": "POSIX",
+      "url": "https://pubs.opengroup.org/onlinepubs/9699919799/functions/pthread_mutex_init.html"
+    },
+    {
+      "tag": "MANPAGE",
+      "url": "https://man7.org/linux/man-pages/man3/pthread_mutex_lock.3.html"
+    },
+    {
+      "tag": "POSIX",
+      "url": "https://pubs.opengroup.org/onlinepubs/9699919799/functions/pthread_cond_wait.html"
+    },
+    {
+      "tag": "MANPAGE",
+      "url": "https://man7.org/linux/man-pages/man3/pthread_cond_wait.3.html"
+    },
+    {
+      "tag": "POSIX",
+      "url": "https://pubs.opengroup.org/onlinepubs/9699919799/functions/pthread_join.html"
+    },
+    {
+      "tag": "MANPAGE",
+      "url": "https://man7.org/linux/man-pages/man3/pthread_join.3.html"
+    },
+    {
+      "tag": "POSIX",
+      "url": "https://pubs.opengroup.org/onlinepubs/9699919799/functions/pthread_attr_setdetachstate.html"
+    },
+    {
+      "tag": "POSIX",
+      "url": "https://pubs.opengroup.org/onlinepubs/9699919799/functions/socket.html"
+    },
+    {
+      "tag": "POSIX",
+      "url": "https://pubs.opengroup.org/onlinepubs/9699919799/functions/bind.html"
+    },
+    {
+      "tag": "POSIX",
+      "url": "https://pubs.opengroup.org/onlinepubs/9699919799/functions/listen.html"
+    },
+    {
+      "tag": "POSIX",
+      "url": "https://pubs.opengroup.org/onlinepubs/9699919799/functions/accept.html"
+    },
+    {
+      "tag": "POSIX",
+      "url": "https://pubs.opengroup.org/onlinepubs/9699919799/functions/recv.html"
+    },
+    {
+      "tag": "POSIX",
+      "url": "https://pubs.opengroup.org/onlinepubs/9699919799/functions/send.html"
+    },
+    {
+      "tag": "POSIX",
+      "url": "https://pubs.opengroup.org/onlinepubs/9699919799/functions/connect.html"
+    },
+    {
+      "tag": "MANPAGE",
+      "url": "https://man7.org/linux/man-pages/man2/socket.2.html"
+    },
+    {
+      "tag": "MANPAGE",
+      "url": "https://man7.org/linux/man-pages/man2/bind.2.html"
+    },
+    {
+      "tag": "MANPAGE",
+      "url": "https://man7.org/linux/man-pages/man2/accept.2.html"
+    },
+    {
+      "tag": "MANPAGE",
+      "url": "https://man7.org/linux/man-pages/man2/recv.2.html"
+    },
+    {
+      "tag": "MANPAGE",
+      "url": "https://man7.org/linux/man-pages/man2/send.2.html"
+    },
+    {
+      "tag": "POSIX",
+      "url": "https://pubs.opengroup.org/onlinepubs/9699919799/basedefs/sys_un.h.html"
+    },
+    {
+      "tag": "MANPAGE",
+      "url": "https://man7.org/linux/man-pages/man7/unix.7.html"
+    },
+    {
+      "tag": "POSIX",
+      "url": "https://pubs.opengroup.org/onlinepubs/9699919799/functions/fread.html"
+    },
+    {
+      "tag": "POSIX",
+      "url": "https://pubs.opengroup.org/onlinepubs/9699919799/functions/fwrite.html"
+    },
+    {
+      "tag": "POSIX",
+      "url": "https://pubs.opengroup.org/onlinepubs/9699919799/functions/fopen.html"
+    },
+    {
+      "tag": "POSIX",
+      "url": "https://pubs.opengroup.org/onlinepubs/9699919799/functions/fclose.html"
+    },
+    {
+      "tag": "POSIX",
+      "url": "https://pubs.opengroup.org/onlinepubs/9699919799/functions/mmap.html"
+    },
+    {
+      "tag": "MANPAGE",
+      "url": "https://man7.org/linux/man-pages/man3/fread.3.html"
+    },
+    {
+      "tag": "MANPAGE",
+      "url": "https://man7.org/linux/man-pages/man3/fwrite.3.html"
+    },
+    {
+      "tag": "MANPAGE",
+      "url": "https://man7.org/linux/man-pages/man2/mmap.2.html"
+    },
+    {
+      "tag": "MANPAGE",
+      "url": "https://man7.org/linux/man-pages/man3/malloc.3.html"
+    },
+    {
+      "tag": "MANPAGE",
+      "url": "https://man7.org/linux/man-pages/man3/free.3.html"
+    },
+    {
+      "tag": "MANPAGE",
+      "url": "https://man7.org/linux/man-pages/man3/memcpy.3.html"
+    },
+    {
+      "tag": "MANPAGE",
+      "url": "https://man7.org/linux/man-pages/man3/memset.3.html"
+    },
+    {
+      "tag": "MANPAGE",
+      "url": "https://man7.org/linux/man-pages/man3/strncpy.3.html"
+    },
+    {
+      "tag": "MANPAGE",
+      "url": "https://man7.org/linux/man-pages/man3/snprintf.3.html"
+    },
+    {
+      "tag": "GCC",
+      "url": "https://gcc.gnu.org/onlinedocs/gcc/C-Extensions.html"
+    },
+    {
+      "tag": "GCC",
+      "url": "https://gcc.gnu.org/onlinedocs/gcc/Type-Attributes.html"
+    },
+    {
+      "tag": "GCC",
+      "url": "https://gcc.gnu.org/onlinedocs/gcc/Common-Function-Attributes.html"
+    },
+    {
+      "tag": "GCC",
+      "url": "https://gcc.gnu.org/onlinedocs/gcc/Alignment.html"
+    },
+    {
+      "tag": "GCC",
+      "url": "https://gcc.gnu.org/onlinedocs/gcc/Other-Builtins.html"
+    },
+    {
+      "tag": "CAPI",
+      "url": "https://docs.python.org/3/c-api/index.html"
+    },
+    {
+      "tag": "CAPI",
+      "url": "https://docs.python.org/3/c-api/structures.html"
+    },
+    {
+      "tag": "CAPI",
+      "url": "https://docs.python.org/3/c-api/refcounting.html"
+    },
+    {
+      "tag": "CAPI",
+      "url": "https://docs.python.org/3/c-api/object.html"
+    },
+    {
+      "tag": "CAPI",
+      "url": "https://docs.python.org/3/c-api/init.html"
+    },
+    {
+      "tag": "CAPI",
+      "url": "https://docs.python.org/3/c-api/exceptions.html"
+    },
+    {
+      "tag": "CAPI",
+      "url": "https://docs.python.org/3/c-api/memory.html"
+    },
+    {
+      "tag": "CAPI",
+      "url": "https://docs.python.org/3/c-api/module.html"
+    },
+    {
+      "tag": "CAPI",
+      "url": "https://docs.python.org/3/c-api/long.html"
+    },
+    {
+      "tag": "CAPI",
+      "url": "https://docs.python.org/3/c-api/float.html"
+    },
+    {
+      "tag": "CAPI",
+      "url": "https://docs.python.org/3/c-api/list.html"
+    },
+    {
+      "tag": "CAPI",
+      "url": "https://docs.python.org/3/c-api/dict.html"
+    },
+    {
+      "tag": "CAPI",
+      "url": "https://docs.python.org/3/c-api/unicode.html"
+    },
+    {
+      "tag": "CAPI",
+      "url": "https://docs.python.org/3/extending/embedding.html"
+    },
+    {
+      "tag": "CAPI",
+      "url": "https://docs.python.org/3/extending/extending.html"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "http://c-faq.com/index.html"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://www.kernel.org/doc/html/latest/process/coding-style.html"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://www.kernel.org/doc/html/latest/memory-barriers.txt"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://wiki.sei.cmu.edu/confluence/display/c/SEI+CERT+C+Coding+Standard"
+    }
+  ],
+  "crawl": {
+    "politeness": {
+      "default_delay_s": 5.0
+    }
+  }
 }

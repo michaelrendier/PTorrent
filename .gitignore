@@ -39,3 +39,6 @@ Thumbs.db
 *.swp
 *~
 corpus_text/
+
+# credentials: never in the repository
+wiki-credentials.txt

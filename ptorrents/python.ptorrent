@@ -14,5 +14,348 @@
   "primary_weight": 2.0,
   "context_weight": 1.0,
   "color": "green",
-  "description": "Python specification \u2014 PEPs, data model, stdlib API. Holcus learns Python syntax as a lived language, not just English strings. Required for monad.py self-comprehension."
+  "description": "Python specification — PEPs, data model, stdlib API. Holcus learns Python syntax as a lived language, not just English strings. Required for monad.py self-comprehension.",
+  "urls": [
+    {
+      "tag": "DATAMODEL",
+      "url": "https://docs.python.org/3/reference/datamodel.html"
+    },
+    {
+      "tag": "REFERENCE",
+      "url": "https://docs.python.org/3/reference/executionmodel.html"
+    },
+    {
+      "tag": "REFERENCE",
+      "url": "https://docs.python.org/3/reference/expressions.html"
+    },
+    {
+      "tag": "REFERENCE",
+      "url": "https://docs.python.org/3/reference/simple_stmts.html"
+    },
+    {
+      "tag": "REFERENCE",
+      "url": "https://docs.python.org/3/reference/compound_stmts.html"
+    },
+    {
+      "tag": "REFERENCE",
+      "url": "https://docs.python.org/3/reference/import.html"
+    },
+    {
+      "tag": "REFERENCE",
+      "url": "https://docs.python.org/3/reference/lexical_analysis.html"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0020/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0008/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-3000/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0255/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0234/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0289/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0342/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0380/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0318/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0343/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-3119/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-3107/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0484/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0526/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0544/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0557/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0498/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0572/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0634/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0636/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0428/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0405/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0302/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-3135/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-3132/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0492/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0585/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0604/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0207/"
+    },
+    {
+      "tag": "PEP",
+      "url": "https://peps.python.org/pep-0238/"
+    },
+    {
+      "tag": "WHATSNEW",
+      "url": "https://docs.python.org/3/whatsnew/3.12.html"
+    },
+    {
+      "tag": "WHATSNEW",
+      "url": "https://docs.python.org/3/whatsnew/3.11.html"
+    },
+    {
+      "tag": "WHATSNEW",
+      "url": "https://docs.python.org/3/whatsnew/3.10.html"
+    },
+    {
+      "tag": "WHATSNEW",
+      "url": "https://docs.python.org/3/whatsnew/3.9.html"
+    },
+    {
+      "tag": "WHATSNEW",
+      "url": "https://docs.python.org/3/whatsnew/3.8.html"
+    },
+    {
+      "tag": "WHATSNEW",
+      "url": "https://docs.python.org/3/whatsnew/3.7.html"
+    },
+    {
+      "tag": "WHATSNEW",
+      "url": "https://docs.python.org/3/whatsnew/3.6.html"
+    },
+    {
+      "tag": "API",
+      "url": "https://docs.python.org/3/c-api/index.html"
+    },
+    {
+      "tag": "API",
+      "url": "https://docs.python.org/3/c-api/refcounting.html"
+    },
+    {
+      "tag": "API",
+      "url": "https://docs.python.org/3/c-api/object.html"
+    },
+    {
+      "tag": "API",
+      "url": "https://docs.python.org/3/c-api/memory.html"
+    },
+    {
+      "tag": "API",
+      "url": "https://docs.python.org/3/c-api/exceptions.html"
+    },
+    {
+      "tag": "API",
+      "url": "https://docs.python.org/3/extending/extending.html"
+    },
+    {
+      "tag": "API",
+      "url": "https://docs.python.org/3/extending/embedding.html"
+    },
+    {
+      "tag": "API",
+      "url": "https://docs.python.org/3/c-api/module.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/threading.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/socket.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/pickle.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/struct.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/json.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/pathlib.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/collections.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/typing.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/math.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/hashlib.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/subprocess.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/os.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/sys.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/re.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/io.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/functools.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/itertools.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/contextlib.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/abc.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/weakref.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/time.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/logging.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/argparse.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/configparser.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/urllib.request.html"
+    },
+    {
+      "tag": "STDLIB",
+      "url": "https://docs.python.org/3/library/html.parser.html"
+    },
+    {
+      "tag": "HOWTO",
+      "url": "https://docs.python.org/3/howto/descriptor.html"
+    },
+    {
+      "tag": "HOWTO",
+      "url": "https://docs.python.org/3/howto/functional.html"
+    },
+    {
+      "tag": "HOWTO",
+      "url": "https://docs.python.org/3/howto/sorting.html"
+    },
+    {
+      "tag": "HOWTO",
+      "url": "https://docs.python.org/3/howto/logging.html"
+    },
+    {
+      "tag": "HOWTO",
+      "url": "https://docs.python.org/3/howto/enum.html"
+    },
+    {
+      "tag": "HOWTO",
+      "url": "https://docs.python.org/3/glossary.html"
+    }
+  ],
+  "crawl": {
+    "politeness": {
+      "default_delay_s": 5.0
+    }
+  }
 }

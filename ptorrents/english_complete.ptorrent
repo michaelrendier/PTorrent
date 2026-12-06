@@ -1,7 +1,7 @@
 {
   "ptorrent_version": "1.0",
   "type": "corpus",
-  "name": "English Language \u2014 Complete",
+  "name": "English Language — Complete",
   "bin": "monad_english.bin",
   "txt": "english_corpus.txt",
   "primary_tags": [
@@ -13,5 +13,1056 @@
   "primary_weight": 2.0,
   "context_weight": 1.0,
   "color": "silver",
-  "description": "Complete English language corpus \u2014 etymology and root structure, literary canon (Shakespeare through Joyce), morphology, grammar, rhetoric, philosophy of language, and the mathematics-English and physics-English interface vocabularies. The lexical ground state beneath all other Holcus fields. Medical and caselaw English are SEPARATE ptorrents due to namespace chirality inversion."
+  "description": "Complete English language corpus — etymology and root structure, literary canon (Shakespeare through Joyce), morphology, grammar, rhetoric, philosophy of language, and the mathematics-English and physics-English interface vocabularies. The lexical ground state beneath all other Holcus fields. Medical and caselaw English are SEPARATE ptorrents due to namespace chirality inversion.",
+  "urls": [
+    {
+      "tag": "ETYMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/History_of_the_English_language"
+    },
+    {
+      "tag": "ETYMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Old_English"
+    },
+    {
+      "tag": "ETYMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Middle_English"
+    },
+    {
+      "tag": "ETYMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Early_Modern_English"
+    },
+    {
+      "tag": "ETYMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Great_Vowel_Shift"
+    },
+    {
+      "tag": "ETYMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Norman_influence_on_the_English_language"
+    },
+    {
+      "tag": "ETYMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Latin_influence_in_English"
+    },
+    {
+      "tag": "ETYMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Greek_influence_on_the_English_language"
+    },
+    {
+      "tag": "ETYMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Proto-Indo-European_language"
+    },
+    {
+      "tag": "ETYMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Proto-Germanic_language"
+    },
+    {
+      "tag": "ETYMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Anglo-Saxon_language"
+    },
+    {
+      "tag": "ETYMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Indo-European_languages"
+    },
+    {
+      "tag": "ETYMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Cognate"
+    },
+    {
+      "tag": "ETYMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/False_friend"
+    },
+    {
+      "tag": "ETYMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Doublet_(linguistics)"
+    },
+    {
+      "tag": "ETYMOLOGY",
+      "url": "https://en.wiktionary.org/wiki/Category:English_terms_derived_from_Latin"
+    },
+    {
+      "tag": "ETYMOLOGY",
+      "url": "https://en.wiktionary.org/wiki/Category:English_terms_derived_from_Ancient_Greek"
+    },
+    {
+      "tag": "ETYMOLOGY",
+      "url": "https://en.wiktionary.org/wiki/Category:English_terms_derived_from_Old_French"
+    },
+    {
+      "tag": "ETYMOLOGY",
+      "url": "https://en.wiktionary.org/wiki/Category:English_terms_derived_from_Old_Norse"
+    },
+    {
+      "tag": "ETYMOLOGY",
+      "url": "https://en.wiktionary.org/wiki/Category:English_terms_derived_from_Proto-Germanic"
+    },
+    {
+      "tag": "ETYMOLOGY",
+      "url": "https://en.wiktionary.org/wiki/Appendix:Proto-Indo-European_roots"
+    },
+    {
+      "tag": "ROOTS",
+      "url": "https://en.wikipedia.org/wiki/List_of_Latin_words_with_English_derivatives"
+    },
+    {
+      "tag": "ROOTS",
+      "url": "https://en.wikipedia.org/wiki/List_of_Greek_and_Latin_roots_in_English/A%E2%80%93G"
+    },
+    {
+      "tag": "ROOTS",
+      "url": "https://en.wikipedia.org/wiki/List_of_Greek_and_Latin_roots_in_English/H%E2%80%93O"
+    },
+    {
+      "tag": "ROOTS",
+      "url": "https://en.wikipedia.org/wiki/List_of_Greek_and_Latin_roots_in_English/P%E2%80%93Z"
+    },
+    {
+      "tag": "ROOTS",
+      "url": "https://en.wikipedia.org/wiki/List_of_Latin_phrases_(full)"
+    },
+    {
+      "tag": "ROOTS",
+      "url": "https://en.wikipedia.org/wiki/List_of_Greek_phrases"
+    },
+    {
+      "tag": "ROOTS",
+      "url": "https://en.wikipedia.org/wiki/List_of_Latin_and_Greek_words_commonly_used_in_systematic_names"
+    },
+    {
+      "tag": "ROOTS",
+      "url": "https://en.wikipedia.org/wiki/Latin_prefixes"
+    },
+    {
+      "tag": "ROOTS",
+      "url": "https://en.wikipedia.org/wiki/Ancient_Greek_prefixes"
+    },
+    {
+      "tag": "ROOTS",
+      "url": "https://en.wikipedia.org/wiki/List_of_Latin_abbreviations"
+    },
+    {
+      "tag": "ROOTS",
+      "url": "https://en.wikipedia.org/wiki/Scientific_terminology"
+    },
+    {
+      "tag": "ROOTS",
+      "url": "https://en.wikipedia.org/wiki/Vocabulary_of_mathematics"
+    },
+    {
+      "tag": "ROOTS",
+      "url": "https://www.perseus.tufts.edu/hopper/collection?collection=Perseus:collection:Greco-Roman"
+    },
+    {
+      "tag": "ROOTS",
+      "url": "https://en.wiktionary.org/wiki/Appendix:Latin_phrases"
+    },
+    {
+      "tag": "ROOTS",
+      "url": "https://en.wiktionary.org/wiki/Appendix:Ancient_Greek_phrases"
+    },
+    {
+      "tag": "LITERARY",
+      "url": "https://www.gutenberg.org/cache/epub/100/pg100.txt"
+    },
+    {
+      "tag": "LITERARY",
+      "url": "https://www.gutenberg.org/cache/epub/10/pg10.txt"
+    },
+    {
+      "tag": "LITERARY",
+      "url": "https://www.gutenberg.org/cache/epub/26/pg26.txt"
+    },
+    {
+      "tag": "LITERARY",
+      "url": "https://www.gutenberg.org/cache/epub/2383/pg2383.txt"
+    },
+    {
+      "tag": "LITERARY",
+      "url": "https://www.gutenberg.org/cache/epub/16328/pg16328.txt"
+    },
+    {
+      "tag": "LITERARY",
+      "url": "https://www.gutenberg.org/cache/epub/1342/pg1342.txt"
+    },
+    {
+      "tag": "LITERARY",
+      "url": "https://www.gutenberg.org/cache/epub/1400/pg1400.txt"
+    },
+    {
+      "tag": "LITERARY",
+      "url": "https://www.gutenberg.org/cache/epub/2701/pg2701.txt"
+    },
+    {
+      "tag": "LITERARY",
+      "url": "https://www.gutenberg.org/cache/epub/1497/pg1497.txt"
+    },
+    {
+      "tag": "LITERARY",
+      "url": "https://www.gutenberg.org/cache/epub/1404/pg1404.txt"
+    },
+    {
+      "tag": "LITERARY",
+      "url": "https://www.gutenberg.org/cache/epub/147/pg147.txt"
+    },
+    {
+      "tag": "LITERARY",
+      "url": "https://www.gutenberg.org/cache/epub/5740/pg5740.txt"
+    },
+    {
+      "tag": "LITERARY",
+      "url": "https://www.gutenberg.org/cache/epub/25717/pg25717.txt"
+    },
+    {
+      "tag": "LITERARY",
+      "url": "https://www.gutenberg.org/cache/epub/37729/pg37729.txt"
+    },
+    {
+      "tag": "LITERARY",
+      "url": "https://www.gutenberg.org/cache/epub/5200/pg5200.txt"
+    },
+    {
+      "tag": "LITERARY",
+      "url": "https://www.gutenberg.org/cache/epub/4300/pg4300.txt"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/English_grammar"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Part_of_speech"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Sentence_(linguistics)"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Syntax"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Subject_(grammar)"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Predicate_(grammar)"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Verb"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Noun"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Adjective"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Adverb"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Preposition_and_postposition"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Conjunction_(grammar)"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Clause"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Phrase"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Tense%E2%80%93aspect%E2%80%93mood"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Grammatical_mood"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Grammatical_voice"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Passive_voice"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Conditional_mood"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Subjunctive_mood"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Generative_grammar"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Universal_grammar"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Dependency_grammar"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/Constituency_(linguistics)"
+    },
+    {
+      "tag": "GRAMMAR",
+      "url": "https://en.wikipedia.org/wiki/X-bar_theory"
+    },
+    {
+      "tag": "MORPHOLOGY",
+      "url": "https://en.wikipedia.org/wiki/English_morphology"
+    },
+    {
+      "tag": "MORPHOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Word_formation"
+    },
+    {
+      "tag": "MORPHOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Morpheme"
+    },
+    {
+      "tag": "MORPHOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Affix"
+    },
+    {
+      "tag": "MORPHOLOGY",
+      "url": "https://en.wikipedia.org/wiki/English_prefixes"
+    },
+    {
+      "tag": "MORPHOLOGY",
+      "url": "https://en.wikipedia.org/wiki/English_suffixes"
+    },
+    {
+      "tag": "MORPHOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Compound_(linguistics)"
+    },
+    {
+      "tag": "MORPHOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Derivation_(linguistics)"
+    },
+    {
+      "tag": "MORPHOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Inflection"
+    },
+    {
+      "tag": "MORPHOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Nominalization"
+    },
+    {
+      "tag": "MORPHOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Verbalization_(linguistics)"
+    },
+    {
+      "tag": "MORPHOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Neologism"
+    },
+    {
+      "tag": "MORPHOLOGY",
+      "url": "https://en.wiktionary.org/wiki/Appendix:English_prefixes"
+    },
+    {
+      "tag": "MORPHOLOGY",
+      "url": "https://en.wiktionary.org/wiki/Appendix:English_suffixes"
+    },
+    {
+      "tag": "RHETORIC",
+      "url": "https://en.wikipedia.org/wiki/Rhetoric"
+    },
+    {
+      "tag": "RHETORIC",
+      "url": "https://en.wikipedia.org/wiki/Figures_of_speech"
+    },
+    {
+      "tag": "RHETORIC",
+      "url": "https://en.wikipedia.org/wiki/Metaphor"
+    },
+    {
+      "tag": "RHETORIC",
+      "url": "https://en.wikipedia.org/wiki/Analogy"
+    },
+    {
+      "tag": "RHETORIC",
+      "url": "https://en.wikipedia.org/wiki/Syllogism"
+    },
+    {
+      "tag": "RHETORIC",
+      "url": "https://en.wikipedia.org/wiki/Enthymeme"
+    },
+    {
+      "tag": "RHETORIC",
+      "url": "https://en.wikipedia.org/wiki/Aphorism"
+    },
+    {
+      "tag": "RHETORIC",
+      "url": "https://en.wikipedia.org/wiki/Periodic_sentence"
+    },
+    {
+      "tag": "RHETORIC",
+      "url": "https://en.wikipedia.org/wiki/Parallelism_(rhetoric)"
+    },
+    {
+      "tag": "RHETORIC",
+      "url": "https://en.wikipedia.org/wiki/Chiasmus"
+    },
+    {
+      "tag": "RHETORIC",
+      "url": "https://en.wikipedia.org/wiki/Plain_English"
+    },
+    {
+      "tag": "RHETORIC",
+      "url": "https://en.wikipedia.org/wiki/Technical_writing"
+    },
+    {
+      "tag": "RHETORIC",
+      "url": "https://www.bartleby.com/141/strunk0.html"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://en.wikipedia.org/wiki/Philosophy_of_language"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://en.wikipedia.org/wiki/Meaning_(philosophy_of_language)"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://en.wikipedia.org/wiki/Reference_(philosophy_of_language)"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://en.wikipedia.org/wiki/Sense_and_reference"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://en.wikipedia.org/wiki/Use%E2%80%93mention_distinction"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://en.wikipedia.org/wiki/Pragmatics"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://en.wikipedia.org/wiki/Semantics"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://en.wikipedia.org/wiki/Semiotics"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://en.wikipedia.org/wiki/Speech_act"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://en.wikipedia.org/wiki/Performative_utterance"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://en.wikipedia.org/wiki/Cooperative_principle"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://en.wikipedia.org/wiki/Implicature"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://en.wikipedia.org/wiki/Indexicality"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://en.wikipedia.org/wiki/Deixis"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://en.wikipedia.org/wiki/Polysemy"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://en.wikipedia.org/wiki/Ambiguity"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://en.wikipedia.org/wiki/Context_(language_use)"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://plato.stanford.edu/entries/meaning/"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://plato.stanford.edu/entries/pragmatics/"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://plato.stanford.edu/entries/reference/"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://plato.stanford.edu/entries/frege/"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://plato.stanford.edu/entries/wittgenstein/"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://plato.stanford.edu/entries/russell/"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://plato.stanford.edu/entries/compositionality/"
+    },
+    {
+      "tag": "PHILOS",
+      "url": "https://plato.stanford.edu/entries/type-theory/"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Scientific_writing"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Academic_writing"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Mathematical_proof"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Theorem"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Lemma_(mathematics)"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Corollary"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Conjecture"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Axiom"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Postulate"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Proposition"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Hypothesis"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Argument_(linguistics)"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Formal_language"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Logical_connective"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/If_and_only_if"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Without_loss_of_generality"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Reductio_ad_absurdum"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Mathematical_induction"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Proof_by_contradiction"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Proof_by_contrapositive"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Existential_quantification"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Universal_quantification"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://en.wikipedia.org/wiki/Vacuous_truth"
+    },
+    {
+      "tag": "SCIWRITE",
+      "url": "https://cs.stanford.edu/people/widom/paper-writing.html"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Mathematical_notation"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/List_of_mathematical_symbols"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/List_of_mathematical_symbols_by_subject"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Glossary_of_areas_of_mathematics"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Glossary_of_mathematical_terminology"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Mathematical_object"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Abstract_structure"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Set_(mathematics)"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Function_(mathematics)"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Relation_(mathematics)"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Map_(mathematics)"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Field_(mathematics)"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Ring_(mathematics)"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Group_(mathematics)"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Vector_space"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Metric_space"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Topological_space"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Manifold"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Operator_(mathematics)"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Eigenvalues_and_eigenvectors"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Spectrum_(functional_analysis)"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Norm_(mathematics)"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Convergence_(mathematics)"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Limit_(mathematics)"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Continuity_(mathematics)"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Differentiable_function"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Integral"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Series_(mathematics)"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Sequence_(mathematics)"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Isomorphism"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Homomorphism"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Bijection"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Commutative_property"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Associative_property"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Distributive_property"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Identity_element"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Inverse_element"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Closure_(mathematics)"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Mathematical_logic"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Propositional_calculus"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/First-order_logic"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Second-order_logic"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Model_theory"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Proof_theory"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Set_theory"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://en.wikipedia.org/wiki/Category_theory"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://mathworld.wolfram.com/Glossary.html"
+    },
+    {
+      "tag": "MATHENG",
+      "url": "https://ncatlab.org/nlab/show/mathematics"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/Physical_quantity"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/International_System_of_Units"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/SI_base_unit"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/SI_derived_unit"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/Dimensional_analysis"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/Physical_constant"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/List_of_physical_constants"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://physics.nist.gov/cuu/Constants/"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/Planck_constant"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/Speed_of_light"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/Gravitational_constant"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/Boltzmann_constant"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/Elementary_charge"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/Avogadro_constant"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/Fine-structure_constant"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/Glossary_of_physics"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/Glossary_of_classical_physics"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/Glossary_of_quantum_mechanics_and_field_theory"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/Glossary_of_astronomy"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/Observable"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/Measurement"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/Uncertainty_principle"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/Conservation_law_(physics)"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://en.wikipedia.org/wiki/Symmetry_(physics)"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/hframe.html"
+    },
+    {
+      "tag": "PHYSENG",
+      "url": "https://www.nist.gov/pml/owm/metric-si/si-units"
+    },
+    {
+      "tag": "HISTORY",
+      "url": "https://en.wikipedia.org/wiki/English_language"
+    },
+    {
+      "tag": "HISTORY",
+      "url": "https://en.wikipedia.org/wiki/Old_English_literature"
+    },
+    {
+      "tag": "HISTORY",
+      "url": "https://en.wikipedia.org/wiki/Middle_English_literature"
+    },
+    {
+      "tag": "HISTORY",
+      "url": "https://en.wikipedia.org/wiki/Elizabethan_era"
+    },
+    {
+      "tag": "HISTORY",
+      "url": "https://en.wikipedia.org/wiki/King_James_Bible"
+    },
+    {
+      "tag": "HISTORY",
+      "url": "https://en.wikipedia.org/wiki/Samuel_Johnson"
+    },
+    {
+      "tag": "HISTORY",
+      "url": "https://en.wikipedia.org/wiki/A_Dictionary_of_the_English_Language"
+    },
+    {
+      "tag": "HISTORY",
+      "url": "https://en.wikipedia.org/wiki/Oxford_English_Dictionary"
+    },
+    {
+      "tag": "HISTORY",
+      "url": "https://en.wikipedia.org/wiki/Noah_Webster"
+    },
+    {
+      "tag": "HISTORY",
+      "url": "https://en.wikipedia.org/wiki/American_English"
+    },
+    {
+      "tag": "HISTORY",
+      "url": "https://en.wikipedia.org/wiki/British_English"
+    },
+    {
+      "tag": "HISTORY",
+      "url": "https://en.wikipedia.org/wiki/World_Englishes"
+    },
+    {
+      "tag": "HISTORY",
+      "url": "https://en.wikipedia.org/wiki/Global_English"
+    },
+    {
+      "tag": "HISTORY",
+      "url": "https://en.wikipedia.org/wiki/English_language_in_India"
+    },
+    {
+      "tag": "HISTORY",
+      "url": "https://en.wikipedia.org/wiki/Scientific_Revolution"
+    },
+    {
+      "tag": "HISTORY",
+      "url": "https://en.wikipedia.org/wiki/Isaac_Newton"
+    },
+    {
+      "tag": "HISTORY",
+      "url": "https://en.wikipedia.org/wiki/Francis_Bacon"
+    },
+    {
+      "tag": "HISTORY",
+      "url": "https://en.wikipedia.org/wiki/Philosophi%C3%A6_Naturalis_Principia_Mathematica"
+    },
+    {
+      "tag": "LEXICAL",
+      "url": "https://en.wikipedia.org/wiki/Collocation"
+    },
+    {
+      "tag": "LEXICAL",
+      "url": "https://en.wikipedia.org/wiki/Semantic_field"
+    },
+    {
+      "tag": "LEXICAL",
+      "url": "https://en.wikipedia.org/wiki/Semantic_change"
+    },
+    {
+      "tag": "LEXICAL",
+      "url": "https://en.wikipedia.org/wiki/Amelioration_(linguistics)"
+    },
+    {
+      "tag": "LEXICAL",
+      "url": "https://en.wikipedia.org/wiki/Pejoration"
+    },
+    {
+      "tag": "LEXICAL",
+      "url": "https://en.wikipedia.org/wiki/Broadening_(linguistics)"
+    },
+    {
+      "tag": "LEXICAL",
+      "url": "https://en.wikipedia.org/wiki/Narrowing_(linguistics)"
+    },
+    {
+      "tag": "LEXICAL",
+      "url": "https://en.wikipedia.org/wiki/Metonymy"
+    },
+    {
+      "tag": "LEXICAL",
+      "url": "https://en.wikipedia.org/wiki/Synecdoche"
+    },
+    {
+      "tag": "LEXICAL",
+      "url": "https://en.wikipedia.org/wiki/Register_(sociolinguistics)"
+    },
+    {
+      "tag": "LEXICAL",
+      "url": "https://en.wikipedia.org/wiki/Jargon"
+    },
+    {
+      "tag": "LEXICAL",
+      "url": "https://en.wikipedia.org/wiki/Technical_terminology"
+    },
+    {
+      "tag": "LEXICAL",
+      "url": "https://en.wikipedia.org/wiki/Term_of_art"
+    },
+    {
+      "tag": "LEXICAL",
+      "url": "https://en.wiktionary.org/wiki/Wiktionary:Frequency_lists/English"
+    },
+    {
+      "tag": "LEXICAL",
+      "url": "https://en.wikipedia.org/wiki/Most_common_words_in_English"
+    },
+    {
+      "tag": "LEXICAL",
+      "url": "https://en.wikipedia.org/wiki/Zipf%27s_law"
+    }
+  ],
+  "crawl": {
+    "politeness": {
+      "default_delay_s": 5.0
+    }
+  }
 }

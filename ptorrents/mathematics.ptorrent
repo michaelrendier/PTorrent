@@ -16,5 +16,708 @@
   "primary_weight": 2.0,
   "context_weight": 1.0,
   "color": "orange",
-  "description": "Riemann zeta, spectral theory, prime distribution, modular forms, Leech lattice, Lambert W, all six Clay projections. The mathematical substrate of H_RB. The Riemann Zeta = what it IS \u2014 the forward Noether current J^\u03bc."
+  "description": "Riemann zeta, spectral theory, prime distribution, modular forms, Leech lattice, Lambert W, all six Clay projections. The mathematical substrate of H_RB. The Riemann Zeta = what it IS — the forward Noether current J^μ.",
+  "urls": [
+    {
+      "tag": "PRIMES",
+      "url": "https://en.wikipedia.org/wiki/Prime_number"
+    },
+    {
+      "tag": "PRIMES",
+      "url": "https://en.wikipedia.org/wiki/Prime_number_theorem"
+    },
+    {
+      "tag": "PRIMES",
+      "url": "https://en.wikipedia.org/wiki/Sieve_of_Eratosthenes"
+    },
+    {
+      "tag": "PRIMES",
+      "url": "https://en.wikipedia.org/wiki/Bertrand%27s_postulate"
+    },
+    {
+      "tag": "PRIMES",
+      "url": "https://en.wikipedia.org/wiki/Prime_gap"
+    },
+    {
+      "tag": "PRIMES",
+      "url": "https://en.wikipedia.org/wiki/Goldbach%27s_conjecture"
+    },
+    {
+      "tag": "PRIMES",
+      "url": "https://en.wikipedia.org/wiki/Twin_prime"
+    },
+    {
+      "tag": "PRIMES",
+      "url": "https://en.wikipedia.org/wiki/Legendre_sieve"
+    },
+    {
+      "tag": "PRIMES",
+      "url": "https://en.wikipedia.org/wiki/Sieve_of_Sundaram"
+    },
+    {
+      "tag": "PRIMES",
+      "url": "https://en.wikipedia.org/wiki/Green%E2%80%93Tao_theorem"
+    },
+    {
+      "tag": "PRIMES",
+      "url": "https://mathworld.wolfram.com/PrimeNumber.html"
+    },
+    {
+      "tag": "PRIMES",
+      "url": "https://mathworld.wolfram.com/PrimeCountingFunction.html"
+    },
+    {
+      "tag": "PRIMES",
+      "url": "https://mathworld.wolfram.com/PrimeNumberTheorem.html"
+    },
+    {
+      "tag": "PRIMES",
+      "url": "https://mathworld.wolfram.com/PrimesRacer.html"
+    },
+    {
+      "tag": "PRIMES",
+      "url": "https://plus.maths.org/content/prime-numbers"
+    },
+    {
+      "tag": "RIEMANN",
+      "url": "https://en.wikipedia.org/wiki/Riemann_hypothesis"
+    },
+    {
+      "tag": "RIEMANN",
+      "url": "https://en.wikipedia.org/wiki/Riemann_zeta_function"
+    },
+    {
+      "tag": "RIEMANN",
+      "url": "https://en.wikipedia.org/wiki/Critical_line_theorem"
+    },
+    {
+      "tag": "RIEMANN",
+      "url": "https://en.wikipedia.org/wiki/Explicit_formulae_(L-function)"
+    },
+    {
+      "tag": "RIEMANN",
+      "url": "https://en.wikipedia.org/wiki/Zeros_and_poles_of_the_Riemann_zeta_function"
+    },
+    {
+      "tag": "RIEMANN",
+      "url": "https://en.wikipedia.org/wiki/Hilbert%E2%80%93P%C3%B3lya_conjecture"
+    },
+    {
+      "tag": "RIEMANN",
+      "url": "https://en.wikipedia.org/wiki/Montgomery%27s_pair_correlation_conjecture"
+    },
+    {
+      "tag": "RIEMANN",
+      "url": "https://en.wikipedia.org/wiki/Selberg_class"
+    },
+    {
+      "tag": "RIEMANN",
+      "url": "https://en.wikipedia.org/wiki/Analytic_continuation"
+    },
+    {
+      "tag": "RIEMANN",
+      "url": "https://en.wikipedia.org/wiki/Functional_equation_(L-function)"
+    },
+    {
+      "tag": "RIEMANN",
+      "url": "https://en.wikipedia.org/wiki/De_Bruijn%E2%80%93Newman_constant"
+    },
+    {
+      "tag": "RIEMANN",
+      "url": "https://mathworld.wolfram.com/RiemannZetaFunction.html"
+    },
+    {
+      "tag": "RIEMANN",
+      "url": "https://mathworld.wolfram.com/RiemannHypothesis.html"
+    },
+    {
+      "tag": "RIEMANN",
+      "url": "https://mathworld.wolfram.com/CriticalLine.html"
+    },
+    {
+      "tag": "RIEMANN",
+      "url": "https://mathworld.wolfram.com/RiemannZetaFunctionZeros.html"
+    },
+    {
+      "tag": "RIEMANN",
+      "url": "https://dlmf.nist.gov/25"
+    },
+    {
+      "tag": "RIEMANN",
+      "url": "https://www.claymath.org/millennium/riemann-hypothesis/"
+    },
+    {
+      "tag": "RIEMANN",
+      "url": "https://plus.maths.org/content/missing-piece"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://en.wikipedia.org/wiki/Spectral_theory"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://en.wikipedia.org/wiki/Random_matrix"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://en.wikipedia.org/wiki/GUE_conjecture"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://en.wikipedia.org/wiki/Gaussian_unitary_ensemble"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://en.wikipedia.org/wiki/Wigner_semicircle_distribution"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://en.wikipedia.org/wiki/Eigenvalue"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://en.wikipedia.org/wiki/Self-adjoint_operator"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://en.wikipedia.org/wiki/Spectral_theorem"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://en.wikipedia.org/wiki/Berry%E2%80%93Keating_conjecture"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://en.wikipedia.org/wiki/Selberg_zeta_function"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://en.wikipedia.org/wiki/Weyl_law"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://en.wikipedia.org/wiki/Heat_kernel"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://mathworld.wolfram.com/RandomMatrixTheory.html"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://mathworld.wolfram.com/SpectralTheorem.html"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://mathworld.wolfram.com/WignerSemicircleDistribution.html"
+    },
+    {
+      "tag": "MODULAR",
+      "url": "https://en.wikipedia.org/wiki/Modular_form"
+    },
+    {
+      "tag": "MODULAR",
+      "url": "https://en.wikipedia.org/wiki/L-function"
+    },
+    {
+      "tag": "MODULAR",
+      "url": "https://en.wikipedia.org/wiki/Langlands_program"
+    },
+    {
+      "tag": "MODULAR",
+      "url": "https://en.wikipedia.org/wiki/Modularity_theorem"
+    },
+    {
+      "tag": "MODULAR",
+      "url": "https://en.wikipedia.org/wiki/Elliptic_curve"
+    },
+    {
+      "tag": "MODULAR",
+      "url": "https://en.wikipedia.org/wiki/Birch_and_Swinnerton-Dyer_conjecture"
+    },
+    {
+      "tag": "MODULAR",
+      "url": "https://en.wikipedia.org/wiki/Hecke_operator"
+    },
+    {
+      "tag": "MODULAR",
+      "url": "https://en.wikipedia.org/wiki/Dirichlet_L-function"
+    },
+    {
+      "tag": "MODULAR",
+      "url": "https://en.wikipedia.org/wiki/Dedekind_eta_function"
+    },
+    {
+      "tag": "MODULAR",
+      "url": "https://en.wikipedia.org/wiki/Ramanujan%27s_tau_function"
+    },
+    {
+      "tag": "MODULAR",
+      "url": "https://en.wikipedia.org/wiki/Maass_form"
+    },
+    {
+      "tag": "MODULAR",
+      "url": "https://mathworld.wolfram.com/ModularForm.html"
+    },
+    {
+      "tag": "MODULAR",
+      "url": "https://mathworld.wolfram.com/LFunction.html"
+    },
+    {
+      "tag": "MODULAR",
+      "url": "https://www.lmfdb.org/"
+    },
+    {
+      "tag": "MODULAR",
+      "url": "https://www.claymath.org/millennium/birch-and-swinnerton-dyer-conjecture/"
+    },
+    {
+      "tag": "HARMONIC",
+      "url": "https://en.wikipedia.org/wiki/Harmonic_analysis"
+    },
+    {
+      "tag": "HARMONIC",
+      "url": "https://en.wikipedia.org/wiki/Fourier_transform"
+    },
+    {
+      "tag": "HARMONIC",
+      "url": "https://en.wikipedia.org/wiki/Fourier_series"
+    },
+    {
+      "tag": "HARMONIC",
+      "url": "https://en.wikipedia.org/wiki/Pontryagin_duality"
+    },
+    {
+      "tag": "HARMONIC",
+      "url": "https://en.wikipedia.org/wiki/Hardy_space"
+    },
+    {
+      "tag": "HARMONIC",
+      "url": "https://en.wikipedia.org/wiki/Plancherel_theorem"
+    },
+    {
+      "tag": "HARMONIC",
+      "url": "https://en.wikipedia.org/wiki/Wavelet"
+    },
+    {
+      "tag": "HARMONIC",
+      "url": "https://en.wikipedia.org/wiki/Gabor_transform"
+    },
+    {
+      "tag": "HARMONIC",
+      "url": "https://en.wikipedia.org/wiki/Uncertainty_principle"
+    },
+    {
+      "tag": "HARMONIC",
+      "url": "https://en.wikipedia.org/wiki/Spherical_harmonics"
+    },
+    {
+      "tag": "HARMONIC",
+      "url": "https://en.wikipedia.org/wiki/Laplace%E2%80%93Beltrami_operator"
+    },
+    {
+      "tag": "HARMONIC",
+      "url": "https://en.wikipedia.org/wiki/Poisson_kernel"
+    },
+    {
+      "tag": "HARMONIC",
+      "url": "https://dlmf.nist.gov/14"
+    },
+    {
+      "tag": "HARMONIC",
+      "url": "https://mathworld.wolfram.com/SphericalHarmonic.html"
+    },
+    {
+      "tag": "HARMONIC",
+      "url": "https://mathworld.wolfram.com/FourierTransform.html"
+    },
+    {
+      "tag": "GEOMETRY",
+      "url": "https://en.wikipedia.org/wiki/Differential_geometry"
+    },
+    {
+      "tag": "GEOMETRY",
+      "url": "https://en.wikipedia.org/wiki/Riemannian_geometry"
+    },
+    {
+      "tag": "GEOMETRY",
+      "url": "https://en.wikipedia.org/wiki/Ricci_flow"
+    },
+    {
+      "tag": "GEOMETRY",
+      "url": "https://en.wikipedia.org/wiki/Poincar%C3%A9_conjecture"
+    },
+    {
+      "tag": "GEOMETRY",
+      "url": "https://en.wikipedia.org/wiki/Topology"
+    },
+    {
+      "tag": "GEOMETRY",
+      "url": "https://en.wikipedia.org/wiki/Fiber_bundle"
+    },
+    {
+      "tag": "GEOMETRY",
+      "url": "https://en.wikipedia.org/wiki/Gauge_theory"
+    },
+    {
+      "tag": "GEOMETRY",
+      "url": "https://en.wikipedia.org/wiki/Hodge_conjecture"
+    },
+    {
+      "tag": "GEOMETRY",
+      "url": "https://en.wikipedia.org/wiki/Characteristic_class"
+    },
+    {
+      "tag": "GEOMETRY",
+      "url": "https://en.wikipedia.org/wiki/Atiyah%E2%80%93Singer_index_theorem"
+    },
+    {
+      "tag": "GEOMETRY",
+      "url": "https://en.wikipedia.org/wiki/Calabi%E2%80%93Yau_manifold"
+    },
+    {
+      "tag": "GEOMETRY",
+      "url": "https://en.wikipedia.org/wiki/Chern%E2%80%93Weil_theory"
+    },
+    {
+      "tag": "GEOMETRY",
+      "url": "https://mathworld.wolfram.com/RicciFlow.html"
+    },
+    {
+      "tag": "GEOMETRY",
+      "url": "https://mathworld.wolfram.com/GaugeTheory.html"
+    },
+    {
+      "tag": "GEOMETRY",
+      "url": "https://www.claymath.org/millennium/hodge-conjecture/"
+    },
+    {
+      "tag": "ALGEBRA",
+      "url": "https://en.wikipedia.org/wiki/Group_theory"
+    },
+    {
+      "tag": "ALGEBRA",
+      "url": "https://en.wikipedia.org/wiki/Representation_theory"
+    },
+    {
+      "tag": "ALGEBRA",
+      "url": "https://en.wikipedia.org/wiki/Lie_group"
+    },
+    {
+      "tag": "ALGEBRA",
+      "url": "https://en.wikipedia.org/wiki/Lie_algebra"
+    },
+    {
+      "tag": "ALGEBRA",
+      "url": "https://en.wikipedia.org/wiki/Root_system"
+    },
+    {
+      "tag": "ALGEBRA",
+      "url": "https://en.wikipedia.org/wiki/E8_(mathematics)"
+    },
+    {
+      "tag": "ALGEBRA",
+      "url": "https://en.wikipedia.org/wiki/Leech_lattice"
+    },
+    {
+      "tag": "ALGEBRA",
+      "url": "https://en.wikipedia.org/wiki/Monster_group"
+    },
+    {
+      "tag": "ALGEBRA",
+      "url": "https://en.wikipedia.org/wiki/Monstrous_moonshine"
+    },
+    {
+      "tag": "ALGEBRA",
+      "url": "https://en.wikipedia.org/wiki/Division_algebra"
+    },
+    {
+      "tag": "ALGEBRA",
+      "url": "https://en.wikipedia.org/wiki/Octonion"
+    },
+    {
+      "tag": "ALGEBRA",
+      "url": "https://en.wikipedia.org/wiki/Sedenion"
+    },
+    {
+      "tag": "ALGEBRA",
+      "url": "https://en.wikipedia.org/wiki/Clifford_algebra"
+    },
+    {
+      "tag": "ALGEBRA",
+      "url": "https://mathworld.wolfram.com/LieGroup.html"
+    },
+    {
+      "tag": "ALGEBRA",
+      "url": "https://mathworld.wolfram.com/Octonion.html"
+    },
+    {
+      "tag": "ALGEBRA",
+      "url": "https://mathworld.wolfram.com/LeechLattice.html"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://en.wikipedia.org/wiki/Functional_analysis"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://en.wikipedia.org/wiki/Hilbert_space"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://en.wikipedia.org/wiki/Banach_space"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://en.wikipedia.org/wiki/Operator_theory"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://en.wikipedia.org/wiki/Compact_operator"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://en.wikipedia.org/wiki/Trace_class"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://en.wikipedia.org/wiki/Fredholm_operator"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://en.wikipedia.org/wiki/Complex_analysis"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://en.wikipedia.org/wiki/Cauchy%27s_integral_formula"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://en.wikipedia.org/wiki/Entire_function"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://en.wikipedia.org/wiki/Meromorphic_function"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://en.wikipedia.org/wiki/Residue_theorem"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://en.wikipedia.org/wiki/Hadamard_factorization_theorem"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://dlmf.nist.gov/5"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://mathworld.wolfram.com/HilbertSpace.html"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://mathworld.wolfram.com/GammaFunction.html"
+    },
+    {
+      "tag": "NUMBERTHEORY",
+      "url": "https://en.wikipedia.org/wiki/Algebraic_number_theory"
+    },
+    {
+      "tag": "NUMBERTHEORY",
+      "url": "https://en.wikipedia.org/wiki/Analytic_number_theory"
+    },
+    {
+      "tag": "NUMBERTHEORY",
+      "url": "https://en.wikipedia.org/wiki/Dirichlet%27s_theorem_on_arithmetic_progressions"
+    },
+    {
+      "tag": "NUMBERTHEORY",
+      "url": "https://en.wikipedia.org/wiki/Euler_product_formula"
+    },
+    {
+      "tag": "NUMBERTHEORY",
+      "url": "https://en.wikipedia.org/wiki/M%C3%B6bius_function"
+    },
+    {
+      "tag": "NUMBERTHEORY",
+      "url": "https://en.wikipedia.org/wiki/Von_Mangoldt_function"
+    },
+    {
+      "tag": "NUMBERTHEORY",
+      "url": "https://en.wikipedia.org/wiki/Chebyshev_function"
+    },
+    {
+      "tag": "NUMBERTHEORY",
+      "url": "https://en.wikipedia.org/wiki/Dedekind_zeta_function"
+    },
+    {
+      "tag": "NUMBERTHEORY",
+      "url": "https://en.wikipedia.org/wiki/Artin_L-function"
+    },
+    {
+      "tag": "NUMBERTHEORY",
+      "url": "https://en.wikipedia.org/wiki/Class_field_theory"
+    },
+    {
+      "tag": "NUMBERTHEORY",
+      "url": "https://en.wikipedia.org/wiki/Quadratic_reciprocity"
+    },
+    {
+      "tag": "NUMBERTHEORY",
+      "url": "https://en.wikipedia.org/wiki/P-adic_number"
+    },
+    {
+      "tag": "NUMBERTHEORY",
+      "url": "https://en.wikipedia.org/wiki/Adele_ring"
+    },
+    {
+      "tag": "NUMBERTHEORY",
+      "url": "https://mathworld.wolfram.com/EulerProduct.html"
+    },
+    {
+      "tag": "NUMBERTHEORY",
+      "url": "https://mathworld.wolfram.com/DirichletSeriesGeneratingFunction.html"
+    },
+    {
+      "tag": "CLAY",
+      "url": "https://www.claymath.org/millennium-problems/"
+    },
+    {
+      "tag": "CLAY",
+      "url": "https://www.claymath.org/millennium/riemann-hypothesis/"
+    },
+    {
+      "tag": "CLAY",
+      "url": "https://www.claymath.org/millennium/birch-and-swinnerton-dyer-conjecture/"
+    },
+    {
+      "tag": "CLAY",
+      "url": "https://www.claymath.org/millennium/hodge-conjecture/"
+    },
+    {
+      "tag": "CLAY",
+      "url": "https://www.claymath.org/millennium/p-vs-np/"
+    },
+    {
+      "tag": "CLAY",
+      "url": "https://en.wikipedia.org/wiki/Millennium_Prize_Problems"
+    },
+    {
+      "tag": "CLAY",
+      "url": "https://en.wikipedia.org/wiki/P_versus_NP_problem"
+    },
+    {
+      "tag": "CLAY",
+      "url": "https://en.wikipedia.org/wiki/Hodge_conjecture"
+    },
+    {
+      "tag": "CLAY",
+      "url": "https://en.wikipedia.org/wiki/Birch_and_Swinnerton-Dyer_conjecture"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://dlmf.nist.gov/"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://dlmf.nist.gov/1"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://dlmf.nist.gov/10"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://dlmf.nist.gov/15"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://dlmf.nist.gov/18"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://dlmf.nist.gov/22"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://dlmf.nist.gov/25.2"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://dlmf.nist.gov/25.4"
+    },
+    {
+      "tag": "ANALYSIS",
+      "url": "https://dlmf.nist.gov/25.10"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://dlmf.nist.gov/28"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://en.wikipedia.org/wiki/History_of_mathematics"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://en.wikipedia.org/wiki/Mathematical_proof"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://en.wikipedia.org/wiki/Hilbert%27s_problems"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://en.wikipedia.org/wiki/Hilbert%27s_eighth_problem"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://en.wikipedia.org/wiki/Conjecture"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://en.wikipedia.org/wiki/G%C3%B6del%27s_incompleteness_theorems"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://en.wikipedia.org/wiki/Lambert_W_function"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://en.wikipedia.org/wiki/Fixed_point_(mathematics)"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://en.wikipedia.org/wiki/Euler%27s_identity"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://en.wikipedia.org/wiki/Euler%27s_totient_function"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://mathworld.wolfram.com/LambertW-Function.html"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://mathworld.wolfram.com/FixedPoint.html"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://plus.maths.org/content/mathematical-mysteries-twin-prime-conjecture"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://plus.maths.org/content/riemann-hypothesis"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://www.ams.org/notices/200303/fea-conrey-web.pdf"
+    }
+  ],
+  "crawl": {
+    "politeness": {
+      "default_delay_s": 5.0
+    }
+  }
 }

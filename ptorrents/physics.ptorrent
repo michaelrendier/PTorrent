@@ -18,5 +18,680 @@
   "primary_weight": 2.0,
   "context_weight": 1.0,
   "color": "cyan",
-  "description": "Wave mechanics, resonant cavities, GR, BAO, dark matter velocity curves, Navier-Stokes, Yang-Mills \u2014 the physics vocabulary of H_RB at each \u03c3-face. UFTEngine + CosmoEngine substrate vocabulary."
+  "description": "Wave mechanics, resonant cavities, GR, BAO, dark matter velocity curves, Navier-Stokes, Yang-Mills — the physics vocabulary of H_RB at each σ-face. UFTEngine + CosmoEngine substrate vocabulary.",
+  "urls": [
+    {
+      "tag": "WAVES",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/Waves/waves.html"
+    },
+    {
+      "tag": "WAVES",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/Waves/wavsou.html"
+    },
+    {
+      "tag": "WAVES",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/Waves/standw.html"
+    },
+    {
+      "tag": "WAVES",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/Waves/opecol.html"
+    },
+    {
+      "tag": "WAVES",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/Waves/closcol.html"
+    },
+    {
+      "tag": "WAVES",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/Waves/sphrh.html"
+    },
+    {
+      "tag": "RESONANCE",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/Waves/rescon.html"
+    },
+    {
+      "tag": "RESONANCE",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/Waves/cavity.html"
+    },
+    {
+      "tag": "RESONANCE",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/electric/rlcser.html"
+    },
+    {
+      "tag": "RESONANCE",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/electric/schumann.html"
+    },
+    {
+      "tag": "RESONANCE",
+      "url": "https://en.wikipedia.org/wiki/Schumann_resonances"
+    },
+    {
+      "tag": "RESONANCE",
+      "url": "https://en.wikipedia.org/wiki/Cavity_resonator"
+    },
+    {
+      "tag": "RESONANCE",
+      "url": "https://en.wikipedia.org/wiki/Normal_mode"
+    },
+    {
+      "tag": "RESONANCE",
+      "url": "https://en.wikipedia.org/wiki/Standing_wave"
+    },
+    {
+      "tag": "RESONANCE",
+      "url": "https://en.wikipedia.org/wiki/Helmholtz_resonator"
+    },
+    {
+      "tag": "WAVES",
+      "url": "https://en.wikipedia.org/wiki/Wave_equation"
+    },
+    {
+      "tag": "WAVES",
+      "url": "https://en.wikipedia.org/wiki/Spherical_harmonics"
+    },
+    {
+      "tag": "WAVES",
+      "url": "https://en.wikipedia.org/wiki/Laplace%27s_equation"
+    },
+    {
+      "tag": "WAVES",
+      "url": "https://en.wikipedia.org/wiki/Chladni_figures"
+    },
+    {
+      "tag": "WAVES",
+      "url": "https://en.wikipedia.org/wiki/Node_(physics)"
+    },
+    {
+      "tag": "WAVES",
+      "url": "https://en.wikipedia.org/wiki/Superposition_principle"
+    },
+    {
+      "tag": "WAVES",
+      "url": "https://en.wikipedia.org/wiki/Dispersion_relation"
+    },
+    {
+      "tag": "QM",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/quantum/quancon.html"
+    },
+    {
+      "tag": "QM",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/quantum/schreq.html"
+    },
+    {
+      "tag": "QM",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/quantum/eigen.html"
+    },
+    {
+      "tag": "QM",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/quantum/ladder.html"
+    },
+    {
+      "tag": "QM",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/quantum/hosc.html"
+    },
+    {
+      "tag": "QM",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/quantum/qm.html"
+    },
+    {
+      "tag": "QM",
+      "url": "https://en.wikipedia.org/wiki/Quantum_mechanics"
+    },
+    {
+      "tag": "QM",
+      "url": "https://en.wikipedia.org/wiki/Hamiltonian_(quantum_mechanics)"
+    },
+    {
+      "tag": "QM",
+      "url": "https://en.wikipedia.org/wiki/Self-adjoint_operator"
+    },
+    {
+      "tag": "QM",
+      "url": "https://en.wikipedia.org/wiki/Eigenvalues_and_eigenvectors"
+    },
+    {
+      "tag": "QM",
+      "url": "https://en.wikipedia.org/wiki/Spectral_theorem"
+    },
+    {
+      "tag": "QM",
+      "url": "https://en.wikipedia.org/wiki/Hilbert_space"
+    },
+    {
+      "tag": "QM",
+      "url": "https://en.wikipedia.org/wiki/Operator_(physics)"
+    },
+    {
+      "tag": "QM",
+      "url": "https://en.wikipedia.org/wiki/Uncertainty_principle"
+    },
+    {
+      "tag": "QM",
+      "url": "https://en.wikipedia.org/wiki/Wave_function"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://en.wikipedia.org/wiki/Spectral_theory"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://en.wikipedia.org/wiki/Compact_operator"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://en.wikipedia.org/wiki/Resolvent_formalism"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://en.wikipedia.org/wiki/Berry%E2%80%93Keating_conjecture"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://en.wikipedia.org/wiki/GUE_conjecture"
+    },
+    {
+      "tag": "SPECTRAL",
+      "url": "https://en.wikipedia.org/wiki/Random_matrix"
+    },
+    {
+      "tag": "QM",
+      "url": "https://www.feynmanlectures.caltech.edu/III_01.html"
+    },
+    {
+      "tag": "QM",
+      "url": "https://www.feynmanlectures.caltech.edu/III_02.html"
+    },
+    {
+      "tag": "QM",
+      "url": "https://www.feynmanlectures.caltech.edu/III_03.html"
+    },
+    {
+      "tag": "QM",
+      "url": "https://www.feynmanlectures.caltech.edu/III_04.html"
+    },
+    {
+      "tag": "QM",
+      "url": "https://www.feynmanlectures.caltech.edu/III_05.html"
+    },
+    {
+      "tag": "GR",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/Relativ/relcon.html"
+    },
+    {
+      "tag": "GR",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/Relativ/grel.html"
+    },
+    {
+      "tag": "GR",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/Relativ/genwarp.html"
+    },
+    {
+      "tag": "GR",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/Relativ/blahol.html"
+    },
+    {
+      "tag": "GR",
+      "url": "https://en.wikipedia.org/wiki/General_relativity"
+    },
+    {
+      "tag": "GR",
+      "url": "https://en.wikipedia.org/wiki/Einstein_field_equations"
+    },
+    {
+      "tag": "GR",
+      "url": "https://en.wikipedia.org/wiki/Geodesic"
+    },
+    {
+      "tag": "GR",
+      "url": "https://en.wikipedia.org/wiki/Schwarzschild_metric"
+    },
+    {
+      "tag": "GR",
+      "url": "https://en.wikipedia.org/wiki/Gravitational_wave"
+    },
+    {
+      "tag": "GR",
+      "url": "https://en.wikipedia.org/wiki/Quasi-normal_mode"
+    },
+    {
+      "tag": "GR",
+      "url": "https://en.wikipedia.org/wiki/Kerr_metric"
+    },
+    {
+      "tag": "GR",
+      "url": "https://en.wikipedia.org/wiki/Metric_tensor_(general_relativity)"
+    },
+    {
+      "tag": "GR",
+      "url": "https://en.wikipedia.org/wiki/Stress%E2%80%93energy_tensor"
+    },
+    {
+      "tag": "GR",
+      "url": "https://en.wikipedia.org/wiki/Riemann_curvature_tensor"
+    },
+    {
+      "tag": "COSMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Baryon_acoustic_oscillations"
+    },
+    {
+      "tag": "COSMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Cosmic_microwave_background"
+    },
+    {
+      "tag": "COSMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Big_Bang"
+    },
+    {
+      "tag": "COSMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Lambda-CDM_model"
+    },
+    {
+      "tag": "COSMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Inflation_(cosmology)"
+    },
+    {
+      "tag": "COSMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Sound_horizon"
+    },
+    {
+      "tag": "COSMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Hubble%27s_law"
+    },
+    {
+      "tag": "COSMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Friedmann_equations"
+    },
+    {
+      "tag": "COSMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Cosmological_perturbation_theory"
+    },
+    {
+      "tag": "COSMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Power_spectrum"
+    },
+    {
+      "tag": "COSMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Acoustic_peak"
+    },
+    {
+      "tag": "COSMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/DESI"
+    },
+    {
+      "tag": "COSMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Planck_(spacecraft)"
+    },
+    {
+      "tag": "COSMOLOGY",
+      "url": "https://en.wikipedia.org/wiki/Dark_energy"
+    },
+    {
+      "tag": "COSMOLOGY",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/Astro/cosmo.html"
+    },
+    {
+      "tag": "COSMOLOGY",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/Astro/hubble.html"
+    },
+    {
+      "tag": "COSMOLOGY",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/Astro/darken.html"
+    },
+    {
+      "tag": "DARKMATTER",
+      "url": "https://en.wikipedia.org/wiki/Dark_matter"
+    },
+    {
+      "tag": "DARKMATTER",
+      "url": "https://en.wikipedia.org/wiki/Galaxy_rotation_curve"
+    },
+    {
+      "tag": "DARKMATTER",
+      "url": "https://en.wikipedia.org/wiki/Navarro%E2%80%93Frenk%E2%80%93White_profile"
+    },
+    {
+      "tag": "DARKMATTER",
+      "url": "https://en.wikipedia.org/wiki/Modified_Newtonian_dynamics"
+    },
+    {
+      "tag": "DARKMATTER",
+      "url": "https://en.wikipedia.org/wiki/Dark_matter_halo"
+    },
+    {
+      "tag": "DARKMATTER",
+      "url": "https://en.wikipedia.org/wiki/Bullet_Cluster"
+    },
+    {
+      "tag": "DARKMATTER",
+      "url": "https://en.wikipedia.org/wiki/Tully%E2%80%93Fisher_relation"
+    },
+    {
+      "tag": "DARKMATTER",
+      "url": "https://en.wikipedia.org/wiki/Radial_acceleration_relation"
+    },
+    {
+      "tag": "DARKMATTER",
+      "url": "https://en.wikipedia.org/wiki/Vera_Rubin"
+    },
+    {
+      "tag": "DARKMATTER",
+      "url": "https://en.wikipedia.org/wiki/Fritz_Zwicky"
+    },
+    {
+      "tag": "GRAVITY",
+      "url": "https://en.wikipedia.org/wiki/Galaxy"
+    },
+    {
+      "tag": "GRAVITY",
+      "url": "https://en.wikipedia.org/wiki/Spiral_galaxy"
+    },
+    {
+      "tag": "GRAVITY",
+      "url": "https://en.wikipedia.org/wiki/Dwarf_galaxy"
+    },
+    {
+      "tag": "GRAVITY",
+      "url": "https://en.wikipedia.org/wiki/Virial_theorem"
+    },
+    {
+      "tag": "GRAVITY",
+      "url": "https://en.wikipedia.org/wiki/Galactic_halo"
+    },
+    {
+      "tag": "GRAVITY",
+      "url": "https://en.wikipedia.org/wiki/Stellar_dynamics"
+    },
+    {
+      "tag": "GRAVITY",
+      "url": "https://en.wikipedia.org/wiki/Gravitational_potential"
+    },
+    {
+      "tag": "GRAVITY",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/Astro/galrot.html"
+    },
+    {
+      "tag": "GRAVITY",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/Astro/galaxy.html"
+    },
+    {
+      "tag": "DARKMATTER",
+      "url": "https://www.scholarpedia.org/article/Galactic_rotation_problem"
+    },
+    {
+      "tag": "DARKMATTER",
+      "url": "https://www.scholarpedia.org/article/Modified_Newtonian_dynamics_(MOND)"
+    },
+    {
+      "tag": "YANGMILLS",
+      "url": "https://en.wikipedia.org/wiki/Yang%E2%80%93Mills_theory"
+    },
+    {
+      "tag": "YANGMILLS",
+      "url": "https://en.wikipedia.org/wiki/Mass_gap"
+    },
+    {
+      "tag": "YANGMILLS",
+      "url": "https://en.wikipedia.org/wiki/Gauge_theory"
+    },
+    {
+      "tag": "YANGMILLS",
+      "url": "https://en.wikipedia.org/wiki/Standard_Model"
+    },
+    {
+      "tag": "YANGMILLS",
+      "url": "https://en.wikipedia.org/wiki/Quantum_chromodynamics"
+    },
+    {
+      "tag": "YANGMILLS",
+      "url": "https://en.wikipedia.org/wiki/Gluon"
+    },
+    {
+      "tag": "YANGMILLS",
+      "url": "https://en.wikipedia.org/wiki/Quark_confinement"
+    },
+    {
+      "tag": "YANGMILLS",
+      "url": "https://en.wikipedia.org/wiki/Lattice_gauge_theory"
+    },
+    {
+      "tag": "YANGMILLS",
+      "url": "https://en.wikipedia.org/wiki/Glueball"
+    },
+    {
+      "tag": "YANGMILLS",
+      "url": "https://en.wikipedia.org/wiki/Noether%27s_theorem"
+    },
+    {
+      "tag": "YANGMILLS",
+      "url": "https://www.claymath.org/millennium-problems/yang-mills-and-mass-gap"
+    },
+    {
+      "tag": "YANGMILLS",
+      "url": "https://www.scholarpedia.org/article/Yang-Mills_existence_and_mass_gap"
+    },
+    {
+      "tag": "YANGMILLS",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/Forces/funfor.html"
+    },
+    {
+      "tag": "YANGMILLS",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/Forces/qcd.html"
+    },
+    {
+      "tag": "FLUIDMECH",
+      "url": "https://en.wikipedia.org/wiki/Navier%E2%80%93Stokes_equations"
+    },
+    {
+      "tag": "FLUIDMECH",
+      "url": "https://en.wikipedia.org/wiki/Turbulence"
+    },
+    {
+      "tag": "FLUIDMECH",
+      "url": "https://en.wikipedia.org/wiki/Reynolds_number"
+    },
+    {
+      "tag": "FLUIDMECH",
+      "url": "https://en.wikipedia.org/wiki/Kolmogorov_microscales"
+    },
+    {
+      "tag": "FLUIDMECH",
+      "url": "https://en.wikipedia.org/wiki/Cauchy%E2%80%93Riemann_equations"
+    },
+    {
+      "tag": "FLUIDMECH",
+      "url": "https://en.wikipedia.org/wiki/Potential_flow"
+    },
+    {
+      "tag": "FLUIDMECH",
+      "url": "https://en.wikipedia.org/wiki/Euler_equations_(fluid_dynamics)"
+    },
+    {
+      "tag": "FLUIDMECH",
+      "url": "https://en.wikipedia.org/wiki/Vorticity"
+    },
+    {
+      "tag": "FLUIDMECH",
+      "url": "https://en.wikipedia.org/wiki/Fluid_dynamics"
+    },
+    {
+      "tag": "FLUIDMECH",
+      "url": "https://www.claymath.org/millennium-problems/navier-stokes-equation"
+    },
+    {
+      "tag": "FLUIDMECH",
+      "url": "https://www.scholarpedia.org/article/Navier-Stokes_equations:_regularity"
+    },
+    {
+      "tag": "FLUIDMECH",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/Fluids/flucon.html"
+    },
+    {
+      "tag": "FLUIDMECH",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/Fluids/viscous.html"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://www.feynmanlectures.caltech.edu/I_01.html"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://www.feynmanlectures.caltech.edu/I_02.html"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://www.feynmanlectures.caltech.edu/I_03.html"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://www.feynmanlectures.caltech.edu/I_06.html"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://www.feynmanlectures.caltech.edu/I_07.html"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://www.feynmanlectures.caltech.edu/I_10.html"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://www.feynmanlectures.caltech.edu/I_17.html"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://www.feynmanlectures.caltech.edu/I_21.html"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://www.feynmanlectures.caltech.edu/I_22.html"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://www.feynmanlectures.caltech.edu/I_23.html"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://www.feynmanlectures.caltech.edu/I_24.html"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://www.feynmanlectures.caltech.edu/I_25.html"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://www.feynmanlectures.caltech.edu/I_26.html"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://www.feynmanlectures.caltech.edu/I_49.html"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://www.feynmanlectures.caltech.edu/I_50.html"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://www.feynmanlectures.caltech.edu/II_01.html"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://www.feynmanlectures.caltech.edu/II_02.html"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://en.wikipedia.org/wiki/Conservation_law"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://en.wikipedia.org/wiki/Lagrangian_mechanics"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://en.wikipedia.org/wiki/Hamiltonian_mechanics"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://en.wikipedia.org/wiki/Action_(physics)"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://en.wikipedia.org/wiki/Noether%27s_theorem"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/vect.html"
+    },
+    {
+      "tag": "FOUNDATIONS",
+      "url": "https://hyperphysics.phy-astr.gsu.edu/hbase/mechcon.html"
+    },
+    {
+      "tag": "GR",
+      "url": "https://en.wikipedia.org/wiki/LIGO"
+    },
+    {
+      "tag": "GR",
+      "url": "https://en.wikipedia.org/wiki/GW150914"
+    },
+    {
+      "tag": "GR",
+      "url": "https://en.wikipedia.org/wiki/Ringdown_(physics)"
+    },
+    {
+      "tag": "GR",
+      "url": "https://en.wikipedia.org/wiki/Binary_black_hole"
+    },
+    {
+      "tag": "GR",
+      "url": "https://gwosc.org/"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://en.wikipedia.org/wiki/History_of_physics"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://en.wikipedia.org/wiki/Philosophy_of_physics"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://en.wikipedia.org/wiki/Mathematical_physics"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://en.wikipedia.org/wiki/Theoretical_physics"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://en.wikipedia.org/wiki/Emmy_Noether"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://en.wikipedia.org/wiki/Michael_Berry_(physicist)"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://en.wikipedia.org/wiki/John_Keating_(mathematician)"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://en.wikipedia.org/wiki/Nikola_Tesla"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://en.wikipedia.org/wiki/Richard_Feynman"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://en.wikipedia.org/wiki/Albert_Einstein"
+    },
+    {
+      "tag": "CONTEXT",
+      "url": "https://en.wikipedia.org/wiki/Paul_Dirac"
+    }
+  ],
+  "crawl": {
+    "politeness": {
+      "default_delay_s": 5.0
+    }
+  }
 }
