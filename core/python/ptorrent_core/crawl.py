@@ -62,7 +62,7 @@ def _robots_ua(politeness: dict) -> str:
 
 
 class Crawler:
-    def __init__(self, pf, *, db, event, cancel, pause, trusted: bool):
+    def __init__(self, pf, *, db, event, cancel, pause, trusted: bool, login=None):
         self.pf = pf
         self.spec = pf.crawl or normalise_crawl(None)      # no crawl section (an evaluation job with a source): the defaults, not a KeyError
         self.db = db
@@ -91,7 +91,7 @@ class Crawler:
         self.http = HttpClient(
             ua=pol["ua"], accept_language=pol["accept_language"],
             timeout=http_cfg["timeout_s"], max_bytes=http_cfg["max_bytes_per_page"],
-            from_header=None, etag_store=None)      # no "not modified" answers: a job keeps no earlier copy to reuse, so a 304 left it with nothing (2026-12-05)
+            from_header=None, etag_store=None, login=login)      # login: Wikimedia sign-in for Wikipedia hosts only, off unless switched on in Settings. no "not modified" answers: a job keeps no earlier copy to reuse, so a 304 left it with nothing (2026-12-05)
         self._backoff = pol["backoff"]
 
     # ── frontier ──

@@ -20,6 +20,7 @@ import urllib.robotparser
 import zlib
 from dataclasses import dataclass, field
 
+from . import useragent
 from ._util import now_iso, sha256_bytes
 
 _PROBE_HOSTS = [("8.8.8.8", 53), ("1.1.1.1", 53)]
@@ -264,7 +265,8 @@ class HttpResponse:
 class HttpClient:
     def __init__(self, ua: str, accept_language: str = "en",
                  timeout: float = 15.0, max_bytes: int = 64_000_000,
-                 from_header: str | None = None, etag_store=None):
+                 from_header: str | None = None, etag_store=None, login=None):
+        self.login = login          # wikimedia_login.WikimediaLogin or None: Bearer header / session cookies, for Wikipedia hosts only and only when switched on
         self.ua = ua
         self.accept_language = accept_language
         self.timeout = timeout
@@ -274,7 +276,7 @@ class HttpClient:
 
     def _headers(self, url: str, accept: list[str], extra: dict | None) -> dict:
         h = {
-            "User-Agent": self.ua,
+            "User-Agent": useragent.for_url(url, self.ua),     # Wikipedia gets the Wikipedia User-Agent Protocol string
             "Accept": ",".join(accept) if accept else "*/*",
             "Accept-Language": self.accept_language,
             "Accept-Encoding": "gzip, deflate",
@@ -289,6 +291,8 @@ class HttpClient:
                     h["If-None-Match"] = row["etag"]
                 if row["last_modified"]:
                     h["If-Modified-Since"] = row["last_modified"]
+        if self.login is not None:
+            h.update(self.login.headers_for(url))
         if extra:
             h.update(extra)
         return h
@@ -320,7 +324,8 @@ class HttpClient:
         headers = self._headers(url, accept or [], extra_headers)
         req = urllib.request.Request(iri_to_uri(url), headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            op = self.login.opener_for(url) if self.login is not None else None
+            with (op.open(req, timeout=self.timeout) if op else urllib.request.urlopen(req, timeout=self.timeout)) as r:
                 raw = r.read(self.max_bytes + 1)
                 if len(raw) > self.max_bytes:              # never keep the first part of a page and call it the page
                     raise TooLarge(f"page is larger than max_bytes_per_page ({self.max_bytes:,})")

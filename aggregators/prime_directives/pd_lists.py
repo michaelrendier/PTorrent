@@ -198,7 +198,7 @@ def step_verify(store, max_age, log, fetch=None):
     """GET each candidate URL (5 s per host); only a 2xx goes into the .ptorrent. Failures are kept with the reason and retried on every run."""
     ver, last = store.load("verified.json", {}), {}
     def default_fetch(url):
-        req = urllib.request.Request(url, headers={"User-Agent": wp.UA, "Accept": "text/html,text/plain"})
+        req = urllib.request.Request(url, headers={"User-Agent": wp.useragent.for_url(url), "Accept": "text/html,text/plain"})
         try:
             with urllib.request.urlopen(req, timeout=30) as f:
                 return f.status, f.read(2000).decode("utf-8", "replace")[:80]

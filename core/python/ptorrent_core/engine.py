@@ -90,6 +90,8 @@ class Engine:
             os.makedirs(d, exist_ok=True)
 
         self.db = DB(self.roots.db_path)
+        from .wikimedia_login import WikimediaLogin
+        self.wikimedia = WikimediaLogin(self.roots.base)       # Settings ▸ Wikimedia login; off by default; read by every crawl
         self.custody = _chain.CustodyChain(self.roots.chain_path, difficulty=difficulty)
         self.artifacts = BinaryArtifactStore(self.roots.data_root, self.db, self.custody)
         self.identity = IdentityManager(self.roots.token_path, self.db)
@@ -378,7 +380,7 @@ class Engine:
         marking = _custody.marking_of(pf.security)
         crawler = Crawler(pf, db=self.db,
                           event=lambda k, p: self._emit(k, p, j.id),
-                          cancel=j.cancel, pause=j.pause, trusted=j.trusted)
+                          cancel=j.cancel, pause=j.pause, trusted=j.trusted, login=self.wikimedia)
         studied = skipped = 0
         chunks: dict[int, bytes] = {}                      # idx -> page text: the artifact is these in idx order
         rows_by_idx: dict[int, list] = {}
@@ -540,7 +542,7 @@ class Engine:
         ev = Evaluator(pf)
         crawler = Crawler(pf, db=self.db,
                           event=lambda k, p: self._emit(k, p, j.id),
-                          cancel=j.cancel, pause=j.pause, trusted=j.trusted)
+                          cancel=j.cancel, pause=j.pause, trusted=j.trusted, login=self.wikimedia)
 
         if ev.is_image_fn:
             # image / binary reduction: fetch each seed raw (robots-gated),
@@ -688,7 +690,7 @@ class Engine:
         marking = _custody.marking_of(j.pf.security)
         crawler = None
         if fetch is None:
-            crawler = Crawler(j.pf, db=self.db, event=lambda k, p: self._emit(k, p, j.id), cancel=threading.Event(), pause=threading.Event(), trusted=j.trusted)
+            crawler = Crawler(j.pf, db=self.db, event=lambda k, p: self._emit(k, p, j.id), cancel=threading.Event(), pause=threading.Event(), trusted=j.trusted, login=self.wikimedia)
 
             def fetch(url):
                 if crawler.respect_robots:

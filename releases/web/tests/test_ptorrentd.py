@@ -685,3 +685,29 @@ def test_auto_seed_setting_reaches_the_engine(server):
     assert st == 400 and eng.auto_seed is True                                       # a bad value changes nothing
     st, _, raw = http(server, "/api/settings_file", {"auto_seed": False}, method="POST")
     assert st == 200 and eng.auto_seed is False
+
+
+def test_wikimedia_login_endpoints_need_the_token(server):
+    for path in ("wikimedia_login", "wikimedia_login_test"):
+        assert http(server, f"/api/{path}", token=False)[0] == 401
+
+
+def test_wikimedia_login_is_off_by_default_never_returns_a_secret_and_tests_for_real(server, monkeypatch):
+    from ptorrent_core import wikimedia_login as wl
+    calls = []
+    monkeypatch.setattr(wl, "_post", lambda url, data, opener=None, timeout=20.0: (calls.append((url, dict(data))), {"access_token": "T", "expires_in": 3600})[1])
+    http(server, "/api/wikimedia_login", method="DELETE")
+    st, _, raw = http(server, "/api/wikimedia_login")
+    v = json.loads(raw)
+    assert st == 200 and v["enabled"] is False and v["secret_set"] is False and "OAuth" in v["explanation"]["which"] and "2,000" in v["explanation"]["why"]
+    cid, sec = "0123456789abcdef0123456789abcdef", "S3cretS3cretS3cretS3cret"
+    st, _, raw = http(server, "/api/wikimedia_login", {"method": "oauth2", "client_id": cid, "client_secret": sec, "enabled": True})
+    assert st == 200 and sec.encode() not in raw
+    st, _, raw = http(server, "/api/wikimedia_login")
+    assert sec.encode() not in raw and json.loads(raw)["secret_set"] is True and json.loads(raw)["enabled"] is True
+    assert http(server, "/api/wikimedia_login", {"client_id": "bad"})[0] == 400
+    st, _, raw = http(server, "/api/wikimedia_login_test", {})
+    assert st == 200 and json.loads(raw)["ok"] is True and calls and calls[0][1]["grant_type"] == "client_credentials"
+    assert http(server, "/api/wikimedia_login_test", method="GET")[0] == 405
+    http(server, "/api/wikimedia_login", method="DELETE")
+    assert json.loads(http(server, "/api/wikimedia_login")[2])["enabled"] is False

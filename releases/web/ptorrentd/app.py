@@ -295,6 +295,37 @@ class Api:
 
     @cherrypy.expose
     @cherrypy.tools.json_out()
+    def wikimedia_login(self):
+        """Settings ▸ Wikimedia login (OAuth 2 preferred, bot password fallback; off by default).  ``GET`` the view (secrets only as set / not set, plus the explanation text);
+        ``POST`` to save; ``DELETE`` to forget them.  (``wikimedia_login_test`` tries the saved credentials for real.)"""
+        from ptorrent_core.wikimedia_login import LoginError
+        lg, m = self.engine.wikimedia, cherrypy.request.method
+        try:
+            if m == "GET":
+                return lg.view()
+            if m == "POST":
+                return lg.save(self._json_body())
+            if m == "DELETE":
+                lg.forget()
+                return lg.view()
+        except LoginError as ex:
+            raise cherrypy.HTTPError(400, str(ex))
+        raise cherrypy.HTTPError(405, "GET, POST or DELETE")
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def wikimedia_login_test(self):
+        """``POST``: log in with the saved Wikimedia credentials once and say whether Wikimedia accepted them (never returns a secret)."""
+        from ptorrent_core.wikimedia_login import LoginError
+        if cherrypy.request.method != "POST":
+            raise cherrypy.HTTPError(405, "POST")
+        try:
+            return self.engine.wikimedia.test()
+        except LoginError as ex:
+            raise cherrypy.HTTPError(400, str(ex))
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
     def orcid_status(self):
         """The verified identity (``state`` NONE or VERIFIED) and whether it matches the iD typed into the profile."""
         return self.orcid.identity(self.store.load().get("orcid", ""))

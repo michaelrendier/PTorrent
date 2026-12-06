@@ -15,7 +15,7 @@ class FakeCrawler:
     """Stands in for Crawler: yields one text per non-skipped seed; can be told to die after n results; records what it was asked to skip."""
     die_after = None
     asked_skip = []
-    def __init__(self, pf, db=None, event=None, cancel=None, pause=None, trusted=True):
+    def __init__(self, pf, db=None, event=None, cancel=None, pause=None, trusted=True, login=None):
         self.pf, self.cancel = pf, cancel
     def run(self, job_id, skip=frozenset()):
         FakeCrawler.asked_skip.append(set(skip))

@@ -957,6 +957,22 @@ PAGES.settings = {
         oc.secret.value = ""; toast("ORCID settings saved on this device"); this.mount(main);
       } catch (e) { toast(`ORCID settings: ${e.message}`, true); }
     };
+    const wm = (await api("wikimedia_login").catch(() => null)) || { explanation: {}, method: "oauth2" };
+    const wmx = wm.explanation || {};
+    const wf = { on: h("input", { type: "checkbox", id: "wmon" }), method: h("select", { "aria-label": "login method" }, h("option", { value: "oauth2" }, "OAuth 2 (recommended)"), h("option", { value: "bot_password" }, "Bot password (only if OAuth is not possible)")),
+      cid: h("input", { type: "text", value: wm.client_id || "", placeholder: "client id", size: 40, autocomplete: "off" }),
+      sec: h("input", { type: "password", value: "", placeholder: wm.secret_set ? "set (leave blank to keep)" : "client secret", size: 40, autocomplete: "new-password" }),
+      bu: h("input", { type: "text", value: wm.bot_user || "", placeholder: "Name@botname", size: 30, autocomplete: "off" }),
+      bp: h("input", { type: "password", value: "", placeholder: wm.bot_password_set ? "set (leave blank to keep)" : "bot password", size: 40, autocomplete: "new-password" }) };
+    wf.on.checked = wm.enabled === true; wf.method.value = wm.method || "oauth2";
+    const saveWm = async () => {
+      try {
+        await api("wikimedia_login", { method: "POST", json: { enabled: wf.on.checked, method: wf.method.value, client_id: wf.cid.value.trim(), client_secret: wf.sec.value.trim(), bot_user: wf.bu.value.trim(), bot_password: wf.bp.value.trim() } });
+        toast(wf.on.checked ? "Wikimedia login saved and ON: Wikipedia downloads sign in" : "Wikimedia login saved (off)"); this.mount(main);
+      } catch (e) { toast(`Wikimedia login: ${e.message}`, true); }
+    };
+    const testWm = async () => { try { const r = await api("wikimedia_login_test", { method: "POST", json: {} }); toast(r.ok ? `Wikimedia: ${r.note}` : `Wikimedia: ${r.error}`, !r.ok); } catch (e) { toast(`Wikimedia login: ${e.message}`, true); } };
+    const forgetWm = async () => { try { await api("wikimedia_login", { method: "DELETE" }); toast("Wikimedia login forgotten"); this.mount(main); } catch (e) { toast(e.message, true); } };
     const dl = (await api("downloads_status").catch(() => null)) || {};
     const fd = { pt: h("input", { type: "text", value: dl.default || "", size: 60, "aria-label": ".ptorrent folder" }),
       seeds: h("input", { type: "text", value: dl.seeds || "", size: 60, "aria-label": "seeds folder" }), mk: h("input", { type: "checkbox" }) };
@@ -1004,6 +1020,15 @@ PAGES.settings = {
         os.source && os.source !== "none" ? h("span", { class: "note", style: "margin-left:8px" }, `values come from: ${os.source}; the secret is never shown again`) : null),
       h("div", { class: "note gap" }, "Register a free Public API client at orcid.org ▸ Developer tools, with the redirect address typed exactly as above. " +
         "The secret is stored only on this device (mode 600, beside the profile), never shown again, never sent to peers, never written to the custody chain. Your iD is the ORCID field of your Profile; sign in under Users & identity."),
+      h("h3", {}, "Wikimedia login (a higher rate limit for Wikipedia downloads)"),
+      h("div", { class: "note" }, wmx.why || ""),
+      h("div", { class: "note gap" }, wmx.which || ""), h("div", { class: "note gap" }, wmx.account || ""),
+      h("div", { class: "field" }, h("label", { for: "wmon" }, "Sign in to Wikipedia"), wf.on, h("span", { class: "note", style: "margin-left:8px" }, "Off by default. Credentials go only to Wikipedia, over https.")),
+      h("div", { class: "field" }, h("label", {}, "Method"), wf.method),
+      h("div", { class: "field" }, h("label", {}, "OAuth client id"), wf.cid), h("div", { class: "field" }, h("label", {}, "OAuth client secret"), wf.sec),
+      h("div", { class: "field" }, h("label", {}, "Bot user"), wf.bu), h("div", { class: "field" }, h("label", {}, "Bot password"), wf.bp),
+      h("div", { style: "margin:6px 0;display:flex;gap:8px;flex-wrap:wrap" }, h("button", { onclick: saveWm }, "Save Wikimedia login"), h("button", { onclick: testWm }, "Test it now"), h("button", { onclick: forgetWm }, "Forget it")),
+      h("div", { class: "note gap" }, wmx.safe || "", " ", wmx.more || "", " Source: ", span(wmx.source || "", "mono")),
       h("h3", {}, "Folders (kept by this device's engine)"),
       h("div", { class: "field" }, h("label", {}, ".ptorrent files"), fd.pt), h("div", { class: "field" }, h("label", {}, "Seeds"), fd.seeds),
       h("div", { style: "margin:6px 0" }, h("label", {}, fd.mk, " create a folder that does not exist "), h("button", { onclick: saveFolders }, "Save folders")),

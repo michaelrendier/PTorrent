@@ -2,7 +2,7 @@
 
 * Minimum ``DELAY`` seconds between requests (default 5.0: the Prime Directive build standard of 5 s per host; ``PD_DELAY`` overrides), measured from the previous request, not slept after it.
 * Sends ``maxlag`` so the servers can tell a bot to wait; honours ``Retry-After`` on HTTP 429 and on a maxlag answer; gives up (raises) after ``RETRIES`` tries instead of hanging.
-* A Mozilla User-Agent that says who is asking and why (Wikimedia's robot policy asks for this).
+* The Wikipedia User-Agent Protocol string (ptorrent_core/useragent.py): who is asking and why, no browser string.
 * Every failure is raised, never swallowed: the caller records it with its reason.
 """
 import json
@@ -12,7 +12,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-UA = "Mozilla/5.0 (X11; Linux x86_64) PTorrent-corpus-lister/1.1 (non-commercial research reading list; 5 s between requests; contact via github.com/michaelrendier/PTorrent)"
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "core", "python"))
+from ptorrent_core import useragent
+UA = useragent.wikipedia()                  # Wikipedia User-Agent Protocol: clientname/version (contact; purpose) library/version, no browser string
 DELAY = float(os.environ.get("PD_DELAY", "5.0"))
 RETRIES = 8
 _last = [0.0]
@@ -32,7 +35,7 @@ def _wait():
 def api(**p):
     p.update(format="json", formatversion="2", maxlag="5")
     url = "https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode(p)
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+    req = urllib.request.Request(url, headers={"User-Agent": useragent.wikipedia(url), "Accept": "application/json"})
     for attempt in range(RETRIES):
         _wait()
         try:
