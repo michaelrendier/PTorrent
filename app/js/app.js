@@ -178,7 +178,7 @@ function rowTint(j) {
   const d = DL.of(j.id);
   if (d?.problem) return d.ignored ? "tint-missing tint-ignored" : "tint-missing";
   if (j.status === "RUNNING" || j.status === "PREFLIGHT") return "tint-run";
-  if (d?.complete) return "tint-done";
+  if (d?.complete || d?.on_disk?.some((x) => x.kind === "data")) return "tint-done";
   return "";
 }
 const fileList = (d) => h("div", { style: "max-height:30vh;overflow:auto" }, d.files.map((f) => h("div", { style: `color:${f.present ? "var(--ok)" : "var(--bad)"}` },
@@ -187,6 +187,7 @@ const fileList = (d) => h("div", { style: "max-height:30vh;overflow:auto" }, d.f
 function startDialog(j) {
   const d = DL.of(j.id); if (!d) return toast("the download folders are not loaded yet", true);
   const close = () => dlg.remove();
+  if (!d.complete && d.on_disk?.length && j.status === "QUEUED" && !confirm(`“${j.name}” already has these on this machine:\n\n${onDiskText(d)}\n\nDownload it again?`)) return;
   if (d.complete) {
     const dlg = h("div", { class: "dlg-back", role: "dialog", "aria-label": "Already downloaded", onclick: (e) => { if (e.target === dlg) close(); } }, h("div", { class: "dlg" },
       h("h2", {}, "Already downloaded"), h("p", { class: "note" }, `Every file “${j.name}” names is already in ${d.location}. Nothing is started, so nothing is fetched again.`), fileList(d),
@@ -205,6 +206,13 @@ function startDialog(j) {
     h("label", {}, "Save where"), dir, h("label", {}, mk, " create the folder if it does not exist"),
     h("div", { style: "display:flex;gap:8px;justify-content:flex-end" }, h("button", { onclick: close }, "Cancel"), h("button", { onclick: go }, "Start"))));
   document.body.append(dlg); dir.focus();
+}
+// A queued job whose data is already on this machine says so (the daemon looks on disk each time the list is loaded).
+const onDiskText = (d) => d.on_disk.map((x) => `${x.path} (${x.size.toLocaleString()} B${x.files > 1 ? `, ${x.files} files` : ""})`).join("\n");
+function statusCell(j, d, bad) {
+  if (bad) return span(`${j.status} · files missing`, "st-ERROR");
+  if (j.status === "QUEUED" && d?.on_disk?.length) { const s = span(d.on_disk.some((x) => x.kind === "data") ? "ON DISK" : "RESULT ON DISK", "st-DONE"); s.title = onDiskText(d); return s; }
+  return span(j.status, `st-${j.status}`);
 }
 async function removeFromQueue(j) {
   if (!confirm(`Remove “${j.name}” from the queue?\n\nNo file on disk is touched. The .ptorrent file stays where it is.`)) return false;
@@ -243,8 +251,10 @@ async function adoptFolder() {
 // ═══ Jobs (Transmission main window) ═══════════════════════════════════════════════════════════════════════════════
 const JOB_FILTER = { all: null, running: ["RUNNING", "PREFLIGHT"], queued: ["QUEUED"], paused: ["PAUSED"], done: ["DONE"], seeding: ["SEEDING"],
   error: ["ERROR", "BLOCKED"] };
+setInterval(() => { if (UI.page === "jobs" && !document.hidden) DL.load(); }, 30000);       // files appear and disappear without a job event
 PAGES.jobs = {
   mount(main) {
+    DL.load();
     const q = h("input", { type: "search", placeholder: "⌕ filter by name…", "aria-label": "search jobs" });
     const type = h("select", { "aria-label": "type" }, ["all types", "corpus", "dataset", "evaluation", "transfer", "phonebook"].map((t) => h("option", {}, t)));
     const tlp = h("select", { "aria-label": "TLP" }, ["any TLP", "CLEAR", "GREEN", "AMBER", "AMBER+STRICT", "RED"].map((t) => h("option", {}, t)));
@@ -254,7 +264,7 @@ PAGES.jobs = {
       const d = DL.of(j.id), bad = !!d?.problem;
       return [h("span", {}, h("i", { class: "chip", style: `background:${colorVar(j.color)}` })),
         span(j.name, bad ? "st-ERROR" : "", "font-weight:600"), span(j.type),
-        span(bad ? `${j.status} · files missing` : j.status, bad ? "st-ERROR" : `st-${j.status}`),
+        statusCell(j, d, bad),
         h("span", {}, h("div", { class: "bar", title: `${(p.frac * 100).toFixed(1)}%` }, h("i", { style: `width:${(p.frac * 100).toFixed(1)}%` }))),
         span(p.text, j.error ? "st-ERROR" : "", "", ), span(sigmaHalf(j)),
         h("span", {}, span(j.security?.tlp || "CLEAR", `tlp tlp-${j.security?.tlp || "CLEAR"}`)), span(j.id, "", "color:var(--mut)")];
@@ -960,6 +970,7 @@ PAGES.settings = {
     const wm = (await api("wikimedia_login").catch(() => null)) || { explanation: {}, method: "oauth2" };
     const wmx = wm.explanation || {};
     const wf = { on: h("input", { type: "checkbox", id: "wmon" }), method: h("select", { "aria-label": "login method" }, h("option", { value: "oauth2" }, "OAuth 2 (recommended)"), h("option", { value: "bot_password" }, "Bot password (only if OAuth is not possible)")),
+      proj: h("input", { type: "text", value: wm.project || "en.wikipedia.org", size: 24, autocomplete: "off", "aria-label": "applicable project" }),
       cid: h("input", { type: "text", value: wm.client_id || "", placeholder: "client id", size: 40, autocomplete: "off" }),
       sec: h("input", { type: "password", value: "", placeholder: wm.secret_set ? "set (leave blank to keep)" : "client secret", size: 40, autocomplete: "new-password" }),
       bu: h("input", { type: "text", value: wm.bot_user || "", placeholder: "Name@botname", size: 30, autocomplete: "off" }),
@@ -967,7 +978,7 @@ PAGES.settings = {
     wf.on.checked = wm.enabled === true; wf.method.value = wm.method || "oauth2";
     const saveWm = async () => {
       try {
-        await api("wikimedia_login", { method: "POST", json: { enabled: wf.on.checked, method: wf.method.value, client_id: wf.cid.value.trim(), client_secret: wf.sec.value.trim(), bot_user: wf.bu.value.trim(), bot_password: wf.bp.value.trim() } });
+        await api("wikimedia_login", { method: "POST", json: { enabled: wf.on.checked, method: wf.method.value, project: wf.proj.value.trim(), client_id: wf.cid.value.trim(), client_secret: wf.sec.value.trim(), bot_user: wf.bu.value.trim(), bot_password: wf.bp.value.trim() } });
         toast(wf.on.checked ? "Wikimedia login saved and ON: Wikipedia downloads sign in" : "Wikimedia login saved (off)"); this.mount(main);
       } catch (e) { toast(`Wikimedia login: ${e.message}`, true); }
     };
@@ -1021,10 +1032,11 @@ PAGES.settings = {
       h("div", { class: "note gap" }, "Register a free Public API client at orcid.org ▸ Developer tools, with the redirect address typed exactly as above. " +
         "The secret is stored only on this device (mode 600, beside the profile), never shown again, never sent to peers, never written to the custody chain. Your iD is the ORCID field of your Profile; sign in under Users & identity."),
       h("h3", {}, "Wikimedia login (a higher rate limit for Wikipedia downloads)"),
-      h("div", { class: "note" }, wmx.why || ""),
+      h("div", { class: "note" }, wmx.why || "", " ", wmx.scope || ""),
       h("div", { class: "note gap" }, wmx.which || ""), h("div", { class: "note gap" }, wmx.account || ""),
-      h("div", { class: "field" }, h("label", { for: "wmon" }, "Sign in to Wikipedia"), wf.on, h("span", { class: "note", style: "margin-left:8px" }, "Off by default. Credentials go only to Wikipedia, over https.")),
+      h("div", { class: "field" }, h("label", { for: "wmon" }, "Sign in to Wikipedia"), wf.on, h("span", { class: "note", style: "margin-left:8px" }, "Off by default. Credentials go only to Wikipedia's API, over https.")),
       h("div", { class: "field" }, h("label", {}, "Method"), wf.method),
+      h("div", { class: "field" }, h("label", {}, "Applicable project"), wf.proj, h("span", { class: "note", style: "margin-left:8px" }, "as registered: en.wikipedia.org, another language, or * for all")),
       h("div", { class: "field" }, h("label", {}, "OAuth client id"), wf.cid), h("div", { class: "field" }, h("label", {}, "OAuth client secret"), wf.sec),
       h("div", { class: "field" }, h("label", {}, "Bot user"), wf.bu), h("div", { class: "field" }, h("label", {}, "Bot password"), wf.bp),
       h("div", { style: "margin:6px 0;display:flex;gap:8px;flex-wrap:wrap" }, h("button", { onclick: saveWm }, "Save Wikimedia login"), h("button", { onclick: testWm }, "Test it now"), h("button", { onclick: forgetWm }, "Forget it")),
