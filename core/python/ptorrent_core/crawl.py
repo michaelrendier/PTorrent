@@ -62,7 +62,7 @@ def _robots_ua(politeness: dict) -> str:
 
 
 class Crawler:
-    def __init__(self, pf, *, db, event, cancel, pause, trusted: bool, login=None):
+    def __init__(self, pf, *, db, event, cancel, pause, trusted: bool, login=None, host_rates=None):
         self.pf = pf
         self.spec = pf.crawl or normalise_crawl(None)      # no crawl section (an evaluation job with a source): the defaults, not a KeyError
         self.db = db
@@ -87,7 +87,7 @@ class Crawler:
         self.sched = HostQueue(
             default_delay_s=pol["default_delay_s"], max_delay_s=pol["max_delay_s"],
             per_host=pol["max_concurrent_per_host"],
-            global_concurrency=pol["global_concurrency"], jitter=pol["jitter"])
+            global_concurrency=pol["global_concurrency"], jitter=pol["jitter"], host_rates=host_rates)
         self.http = HttpClient(
             ua=pol["ua"], accept_language=pol["accept_language"],
             timeout=http_cfg["timeout_s"], max_bytes=http_cfg["max_bytes_per_page"],
@@ -163,7 +163,23 @@ class Crawler:
                             robots=self.robots, robots_ua=self.robots_ua,
                             on_unreachable=self.on_unreachable, extract=self.spec["extract"],
                             source=self.pf.source, api=self.pf.phonebook.get("api"))
+                    if res.status in self._backoff.get("on", [429, 503]):
+                        raise _resolve.RateLimited(res.status)
                     break
+                except _resolve.RateLimited as e:                   # wait as long as the site asked (else our own back-off), then the SAME page again
+                    attempt += 1
+                    wait = min(e.retry_after or self._backoff["base_s"] ** attempt, self._backoff["max_s"]) if self._backoff.get("on") else 0
+                    self.sched.penalise(it.url, wait)
+                    it.status = ItemState.DEFERRED
+                    it.detail = f"http {e.status}; waiting {wait:g}s (attempt {attempt})"
+                    self._persist(job_id, it)
+                    self.event("ITEM_DEFERRED", {"idx": it.idx, "http": e.status, "wait_s": wait})
+                    if attempt > self._backoff.get("give_up_after", 5):
+                        res = None                                  # stays DEFERRED: a later resume asks again
+                        break
+                    until = time.time() + wait
+                    while time.time() < until and not self.cancel.is_set():
+                        time.sleep(min(1.0, max(0.0, until - time.time())))
                 except (UnicodeError, ValueError) as e:       # an address or answer that cannot be handled is the same every time: no retries, this page is marked ERROR and the job goes on
                     it.status = ItemState.ERROR
                     it.detail = f"{type(e).__name__}: {e}"[:200]
@@ -188,17 +204,6 @@ class Crawler:
                     self.event("ITEM_DEFERRED", {"idx": it.idx, "wait_s": wait})
                     time.sleep(min(wait, 5))
             if res is None:
-                continue
-
-            # 429 / 503 handling
-            if res.status in self._backoff.get("on", [429, 503]):
-                ra = 0.0
-                wait = min(self._backoff["base_s"], self._backoff["max_s"])
-                self.sched.penalise(it.url, ra or wait)
-                it.status = ItemState.DEFERRED
-                it.detail = f"http {res.status}"
-                self._persist(job_id, it)
-                self.event("ITEM_DEFERRED", {"idx": it.idx, "http": res.status})
                 continue
 
             it.resolved_via = res.via

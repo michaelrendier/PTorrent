@@ -12,6 +12,7 @@ Design decisions locked in this session:
 from __future__ import annotations
 
 from .net import iri_to_uri as _iri_to_uri
+from .net import load_host_rates
 from .tap import TapAdapter as _TapAdapter, TapCheckpoint as _TapCheckpoint
 import json
 import os
@@ -380,7 +381,7 @@ class Engine:
         marking = _custody.marking_of(pf.security)
         crawler = Crawler(pf, db=self.db,
                           event=lambda k, p: self._emit(k, p, j.id),
-                          cancel=j.cancel, pause=j.pause, trusted=j.trusted, login=self.wikimedia)
+                          cancel=j.cancel, pause=j.pause, trusted=j.trusted, login=self.wikimedia, host_rates=load_host_rates(self.roots.base))
         studied = skipped = 0
         chunks: dict[int, bytes] = {}                      # idx -> page text: the artifact is these in idx order
         rows_by_idx: dict[int, list] = {}
@@ -542,7 +543,7 @@ class Engine:
         ev = Evaluator(pf)
         crawler = Crawler(pf, db=self.db,
                           event=lambda k, p: self._emit(k, p, j.id),
-                          cancel=j.cancel, pause=j.pause, trusted=j.trusted, login=self.wikimedia)
+                          cancel=j.cancel, pause=j.pause, trusted=j.trusted, login=self.wikimedia, host_rates=load_host_rates(self.roots.base))
 
         if ev.is_image_fn:
             # image / binary reduction: fetch each seed raw (robots-gated),
@@ -690,7 +691,7 @@ class Engine:
         marking = _custody.marking_of(j.pf.security)
         crawler = None
         if fetch is None:
-            crawler = Crawler(j.pf, db=self.db, event=lambda k, p: self._emit(k, p, j.id), cancel=threading.Event(), pause=threading.Event(), trusted=j.trusted, login=self.wikimedia)
+            crawler = Crawler(j.pf, db=self.db, event=lambda k, p: self._emit(k, p, j.id), cancel=threading.Event(), pause=threading.Event(), trusted=j.trusted, login=self.wikimedia, host_rates=load_host_rates(self.roots.base))
 
             def fetch(url):
                 if crawler.respect_robots:

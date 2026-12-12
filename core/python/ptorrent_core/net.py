@@ -9,6 +9,8 @@ is refused for inbox-origin jobs by crawl.py; this module always consults
 from __future__ import annotations
 
 import gzip
+import os
+import json
 import random
 import socket
 import threading
@@ -139,13 +141,28 @@ class RobotsCache:
 _SHARED_SEM: dict = {}
 _SHARED_NEXT_OK: dict = {}
 _SHARED_DELAY: dict = {}
+_SHARED_ROBOTS: dict = {}          # robots.txt Crawl-delay per host: a machine's own rate never goes under it
+
+HOST_RATES_FILE = "host_rates.json"
+
+
+def load_host_rates(base_dir: str) -> dict:
+    """THIS MACHINE's own pace for named hosts: ``<engine>/host_rates.json``, {"host": {"delay_s": 1.0, "why": "..."}}.  It is never part of a .ptorrent (a shared file must not
+    carry one person's rate class).  It replaces the job's delay for exactly that host, never going under that host's robots.txt Crawl-delay.  Damaged or absent: no overrides."""
+    try:
+        with open(os.path.join(os.path.expanduser(base_dir), HOST_RATES_FILE), encoding="utf-8") as f:
+            d = json.load(f)
+        return {h.lower(): float(v["delay_s"]) for h, v in d.items() if float(v["delay_s"]) > 0}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return {}
+
 _SHARED_LOCK = threading.Lock()
 
 
 def reset_shared_host_state() -> None:
     """Forget every host's pacing (for tests; a running daemon never needs this)."""
     with _SHARED_LOCK:
-        _SHARED_SEM.clear(); _SHARED_NEXT_OK.clear(); _SHARED_DELAY.clear()
+        _SHARED_SEM.clear(); _SHARED_NEXT_OK.clear(); _SHARED_DELAY.clear(); _SHARED_ROBOTS.clear()
 
 
 class HostQueue:
@@ -158,7 +175,8 @@ class HostQueue:
     """
 
     def __init__(self, default_delay_s: float = 1.0, max_delay_s: float = 30.0,
-                 per_host: int = 1, global_concurrency: int = 8, jitter: bool = True):
+                 per_host: int = 1, global_concurrency: int = 8, jitter: bool = True, host_rates: dict | None = None):
+        self.host_rates = host_rates or {}
         self.default_delay = default_delay_s
         self.max_delay = max_delay_s
         self.per_host = max(1, per_host)
@@ -178,6 +196,8 @@ class HostQueue:
         h = self._host(url)
         d = self.default_delay if not crawl_delay else min(float(crawl_delay), self.max_delay)
         with self._lock:
+            if crawl_delay:
+                _SHARED_ROBOTS[h] = min(float(crawl_delay), self.max_delay)
             self._host_delay[h] = max(d, self._host_delay.get(h, 0.0))               # the slowest wish of any job on this host wins
 
     def penalise(self, url: str, seconds: float) -> None:
@@ -204,6 +224,8 @@ class HostQueue:
         with self._lock:
             sem = self._host_sem.setdefault(h, threading.BoundedSemaphore(self.per_host))
             delay = max(self._host_delay.get(h, 0.0), self.default_delay)
+            if h in self.host_rates:                        # this machine's own pace for this host
+                delay = max(self.host_rates[h], _SHARED_ROBOTS.get(h, 0.0))
         self._global.acquire()
         sem.acquire()
         while True:

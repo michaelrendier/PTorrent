@@ -12,7 +12,9 @@ wins and the item records `resolved_via`:
 from __future__ import annotations
 
 import html.parser
+import email.utils
 import json
+import time
 import re
 import urllib.parse
 
@@ -77,6 +79,28 @@ _MEDIAWIKI_HOSTS = re.compile(
     r"(^|\.)(wikipedia|wiktionary|wikisource|wikiquote|wikibooks)\.org$")
 
 
+class RateLimited(Exception):
+    """The site said "not so fast" (429, 503, or the MediaWiki maxlag answer).  The crawler waits as told and asks for the SAME page again.
+    FAILED before 2026-12-06: the API step treated this as "no API" and at once requested the article page instead, and a refused page was marked DEFERRED and never asked for again."""
+    def __init__(self, status: int, retry_after: float = 0.0):
+        super().__init__(f"http {status}" + (f", retry after {retry_after:g} s" if retry_after else ""))
+        self.status, self.retry_after = status, retry_after
+
+
+def retry_after_seconds(headers: dict) -> float:
+    """The Retry-After header as seconds (it may be a number or a date); 0 when absent or unreadable."""
+    v = next((v for k, v in (headers or {}).items() if k.lower() == "retry-after"), "").strip()
+    if not v:
+        return 0.0
+    try:
+        return max(0.0, float(v))
+    except ValueError:
+        try:
+            return max(0.0, email.utils.parsedate_to_datetime(v).timestamp() - time.time())
+        except (TypeError, ValueError):
+            return 0.0
+
+
 def _known_mediawiki(url: str, http: HttpClient) -> str | None:
     p = urllib.parse.urlparse(url)
     if not _MEDIAWIKI_HOSTS.search(p.netloc.lower()):
@@ -86,16 +110,22 @@ def _known_mediawiki(url: str, http: HttpClient) -> str | None:
         return None
     api = (f"{p.scheme}://{p.netloc}/w/api.php?action=query&titles="
            f"{urllib.parse.quote(title, safe='')}"
-           f"&prop=extracts&explaintext=1&exsectionformat=plain&redirects=1&format=json")
+           f"&prop=extracts&explaintext=1&exsectionformat=plain&redirects=1&format=json&maxlag=5")
     r = http.get(api, accept=["application/json"])
+    if r.status in (429, 503):
+        raise RateLimited(r.status, retry_after_seconds(r.headers))
     if r.status != 200:
         return None
     try:
         data = json.loads(r.body.decode("utf-8", "replace"))
+        if (data.get("error") or {}).get("code") == "maxlag":            # the servers are behind: wait, do not go round to the page
+            raise RateLimited(503, retry_after_seconds(r.headers) or 5.0)
         for page in data.get("query", {}).get("pages", {}).values():
             text = (page.get("extract") or "").strip()
             if len(text) > 100:
                 return text
+    except RateLimited:
+        raise
     except Exception:
         return None
     return None
@@ -148,6 +178,8 @@ def resolve(url: str, *, order: list[str], http: HttpClient, robots,
             for fn in _KNOWN:
                 try:
                     text = fn(url, http)
+                except RateLimited:
+                    raise
                 except Exception:
                     text = None
                 if text:
@@ -163,6 +195,8 @@ def resolve(url: str, *, order: list[str], http: HttpClient, robots,
                          ["text/html", "application/json", "text/plain"])
             if r.from_cache:
                 return Resolved("html", text=None, status=304, sha256=r.sha256)
+            if r.status in (429, 503):
+                raise RateLimited(r.status, retry_after_seconds(r.headers))
             if r.status != 200 or not r.body:
                 return Resolved("html", status=r.status, sha256=r.sha256)
             ctype = r.headers.get("Content-Type", "")

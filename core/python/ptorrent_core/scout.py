@@ -34,7 +34,7 @@ BASE = {"delay_s": 5.0, "parallel": 1}                 # ASSIGNED: the Prime Dir
 MAX_PAGES = 6                                          # linked policy pages read per site
 MAX_BODY = 400_000
 MAX_EXTERNAL = 4                                       # policy pages read on OTHER hosts (a site's terms often live with its operator)
-_LINK_WORDS = re.compile(r"\b(?:apis?|developers?|terms|policy|policies|usage|robots?|bulk|dumps?|downloads?|licen[cs]e|licensing|rate[- ]limits?|datasets?|open[- ]data|user[- ]agent)\b", re.I)
+_LINK_WORDS = re.compile(r"\b(?:apis?|developers?|terms|policy|policies|usage|robots?|bulk|dumps?|downloads?|licen[cs]e|licensing|rate[- ]limits?|datasets?|open[- ]data|user[- ]agent|copyright|permissions?|mirrors?|legal|conditions)\b", re.I)
 PROBES = (("openapi", "/openapi.json"), ("openapi", "/swagger.json"), ("openapi", "/api/openapi.json"), ("wordpress", "/wp-json/"),
           ("mediawiki", "/w/api.php"), ("oai-pmh", "/oai?verb=Identify"), ("vo-tap", "/tap/capabilities"), ("sitemap", "/sitemap.xml"))
 RATE_HEADERS = ("retry-after", "ratelimit", "ratelimit-policy", "ratelimit-limit", "ratelimit-remaining", "ratelimit-reset",
@@ -49,6 +49,18 @@ _KEYWALL = re.compile(r"api[- ]?key|(?:must|need to|have to|please)\s+(?:registe
 _PAYWALL = re.compile(r"subscription required|paywall|subscribe to (?:read|access|download)", re.I)
 _HREF = re.compile(r"""<a\b[^>]*?href\s*=\s*["']([^"'#]+)["'][^>]*>(.*?)</a>""", re.I | re.S)
 _FEED = re.compile(r"""<link\b[^>]*?type\s*=\s*["']application/(?:rss|atom)\+xml["'][^>]*?href\s*=\s*["']([^"']+)["']""", re.I)
+# a page held in another: <frame>/<iframe src>, or a redirect written in the page (<meta http-equiv=refresh content="0; url=...">: HyperPhysics' whole home page, 64 bytes)
+_FRAME = re.compile(r"""(?:<i?frame\b[^>]*?src\s*=|<meta\b(?=[^>]*http-equiv\s*=\s*["']?refresh)[^>]*?url\s*=)\s*["']?([^"' >]+)""", re.I)
+# Words that say the CONTENT may not be taken or passed on (a different question from how fast).  FAILED 2026-12-06: the scout reported HyperPhysics as "nothing stated" while its
+# own pages say "It must not be copied or mirrored without authorization": the home page is a frameset (no text, no links) and nothing looked for such words.
+# FAILED 2026-12-07: a bare "without permission" or "all rights reserved" was taken as a ban, which marked Wikipedia and Wiktionary (their CC BY-SA licence text says "without permission
+# under this licence") and docs.python.org ("All rights reserved" followed by a permission to copy) as copy-restricted.  A restriction now has to forbid an ACT; the weaker words are
+# reported separately and gate nothing.
+_NOCOPY = re.compile(r"(?:must|may|shall|can)(?: ?not|not) be (?:copied|mirrored|reproduced|redistributed)[^.]{0,80}|mirror(?:ing| sites?)[^.]{0,60}(?:is |are )?(?:prohibited|not (?:permitted|allowed))"
+                     r"|no part of (?:the|this) [^.]{0,60}may be reproduced[^.]{0,60}|(?:copying|reproduction|reprinting|redistribution)[^.]{0,80}without (?:prior )?(?:written )?(?:permission|authori[sz]ation)[^.]{0,30}(?:prohibited|forbidden|not (?:permitted|allowed))"
+                     r"|無断[^。*]{0,30}(?:できません|禁じ|禁止)", re.I)
+_RIGHTS = re.compile(r"all rights (?:to the material )?(?:are )?reserved", re.I)
+_LICENCE = re.compile(r"creative commons[^.]{0,80}|\bCC[ -](?:BY(?:-[A-Z]{2})*|0)\b[^.]{0,60}|public domain[^.]{0,60}|GNU Free Documentation License|(?:licensed|released|available) under (?:the )?[^.]{3,80}", re.I)
 _TAG = re.compile(r"<(script|style)\b.*?</\1>|<[^>]+>", re.I | re.S)
 
 
@@ -165,7 +177,7 @@ def find_table_limits(raw_html: str) -> list:
 
 def find_flags(text: str) -> dict:
     out = {}
-    for name, rx in (("contact_in_user_agent", _CONTACT), ("key_or_login", _KEYWALL), ("paywall", _PAYWALL)):
+    for name, rx in (("contact_in_user_agent", _CONTACT), ("key_or_login", _KEYWALL), ("paywall", _PAYWALL), ("copy_restriction", _NOCOPY), ("licence_stated", _LICENCE), ("rights_reserved", _RIGHTS)):
         m = rx.search(text)
         if m:
             out[name] = _snip(text, m)
@@ -285,7 +297,11 @@ class Scout:
                 return None
             return resp if resp.status == 200 else None
 
+        framed = []
+
         def scan(resp, url):
+            if _FRAME.search(resp.body.decode("utf-8", "replace")):
+                framed.append((url, resp.body.decode("utf-8", "replace")))
             ctype = _h(resp.headers, "content-type") or ""
             t = plain(resp.body, ctype)
             for c in find_limits(t):
@@ -322,6 +338,24 @@ class Scout:
             resp = read(url, "policy")
             if resp is not None:
                 scan(resp, url)
+
+        # frames ARE the page that holds them: follow them (same host, two levels, at most MAX_PAGES)
+        done = {x["url"] for x in prof["pages_read"]}
+        todo = [(u, r, 0) for u, r in framed]
+        taken = 0
+        while todo and taken < MAX_PAGES:
+            page_url, raw_html, depth = todo.pop(0)
+            for src in _FRAME.findall(raw_html):
+                target = urllib.parse.urljoin(page_url, _html.unescape(src)).split("#")[0]
+                if urllib.parse.urlsplit(target).netloc != netloc or target in done or taken >= MAX_PAGES:
+                    continue
+                done.add(target)
+                taken += 1
+                resp = read(target, "frame")
+                if resp is not None:
+                    scan(resp, target)
+                    if depth < 2:
+                        todo.append((target, resp.body.decode("utf-8", "replace"), depth + 1))
 
         # 3 well-known API doors (each only if robots leaves it open)
         for kind, path in PROBES:
@@ -378,6 +412,8 @@ def to_markdown(p: dict) -> str:
         L.append(f"- {n}")
     if p["email_may_help"]:
         L += ["", f"The site's text mentions contact details in the User-Agent: {p['flags']['contact_in_user_agent']}", "A contact address is sent only if the user has ticked this site (useragent.json)."]
+    if "copy_restriction" in p["flags"]:
+        L += ["", f"**COPYING IS RESTRICTED (read this before downloading or seeding):** {p['flags']['copy_restriction']}"]
     for k in ("key_or_login", "paywall"):
         if k in p["flags"]:
             L += ["", f"**{k}:** {p['flags'][k]}"]
@@ -422,6 +458,8 @@ def main(argv=None) -> int:
         p = Scout().scout(s, extra=extra)
         j, m = save(p)
         po = p["politeness"]
+        if "copy_restriction" in p["flags"]:
+            print(f"  COPYING IS RESTRICTED: {p['flags']['copy_restriction'][:200]}")
         print(f"{p['host']}: delay {po['delay_s']:g} s ({po['delay_source']}), api {[a['kind'] for a in p['api']] or 'none found'}, closed {len(p['closed'])}"
               f"{', STOPPED: ' + p['stopped'] if p['stopped'] else ''}\n  {m}")
     return 0

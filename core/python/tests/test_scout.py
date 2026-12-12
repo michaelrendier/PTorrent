@@ -143,3 +143,34 @@ def test_table_rows_become_classes_and_we_take_the_row_for_our_class():
     assert sc.decide([], c, False)["delay_s"] == 6.0                      # not compliant: the unidentified row (slower than BASE: kept as read)
     assert "10 per min" in sc.decide([], c, False)["evidence"]
     assert sc.find_table_limits("<table><tr><td>a</td><td>5</td></tr></table>") == []      # no unit in a header: not a rate table
+
+
+def test_copying_restrictions_are_found():
+    for text in ("It must not be copied or mirrored without authorization.", "Mirror sites to the web are prohibited.", "no part of the material may be reproduced for any commercial purpose"):
+        assert "copy_restriction" in sc.find_flags(text), text
+    assert "copy_restriction" not in sc.find_flags("You may copy this page freely and mirror it.")
+
+
+def test_a_frameset_home_page_is_read_through_its_frames():
+    pages = {"/": '<meta http-equiv="refresh" content="0; url=in/start.html" />', "/in/start.html": '<html><frameset><frame src="/in/frame.html"></frameset></html>', "/in/frame.html": '<frameset><frame src="body.html"></frameset>',
+             "/in/body.html": "<p>This material must not be copied or mirrored without authorization.</p>"}
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = pages.get(self.path, "no").encode()
+            self.send_response(200 if self.path in pages else 404); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    p = sc.Scout(pause=0).scout(f"http://127.0.0.1:{srv.server_port}/"); srv.shutdown()
+    assert "body.html" in p["flags"]["copy_restriction"] and "COPYING IS RESTRICTED" in sc.to_markdown(p)
+
+
+def test_licence_text_and_rights_reserved_are_not_a_ban():
+    for text in ("any use of the Licensed Material that could lawfully be made without permission under this Public License", "All rights reserved. Permission to use, copy, modify, and distribute this software is hereby granted",
+                 "You may not use the Museum's Marks without prior written permission."):
+        assert "copy_restriction" not in sc.find_flags(text), text
+    for text in ("these pages may not be copied, mirrored, redistributed", "Copying photos and sentences without permission is prohibited.", "当サイトの写真・文章の無断転用はできません。"):
+        assert "copy_restriction" in sc.find_flags(text), text
