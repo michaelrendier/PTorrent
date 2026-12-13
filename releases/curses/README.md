@@ -1,48 +1,90 @@
-# PTorrent — curses GUI
+# PTorrent — terminal face (curses), 0.5.0 (testing)
 
-**License:** LGPL-3.0-or-later. A native-`curses` face over
-`core/python/ptorrent_core` (ncurses / PDCurses / the platform's own). Stdlib +
-the core, no other dependencies. **All on-screen text is Unicode** so equations
-read on a single line (`√(pmra² + pmdec²) / max(parallax, 0.001)`, `d⋆ ≤ J < 1`,
-`Σ|∇I| / Σ I`). Editable field *values* stay ASCII — the core's `j_expr` parser
-wants `sqrt`, `**`, `<=` — and a read-only Unicode echo is shown beside them.
+**License:** LGPL-3.0-or-later. A keyboard-only `curses` client of the **ptorrentd** daemon: it holds no engine, talks to the daemon's JSON-RPC and event stream, and the
+daemon (and your seeds) keep running when you quit. Python standard library only (`curses`, `urllib`, `threading`); the daemon it talks to needs the repository's `.venv`
+(`pip install -r requirements.txt`). **All on-screen text is Unicode** so equations read on a single line (`√(pmra² + pmdec²) / max(parallax, 0.001)`, `d⋆ ≤ J < 1`);
+editable values stay ASCII where the core's parser needs it. The mouse is never enabled, so your terminal's own text selection keeps working and nothing is click-only.
 
+```sh
+cd releases/curses
+../../.venv/bin/python -m ptorrent_gui                  # find the daemon, or offer to start one
+../../.venv/bin/python -m ptorrent_gui --start-daemon private   # no question asked: start a private daemon if none answers
+../../.venv/bin/python -m ptorrent_gui --daemon http://127.0.0.1:8801 --token-file ~/.config/ptorrent/ptorrentd.token
+../../.venv/bin/python -m ptorrent_gui --classic [--engine DIR] [--wizard]   # the earlier in-process shell, kept as it was
 ```
-python3 -m ptorrent_gui [--engine DIR] [--out DIR] [--wizard]
-```
 
-- **shell** — a menu bar (`F1`) over a content area. `File ▸ New` opens the
-  wizard; `File ▸ Open` previews an existing `.ptorrent`; `Help ▸ Keys / About`.
-- **`--engine DIR`** attaches a live `Engine`: the wizard's User-Information tab
-  can verify your ORCID against `pub.orcid.org`, and on save the job can go
-  straight to the core (`engine.add`).
-- **`--wizard`** skips the shell and opens `File ▸ New` directly.
+If no daemon answers, the terminal says why and asks (before the screen is taken over): start the installed systemd user unit, install it as a user service and start it,
+or start a private detached daemon. `--start-daemon no|ask|service|seat|private` pre-answers it. On quit it asks, and for a private daemon it also asks whether to stop it.
+
+## The windows (the web page is the map)
+
+The twelve windows are the web page's sidebar, in its order; `g` lists them, `1`–`9` pick the first nine, `o` opens Settings. Each one shows what the web page shows, from the same
+daemon calls.
+
+| Window | What it is | Keys beyond the common ones |
+|---|---|---|
+| **Jobs** | every job, with the sidebar's filters, type and TLP filters; Enter opens a live job card | `s` start (asks about files already on disk and where to save) · `p` pause/resume · `a` abort · `S` seed/unseed · `x` remove from the queue · `t` tag several · `f` `y` `l` filters · `c` create |
+| **Seeding** | the artifacts this device holds; HELD (responsible disclosure) seeds | `s` seed (off / anon / identified) · `u` unseed · `R` release a held seed (CVE assigned / rejected / check cve.org) |
+| **Create / edit** | the `.ptorrent` library folder | `c` new (the four-tab wizard) · `e` edit in your own editor (the daemon validates; the previous version is kept) · `a` add as a job |
+| **Phonebook** | where datasets live | `s` search · `a` `d` has API / dump · `v` `V` verify · `u` `D` vote (a down vote needs a reason) |
+| **Custody chain** | every transaction, newest at the bottom, with the chain's validity | `x` export (native, case, stix, aff4) |
+| **Access requests** | incoming / outgoing, with the jurisdiction decision | `i` in/out · on a request: `a` acknowledge · `G` grant · `D` deny · `c` ask · `m` answer |
+| **Friends** | friends, presence, chat (sealed end to end) | `A` add · `a` approve · `d` decline · `x` remove · `R` resend · `s` share · `c` contact · `M` my address · `P` presence; Enter opens the chat (`m` writes) |
+| **Users & identity** | ORCID sign-in state, the engine's identity, devices | Enter on a field edits it; the ORCID sign-in prints the address to open in a browser |
+| **Profile** | your profile and what is shared | Enter edits a field (long text opens your `$EDITOR`) |
+| **Settings** | console settings (this terminal) and the daemon's (folders, ORCID client, auto-seed, where this machine is, raw config) | Enter edits |
+| **Log** | the daemon's events (`seq`, time, kind, job, payload); follows the tail | Enter opens one event |
+| **Help** | getting started, the words, privacy, when something fails | |
+
+### Moving around (after lynx)
+
+`Down`/`Up` move between items · `Right`/`Enter` open · `Left` goes back to the same item and place · `Space`, `+`, `^F` / `b`, `-`, `^B` page · `)` `(` half page · `^A`/`^E`, `Home`/`End` first/last ·
+`/` find, `n`/`N` next/previous · `g` go to a window · `Backspace` history · `?` help · `k` key map of this window · `=` info · `F1` menu · `q` quit (asks; the daemon keeps running) · `Q` quit at once.
+The footer shows this window's commands and the global ones; the key map and help are generated from the same list, so no key is documented in two places.
+
+Every call to the daemon runs on a worker thread, so a slow or failing daemon never freezes the keys: the answer, or the reason it failed, appears in the status row (the second
+line from the bottom) and nothing is hidden. On quit every thread the face started is stopped and joined before the terminal is given back.
 
 ## Package layout
 
 ```
 ptorrent_gui/
-├── __main__.py          python3 -m ptorrent_gui
-├── shell.py             the menu-driven shell (Shell); polls snapshot()/events(),
-│                        evaluates section alarms when --engine is attached
-├── menu.py              MenuBar — dropdown menu bar widget
-├── config.py            ~/.config/ptorrent/gui.json — every console setting
-├── settings.py          Settings ▸ Preferences (SettingsScreen)
-├── alarms.py            section-alarm rule engine + bell / notify-send firing
-├── common/
-│   ├── geometry.py      percentage-of-terminal Rect
-│   ├── theme.py         legacy-BIOS palette + box drawing
-│   ├── mathtext.py      ASCII math → Unicode  (display only)
-│   └── dialog.py        message_box · confirm · fault_dialog · tooltip
-└── wizard/              ── File ▸ New ──
-    ├── wizard.py        WizardScreen · run_embedded() · run_standalone()
-    ├── model.py         the four-tab field ladder → answers → .ptorrent
-    ├── faults.py        collect(answers) — non-fatal fault list
-    ├── profile.py       User-Information persistence (auto-input)
-    └── test_wizard.py
+├── __main__.py     python3 -m ptorrent_gui  (--classic keeps the earlier shell)
+├── run.py          the entry: boot.ensure → Store → App, graceful shutdown
+├── boot.py         find the daemon, or offer to start one (service / seat / private)
+├── daemon.py       stdlib client (JSON-RPC, REST), SSE event stream, Store (worker-thread actions, versioned)
+├── nav.py          the cursor-on-item model (ListNav, History, footer)
+├── ui.py           keys, Screen / ListScreen / TextScreen / LoadedList, App (stack, footer, key map, prompts, modals)
+├── forms.py        FormScreen: fields you edit with Enter
+├── registry.py     the twelve windows, in the web page's order
+├── windows.py      Jobs (+ job card), Log
+├── win_library.py  Seeding, Create / edit, Phonebook, Custody chain
+├── win_people.py   Access requests, Friends (+ chat), Users & identity, Profile
+├── win_system.py   Settings, Help
+├── shell.py …      the earlier in-process shell (--classic), its menu, alarms and console preferences
+├── common/         geometry · theme (five themes + mono) · mathtext · dialog
+└── wizard/         the four-tab .ptorrent wizard
 ```
 
-## The wizard — `File ▸ New`
+## Test
+
+```sh
+.venv/bin/python -m pytest releases/curses -q        # 92 tests, run from the repository root
+```
+
+`tests/` drives the real `App` with a fake screen against a REAL ptorrentd in a temporary engine directory (never `~/.ptorrent`): every window opens, loads, draws and its actions reach the
+daemon; the viewport acceptance test sweeps a 200-row list; the boot logic is tested against stubbed `systemctl`/spawn; the event stream and the Store are stopped and joined.
+
+## Known findings (kept as data points, with their tests)
+
+- **Phonebook search** (core, `ptorrent_core/phonebook.py:133`): the query goes raw into SQLite FTS5 `MATCH`, so `x-ray`, `bullet-cluster`, the catalogue id `1E0657-558` and `*` return
+  `OperationalError` instead of results. The window reports it in the status row and carries on (`test_phonebook_fts_syntax_in_a_query_is_reported_not_fatal`). The fix belongs in the core.
+- **Artifact `seeders`** is a list on a real daemon and `0` in an empty one: the column shows how many (`test_seeders_list_is_shown_as_a_count`).
+- The older `test_settings.py` / `test_wizard.py` replaced functions on the shared `theme` module and never restored them, blanking every later screen; they now undo their patches.
+- Not in 0.5.0: the ORCID sign-in cannot complete inside a terminal (ORCID redirects to a browser), Wikimedia and Google sign-in are set up in the web face, the wizard's ORCID check needs `--classic --engine`,
+  and a terminal narrower than 40 columns or shorter than 8 rows shows only "terminal too small".
+
+## The wizard — Create / edit ▸ `c` (and `--classic`: `File ▸ New`)
 
 Rufus-style: every option on screen, laddered, split across four tabs. Legacy
 BIOS layout — the field ladder on the left, an **Item Specific Help** panel on
@@ -140,12 +182,6 @@ Per-rule fields:
 
 Alarm `action` and the notification `channel` compose: a `bell` action with
 `channel: both` rings *and* pops a desktop notification.
-
-## Coming next
-
-The rest of the console face — job list, live crawl detail, phonebook browser,
-seeds, access-request pane — mounting into the shell over the same
-`Engine.snapshot()` / `events()` surface.
 
 ---
 

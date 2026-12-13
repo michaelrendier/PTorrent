@@ -26,7 +26,15 @@ def _cli() -> int:
     ap.add_argument("--out", metavar="DIR", default=".")
     ap.add_argument("--wizard", action="store_true",
                     help="open File ▸ New directly, skipping the shell")
+    ap.add_argument("--classic", action="store_true", help="the earlier in-process shell (engine, no daemon); kept as it was")
+    ap.add_argument("--daemon", metavar="URL", default=None, help="ptorrentd base URL (default $PTORRENT_DAEMON or http://127.0.0.1:8801)")
+    ap.add_argument("--token-file", metavar="FILE", default=None)
+    ap.add_argument("--start-daemon", choices=["ask", "no", "service", "seat", "private"], default="ask",
+                    help="what to do when no daemon answers (default: ask)")
     args = ap.parse_args()
+    if not (args.classic or args.wizard or args.engine):
+        from ptorrent_gui.run import main as run_main
+        return run_main(args.daemon, args.token_file, args.start_daemon, os.path.expanduser(args.out))
 
     engine = None
     if args.engine:
