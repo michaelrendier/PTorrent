@@ -4,6 +4,19 @@ Each release is a foundational inclusion — full version increment.
 
 ---
 
+## 2026-12-13 (linux-pyqt6) 0.5.0 — the Linux PyQt6 face
+- New face `releases/linux-pyqt6` (`python -m ptorrent_qt`): every window of the web page as native widgets over the `ptorrentd` API (Jobs, Seeding, Phonebook, Custody, Requests, Friends + chat, Users, Profile, Create / edit with the Sanitize step, Settings, Log, Help, setup wizard), four themes, presence light, menus and shortcuts.
+- Cards: every window is a card; a detail (a job's information, a chat, a request, an artifact, an entry, a transaction, an event) opens on top with ‹ Back, a breadcrumb, and Esc / Alt+Left / the mouse back button; choosing a window starts a fresh stack.
+- Tray: closing the window hides it; the daemon and the seeds go on; only the tray's Exit stops the daemon (`systemctl --user stop ptorrentd`). The tray announces finished and failed jobs.
+- Install: `install.py` (no root) makes `~/.ptorrent`, `~/Downloads/PTorrent`, seats `ptorrentd` as a systemd user service, writes the menu entry and the login-autostart entry (`--minimized`); an existing different unit or entry is kept as `.bak-<time>`.
+- Runs standalone or through PtolemyDesktop's PGui (`ptorrent_qt/qt.py` picks the P-classes; the face obeys PGui's minimize / restore / close). Needs PGui aliases added to `Pharos/PGui.py` (PtolemyDesktop repo).
+- Scrollbars: tables scroll by pixel; every scroll region passes the Yoga-nes-viewport test (clamp, flush, thumb, sweep) at two window sizes (`tests/viewport_qt.py`, `test_scroll.py`).
+- Graceful stopping: per-window `CallGroup` and `shutdown()`; a worker is released only after its thread has ended; a late answer for a deleted widget is a counted discard and any other callback error is kept in `Call.errors`; `sys.excepthook` logs instead of PyQt6 aborting. Found and fixed: Qt aborts the process on a QThread destroyed while running and on any uncaught slot exception.
+- Daemon fix (`releases/web/ptorrentd/wizard.py`): tailscaled that has not finished starting reports `"TailscaleIPs": null`, which crashed the daemon at boot until systemd restarted it. Regression test added.
+- 141 tests (`QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest releases/linux-pyqt6/tests`), three clean runs; PyQt6 6.12.1 (GPL v3) added to `requirements.txt`.
+- Not in 0.5.0: peer serving (the daemon still lacks the public listener), the C daemon, packaging as a single binary, the Windows and macOS faces.
+
+
 ## 2026-12-02 (web-api)
 - Status **SEEDING**: `Engine.seed()` switches the finished jobs that hold the artifact from DONE to SEEDING, `unseed()` back; any caller gets it. Right-click ▸ **Seed** / **Stop seeding** on a finished job; Settings ▸ **Auto-seed** (`auto_seed` in ptorrent.settings, default false) seeds on finish; a refused auto-seed leaves the job DONE with `progress.seed_note` and a `SEED_REFUSED` event. A SEEDING job survives a restart; `requeue` unseeds first. Sidebar filter "Seeding".
 - A finished job no longer carries an old error; a finished crawl with an artifact is not red for a bin it never produced.

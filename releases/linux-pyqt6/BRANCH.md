@@ -12,4 +12,4 @@ One branch per face and per OS. This branch holds the **Linux PyQt6 face**, buil
 
 **Run:** `.venv/bin/python -m ptorrent_qt`   **Test:** `QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest releases/linux-pyqt6/tests -q`
 
-**Status (2026-12-12):** first slice. Done: installer, daemon client with live events, Jobs window (filters, tints, progress, right-click menu, Start asks before re-fetching), setup wizard, tray with Exit. Not yet: seeding, phonebook, custody, requests, friends, users, profile, help, settings, log, create wizard, missing-seed dialog, themes beyond Red & Blue and light, and the decentralized serving the daemon itself still lacks (see the primer 2026-12-07).
+**Status (2026-12-13), release 0.5.0.** Every window of the web page is built (see `CHANGELOG.md`), with cards and a Back stack, four themes, the tray, the installer, the wizard, graceful thread stopping and pixel-exact scrollbars; 141 tests. Not built: peer serving (the daemon itself still lacks the public listener, licence gate and peer download), the C daemon, a single-binary package, the Windows and macOS faces. Android is on its own branch, `ptorrent-android`.

@@ -2,4 +2,4 @@
 
 The window is a client. It holds no engine; the daemon keeps running when the window closes.
 """
-__version__ = "0.1.0-dev"
+__version__ = "0.5.0"
