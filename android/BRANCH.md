@@ -21,4 +21,4 @@ One branch per face and per OS. This branch (from `web-api`, with the daemon boo
 
 The script starts a throwaway daemon (`android/tools/test_daemon.py`, a temporary engine, a random token) and refuses to run on a real phone. The emulator reaches the host's loopback at `10.0.2.2`.
 
-**Status (2026-12-12).** Built and tested on the emulator: all windows, QR enrolment against a real daemon, 4 themes. Not built: see `TODO.md` ▸ "Android (ptorrent-android)".
+**Status (2026-12-13), release 0.5.0 (testing).** Built and tested on the emulator at two screen sizes (39 unit + 51 instrumented tests): all windows, QR enrolment against a real daemon, 4 themes. The version is 0.5.0 on purpose: it was 10.0.0-dev and was lowered at Cody's direction to show the app is still in its testing phase. The release APK is a DEBUG-signed build (`com.ptolemy.ptorrent.debug`); there is no release signing yet. Not built: see `TODO.md` ▸ "Android (ptorrent-android)".

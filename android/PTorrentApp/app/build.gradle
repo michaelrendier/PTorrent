@@ -11,8 +11,8 @@ android {
         applicationId "com.ptolemy.ptorrent"
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName "10.0.0-dev"
+        versionCode 5
+        versionName "0.5.0"   // lowered from 10.0.0-dev on 2026-12-13 at Cody's direction: the app is still in its testing phase
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 

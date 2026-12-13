@@ -133,7 +133,7 @@ class Daemon(base: String, private val token: String) {
     }.buffer(256)
 
     companion object {
-        const val UA = "Mozilla/5.0 (Linux; Android) PTorrent-App/10"
+        const val UA = "Mozilla/5.0 (Linux; Android) PTorrent-App/0.5"
         private val IO = Executors.newCachedThreadPool { r -> Thread(r, "ptorrent-io").apply { isDaemon = true } }
 
         /** An address as the daemon wants it: scheme added when missing (http for an ip:port, https for a name), trailing slash removed. */

@@ -4,6 +4,15 @@ Each release is a foundational inclusion — full version increment.
 
 ---
 
+## 2026-12-13 (ptorrent-android) 0.5.0 — the PTorrent app for Android (testing)
+- **Version lowered to 0.5.0** (it was `10.0.0-dev`, versionCode 1 → 5) at Cody's direction, to show the app is still in its testing phase. The old Chaquopy app `com.ptolemy.seeder` (9.0) is a different package and is superseded; this one is `com.ptolemy.ptorrent`.
+- The APK is rewritten as a client of `ptorrentd` (no Python inside, no Chaquopy), following the web-api map: Jobs, Seeding, Phonebook, Custody, Requests, Friends + chat, Users (ORCID, identity, devices, 2FA), Profile, Create / edit with the Sanitize step, Settings, Log, Help, plus Connect (QR enrolment of the phone with its own credential) and the setup wizard.
+- Every window is a Material card; a detail (a job, an artifact, a request, a chat) is pushed on top with a Back stack; job cards follow LibreTorrent's pattern; four themes.
+- Graceful stopping: reads that fill a view are cancelled with it (the socket is disconnected), what the user asked for finishes on the app scope and answers as a message, the stream runs only while the app is on screen. Scrollbars: every list and form is its own bounded, XML-inflated scroll container, tested clamp / flush / thumb / sweep on the real views.
+- Tests: 39 JVM unit tests and 51 instrumented tests on the emulator at two screen sizes (`bash android/scripts/run_android_tests.sh`).
+- The release APK is DEBUG-signed (`com.ptolemy.ptorrent.debug`). Not in 0.5.0: notifications while the app is in the background, F-Droid packaging, release signing, a daemon on the phone, tablet layout (see `TODO.md`).
+
+
 ## 2026-12-02 (web-api)
 - Status **SEEDING**: `Engine.seed()` switches the finished jobs that hold the artifact from DONE to SEEDING, `unseed()` back; any caller gets it. Right-click ▸ **Seed** / **Stop seeding** on a finished job; Settings ▸ **Auto-seed** (`auto_seed` in ptorrent.settings, default false) seeds on finish; a refused auto-seed leaves the job DONE with `progress.seed_note` and a `SEED_REFUSED` event. A SEEDING job survives a restart; `requeue` unseeds first. Sidebar filter "Seeding".
 - A finished job no longer carries an old error; a finished crawl with an artifact is not red for a bin it never produced.
