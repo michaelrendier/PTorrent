@@ -18,9 +18,34 @@ ACCENT = 9     # values, editable markers
 _HAVE_COLOR = False
 
 
-def init() -> None:
-    global _HAVE_COLOR
-    if not curses.has_colors():
+# Themes (the web page's four, in the 8 colours every terminal has, plus mono). Each lists (pair, foreground, background).
+def _t(base, title, sel, help_, hint, warn, ok, dim, accent):
+    return {BASE: base, TITLE: title, SEL: sel, HELP: help_, HINT: hint, WARN: warn, OK: ok, DIM: dim, ACCENT: accent}
+
+
+_C = curses
+THEMES = {
+    "bios-blue":   _t((_C.COLOR_WHITE, _C.COLOR_BLUE), (_C.COLOR_BLACK, _C.COLOR_CYAN), (_C.COLOR_BLACK, _C.COLOR_WHITE), (_C.COLOR_YELLOW, _C.COLOR_BLUE),
+                      (_C.COLOR_BLACK, _C.COLOR_CYAN), (_C.COLOR_WHITE, _C.COLOR_RED), (_C.COLOR_GREEN, _C.COLOR_BLUE), (_C.COLOR_CYAN, _C.COLOR_BLUE), (_C.COLOR_CYAN, _C.COLOR_BLUE)),
+    "red-blue":    _t((_C.COLOR_WHITE, _C.COLOR_BLUE), (_C.COLOR_WHITE, _C.COLOR_RED), (_C.COLOR_WHITE, _C.COLOR_RED), (_C.COLOR_RED, _C.COLOR_BLUE),
+                      (_C.COLOR_WHITE, _C.COLOR_RED), (_C.COLOR_BLACK, _C.COLOR_RED), (_C.COLOR_GREEN, _C.COLOR_BLUE), (_C.COLOR_CYAN, _C.COLOR_BLUE), (_C.COLOR_RED, _C.COLOR_BLUE)),
+    "darker-blue": _t((_C.COLOR_CYAN, _C.COLOR_BLACK), (_C.COLOR_BLACK, _C.COLOR_BLUE), (_C.COLOR_WHITE, _C.COLOR_BLUE), (_C.COLOR_BLUE, _C.COLOR_BLACK),
+                      (_C.COLOR_BLACK, _C.COLOR_BLUE), (_C.COLOR_WHITE, _C.COLOR_RED), (_C.COLOR_GREEN, _C.COLOR_BLACK), (_C.COLOR_BLUE, _C.COLOR_BLACK), (_C.COLOR_CYAN, _C.COLOR_BLACK)),
+    "darker-red":  _t((_C.COLOR_RED, _C.COLOR_BLACK), (_C.COLOR_BLACK, _C.COLOR_RED), (_C.COLOR_WHITE, _C.COLOR_RED), (_C.COLOR_YELLOW, _C.COLOR_BLACK),
+                      (_C.COLOR_BLACK, _C.COLOR_RED), (_C.COLOR_WHITE, _C.COLOR_RED), (_C.COLOR_GREEN, _C.COLOR_BLACK), (_C.COLOR_RED, _C.COLOR_BLACK), (_C.COLOR_YELLOW, _C.COLOR_BLACK)),
+    "light":       _t((_C.COLOR_BLACK, _C.COLOR_WHITE), (_C.COLOR_WHITE, _C.COLOR_BLUE), (_C.COLOR_WHITE, _C.COLOR_BLUE), (_C.COLOR_BLUE, _C.COLOR_WHITE),
+                      (_C.COLOR_WHITE, _C.COLOR_BLUE), (_C.COLOR_WHITE, _C.COLOR_RED), (_C.COLOR_GREEN, _C.COLOR_WHITE), (_C.COLOR_BLUE, _C.COLOR_WHITE), (_C.COLOR_BLUE, _C.COLOR_WHITE)),
+}
+THEME_NAMES = list(THEMES) + ["mono"]
+_current = "bios-blue"
+
+
+def init(name: str = "bios-blue") -> None:
+    """Set up colour pairs for theme ``name`` (``mono`` and a terminal without colour use reverse/bold only)."""
+    global _HAVE_COLOR, _current
+    _current = name if name in THEME_NAMES else "bios-blue"
+    if name == "mono" or not curses.has_colors():
+        _HAVE_COLOR = False
         return
     curses.start_color()
     try:
@@ -28,15 +53,12 @@ def init() -> None:
     except curses.error:
         pass
     _HAVE_COLOR = True
-    curses.init_pair(BASE,   curses.COLOR_WHITE,  curses.COLOR_BLUE)
-    curses.init_pair(TITLE,  curses.COLOR_BLACK,  curses.COLOR_CYAN)
-    curses.init_pair(SEL,    curses.COLOR_BLACK,  curses.COLOR_WHITE)
-    curses.init_pair(HELP,   curses.COLOR_YELLOW, curses.COLOR_BLUE)
-    curses.init_pair(HINT,   curses.COLOR_BLACK,  curses.COLOR_CYAN)
-    curses.init_pair(WARN,   curses.COLOR_WHITE,  curses.COLOR_RED)
-    curses.init_pair(OK,     curses.COLOR_GREEN,  curses.COLOR_BLUE)
-    curses.init_pair(DIM,    curses.COLOR_CYAN,   curses.COLOR_BLUE)
-    curses.init_pair(ACCENT, curses.COLOR_CYAN,   curses.COLOR_BLUE)
+    for pair, (fg, bg) in THEMES[_current].items():
+        curses.init_pair(pair, fg, bg)
+
+
+def current() -> str:
+    return _current
 
 
 def attr(pair: int, *, bold: bool = False) -> int:
@@ -47,6 +69,10 @@ def attr(pair: int, *, bold: bool = False) -> int:
         a = curses.A_REVERSE
     if pair == WARN and not _HAVE_COLOR:
         a = curses.A_REVERSE | curses.A_BOLD
+    if pair == DIM and not _HAVE_COLOR:
+        a = curses.A_DIM
+    if pair in (HELP, ACCENT, OK) and not _HAVE_COLOR:
+        a = curses.A_BOLD
     if bold:
         a |= curses.A_BOLD
     return a
