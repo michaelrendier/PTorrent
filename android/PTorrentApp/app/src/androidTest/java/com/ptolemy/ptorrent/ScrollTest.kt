@@ -56,8 +56,8 @@ class ScrollTest : UiTest() {
             TestEnv.waitFor(15000) { sc.get { lg.shown.size } >= 14 }
             Thread.sleep(500)
             sc.onActivity { assertFalse("pinned to the bottom", lg.recycler.canScrollVertically(1)) }
+            val n = sc.get { lg.shown.size }                                               // BEFORE the action: the event can arrive before a later read, and "more than n" would never come
             rpc("add", com.ptolemy.ptorrent.logic.jsonOf("ptorrent" to org.json.JSONObject("""{"ptorrent_version":"1.2","type":"corpus","bin":"t.bin","txt":"t.txt","color":"blue","primary_tags":["X"],"name":"Tail more"}"""), "start" to false))
-            val n = sc.get { lg.shown.size }
             TestEnv.waitFor(10000) { sc.get { lg.shown.size } > n }
             Thread.sleep(500)
             sc.onActivity { assertFalse("growth while pinned: the view stays at the bottom and does not jump", lg.recycler.canScrollVertically(1)) }
