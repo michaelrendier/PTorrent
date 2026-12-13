@@ -57,7 +57,7 @@ class EditorTest : UiTest() {
             TestEnv.scripted().will("prompt", "android-saved-$run.ptorrent")
             sc.onActivity { ed.f["name"]!!.setText("Saved on a phone"); ed.f["seeds"]!!.setText("A https://x.org/a\nB https://x.org/b"); ed.f["desc"]!!.setText("two pages"); ed.save(false) }
             TestEnv.waitFor(10000, "in the library") { get("/api/library_list").getJSONArray("files").let { a -> (0 until a.length()).any { a.getJSONObject(it).getString("name") == "android-saved-$run.ptorrent" } } }
-            val doc = get("/api/library_file?name=android-saved.ptorrent").getJSONObject("doc")
+            val doc = get("/api/library_file?name=android-saved-$run.ptorrent").getJSONObject("doc")
             assertEquals("Saved on a phone", doc.getString("name")); assertEquals(2, doc.getJSONObject("crawl").getJSONArray("seeds").length())
             sc.onActivity { ed.loadLibrary() }
             TestEnv.waitFor(what = "listed") { sc.get { ed.lib.currentList.any { it.ref == "android-saved-$run.ptorrent" } } }
