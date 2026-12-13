@@ -1,6 +1,7 @@
 package com.ptolemy.ptorrent
 
 import android.content.Context
+import android.view.ViewGroup
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.platform.app.InstrumentationRegistry
@@ -74,7 +75,9 @@ fun assertRecyclerSound(rv: RecyclerView, label: String) {
     // CLAMP
     rv.scrollBy(0, -10_000_000)
     assertTrue(tag + "under-clamp: still able to scroll up at the top", !rv.canScrollVertically(-1))
-    assertEquals(tag + "top not flush: first item must start at the padding", rv.paddingTop, lm.findViewByPosition(0)!!.top)
+    fun top(v: android.view.View) = v.top - (v.layoutParams as ViewGroup.MarginLayoutParams).topMargin          // an item's own gutter is not a gap
+    fun bottom(v: android.view.View) = v.bottom + (v.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin
+    assertEquals(tag + "top not flush: first item (less its own margin) must start at the padding", rv.paddingTop, top(lm.findViewByPosition(0)!!))
     assertEquals(tag + "thumb stuck: offset must be 0 at the top", 0, rv.computeVerticalScrollOffset())
     val scrolls = rv.canScrollVertically(1)
     rv.scrollBy(0, 10_000_000)
@@ -83,7 +86,7 @@ fun assertRecyclerSound(rv: RecyclerView, label: String) {
     // FLUSH (the last item's far edge sits on the far edge of the padded viewport: not clipped, no gap under it)
     val last = lm.findViewByPosition(n - 1)
     assertTrue(tag + "bottom: the last item is not on screen after move-to-bottom", last != null)
-    assertEquals(tag + "bottom not flush: last item's far edge vs the viewport's", rv.height - rv.paddingBottom, last!!.bottom)
+    assertEquals(tag + "bottom not flush: last item's far edge (plus its own margin) vs the viewport's", rv.height - rv.paddingBottom, bottom(last!!))
     // THUMB (range, extent and offset are what the framework draws the thumb from)
     val range = rv.computeVerticalScrollRange(); val extent = rv.computeVerticalScrollExtent(); val off = rv.computeVerticalScrollOffset()
     assertTrue(tag + "thumb range ($range) is not larger than its extent ($extent)", range > extent)

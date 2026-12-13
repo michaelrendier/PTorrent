@@ -18,7 +18,7 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class ScrollTest : UiTest() {
-    private fun scrollAncestors(v: View): List<View> { val out = mutableListOf<View>(); var p = v.parent; while (p is ViewGroup) { if (p is NestedScrollView || p is android.widget.ScrollView || (p is RecyclerView && p !== v)) out.add(p); p = p.parent }; return out }
+    private fun scrollAncestors(v: View): List<View> { val out = mutableListOf<View>(); var p = v.parent; while (p is ViewGroup) { if (p is NestedScrollView || p is android.widget.ScrollView || (p is RecyclerView && p !== v && (p.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager)?.orientation != androidx.recyclerview.widget.RecyclerView.HORIZONTAL)) out.add(p); p = p.parent }; return out }
 
     @Test fun the_jobs_list_scrolls_every_card_through_its_viewport() {
         launch().use { sc ->
@@ -26,7 +26,7 @@ class ScrollTest : UiTest() {
             val f = sc.fragment<JobsFragment>()
             TestEnv.waitFor(what = "62 cards") { sc.get { f.rows.size } >= 60 }
             Thread.sleep(500)
-            sc.onActivity { assertRecyclerSound(f.recycler(), "Jobs/${f.rows.size}") ; assertTrue("the list sits inside another scroller", scrollAncestors(f.recycler()).filter { it !is androidx.viewpager2.widget.ViewPager2 }.isEmpty()) }
+            sc.onActivity { assertRecyclerSound(f.recycler(), "Jobs/${f.rows.size}") ; assertTrue("the list sits inside another scroller", scrollAncestors(f.recycler()).isEmpty()) }
         }
     }
 

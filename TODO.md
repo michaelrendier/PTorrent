@@ -540,4 +540,5 @@ The APK was rewritten as a daemon client (`android/PTorrentApp`; see `android/BR
 - [ ] HTTPS: the manifest allows cleartext because the daemon speaks plain HTTP on loopback/tailnet; a network security config limiting cleartext to private/tailnet ranges, and a certificate story for a public address.
 - [ ] Tablet layout: list and details side by side (LibreTorrent's `details_pane_start_margin`); today one card at a time.
 - [ ] Release signing and versioning policy (the old project signed release with the debug keystore).
+- [ ] Light theme card outline is the web page's `#c9d5e8` on white: 1.4:1, faint on a phone. The dark themes meet the web's documented 3:1. Cody to decide whether Android's Light outline stays as the web has it or gets stronger.
 
