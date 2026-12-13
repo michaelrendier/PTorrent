@@ -529,3 +529,6 @@ fields tied to ORCID; introductions outbox sent through PHP `mail()` -> sendmail
 ## Crawler (2026-12-05)
 - [ ] Intermittent: `releases/web/tests/test_downloads.py::test_automatic_trigger_runs_once_...` failed once in a full run (data state still EVALUATING after the test's 10 s wait); passed 6 times alone and 3 full runs after. Not diagnosed further.
 - [ ] War Corpus part 1 holds 3 pages stored still compressed before the fix (encyclopedia.ushmm.org: the-nazi-persecution-of-asocials, the-2nd-infantry-division, aryan-1); why their unzip failed then is not reproduced. The file is kept as it is.
+
+## Linux PyQt6 face (2026-12-12, branch `linux-pyqt6`)
+- [ ] Found while testing: after `start` then `pause`, the crawl worker thread (`pt-job_*`, `crawl.py:129` in `run`) is still alive and the interpreter cannot exit until it ends (pytest hung until killed). Whether pause is meant to stop the thread, or only gate the next page, is not diagnosed here. The face's tests no longer start jobs.

@@ -12,3 +12,4 @@ segno>=1.6  # QR codes for device enrolment, pure Python (installed 2026-11-29)
 pycountry>=26.2  # tested 26.2.16
 zxing-cpp>=3.0  # reads QR codes from image files (device enrolment by picture)
 cryptography>=45  # AES-256-GCM + scrypt for seed encryption (installed 2026-11-30, tested 50.0.2)
+PyQt6>=6.12  # linux-pyqt6 face (installed 2026-12-12, tested 6.12.1); GPL v3, see releases/linux-pyqt6/README.md
