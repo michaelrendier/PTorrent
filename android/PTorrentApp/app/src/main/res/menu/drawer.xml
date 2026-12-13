@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <group android:checkableBehavior="single">
+        <item android:id="@+id/nav_jobs" android:title="Jobs" />
+        <item android:id="@+id/nav_seeding" android:title="Seeding" />
+        <item android:id="@+id/nav_phonebook" android:title="Phonebook" />
+        <item android:id="@+id/nav_custody" android:title="Custody" />
+        <item android:id="@+id/nav_requests" android:title="Requests" />
+        <item android:id="@+id/nav_friends" android:title="Friends" />
+        <item android:id="@+id/nav_users" android:title="Users" />
+        <item android:id="@+id/nav_profile" android:title="Profile" />
+        <item android:id="@+id/nav_editor" android:title="Create / edit" />
+        <item android:id="@+id/nav_settings" android:title="Settings" />
+        <item android:id="@+id/nav_log" android:title="Log" />
+        <item android:id="@+id/nav_help" android:title="Help" />
+    </group>
+</menu>

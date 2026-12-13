@@ -1,0 +1,113 @@
+<resources>
+    <!-- The four themes of the web face (site/css/ptorrent.css): Red & Blue (default), Darker Blue, Darker Red, Light. Text on every background is at least 4.5:1 (tested). -->
+    <style name="Theme.PTorrent" parent="Theme.PTorrent.RedBlue" />
+
+    <style name="Theme.PTorrent.RedBlue" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#FF5252</item>
+        <item name="colorOnPrimary">#06063F</item>
+        <item name="colorPrimaryContainer">#1010FF</item>
+        <item name="colorOnPrimaryContainer">#F4F4FF</item>
+        <item name="colorSecondary">#FF5252</item>
+        <item name="colorOnSecondary">#06063F</item>
+        <item name="colorSecondaryContainer">#12127F</item>
+        <item name="colorOnSecondaryContainer">#F4F4FF</item>
+        <item name="android:colorBackground">#06063F</item>
+        <item name="colorOnBackground">#F4F4FF</item>
+        <item name="colorSurface">#0B0B66</item>
+        <item name="colorOnSurface">#F4F4FF</item>
+        <item name="colorSurfaceVariant">#12127F</item>
+        <item name="colorOnSurfaceVariant">#C0C0F5</item>
+        <item name="colorSurfaceContainer">#0B0B66</item>
+        <item name="colorSurfaceContainerHigh">#12127F</item>
+        <item name="colorSurfaceContainerHighest">#12127F</item>
+        <item name="colorSurfaceContainerLow">#0B0B66</item>
+        <item name="colorOutline">#FF0000</item>
+        <item name="colorOutlineVariant">#FF5252</item>
+        <item name="colorError">#FF8F8F</item>
+        <item name="colorOnError">#2A0000</item>
+        <item name="colorErrorContainer">#5A1010</item>
+        <item name="colorOnErrorContainer">#FFD9D9</item>
+        <item name="android:statusBarColor">#06063F</item>
+        <item name="android:navigationBarColor">#06063F</item>
+    </style>
+
+    <style name="Theme.PTorrent.DarkerBlue" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#7A8CFF</item>
+        <item name="colorOnPrimary">#00001A</item>
+        <item name="colorPrimaryContainer">#0A0A8C</item>
+        <item name="colorOnPrimaryContainer">#E8E8FF</item>
+        <item name="colorSecondary">#7A8CFF</item>
+        <item name="colorSecondaryContainer">#07074D</item>
+        <item name="colorOnSecondaryContainer">#E8E8FF</item>
+        <item name="android:colorBackground">#00001A</item>
+        <item name="colorOnBackground">#E8E8FF</item>
+        <item name="colorSurface">#030333</item>
+        <item name="colorOnSurface">#E8E8FF</item>
+        <item name="colorSurfaceVariant">#07074D</item>
+        <item name="colorOnSurfaceVariant">#A9A9F0</item>
+        <item name="colorSurfaceContainer">#030333</item>
+        <item name="colorSurfaceContainerHigh">#07074D</item>
+        <item name="colorSurfaceContainerHighest">#07074D</item>
+        <item name="colorSurfaceContainerLow">#030333</item>
+        <item name="colorOutline">#4D4DFF</item>
+        <item name="colorOutlineVariant">#7A8CFF</item>
+        <item name="colorError">#FF9A9A</item>
+        <item name="colorErrorContainer">#4A1010</item>
+        <item name="colorOnErrorContainer">#FFD9D9</item>
+        <item name="android:statusBarColor">#00001A</item>
+        <item name="android:navigationBarColor">#00001A</item>
+    </style>
+
+    <style name="Theme.PTorrent.DarkerRed" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#FF8A8A</item>
+        <item name="colorOnPrimary">#1A0000</item>
+        <item name="colorPrimaryContainer">#8C0A0A</item>
+        <item name="colorOnPrimaryContainer">#FFE8E8</item>
+        <item name="colorSecondary">#FF8A8A</item>
+        <item name="colorSecondaryContainer">#4D0707</item>
+        <item name="colorOnSecondaryContainer">#FFE8E8</item>
+        <item name="android:colorBackground">#1A0000</item>
+        <item name="colorOnBackground">#FFE8E8</item>
+        <item name="colorSurface">#330303</item>
+        <item name="colorOnSurface">#FFE8E8</item>
+        <item name="colorSurfaceVariant">#4D0707</item>
+        <item name="colorOnSurfaceVariant">#F0A9A9</item>
+        <item name="colorSurfaceContainer">#330303</item>
+        <item name="colorSurfaceContainerHigh">#4D0707</item>
+        <item name="colorSurfaceContainerHighest">#4D0707</item>
+        <item name="colorSurfaceContainerLow">#330303</item>
+        <item name="colorOutline">#FF3A3A</item>
+        <item name="colorOutlineVariant">#FF8A8A</item>
+        <item name="colorError">#FFB0B0</item>
+        <item name="colorErrorContainer">#5A1010</item>
+        <item name="colorOnErrorContainer">#FFD9D9</item>
+        <item name="android:statusBarColor">#1A0000</item>
+        <item name="android:navigationBarColor">#1A0000</item>
+    </style>
+
+    <style name="Theme.PTorrent.Light" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">#0A6FB3</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#CFE3FF</item>
+        <item name="colorOnPrimaryContainer">#0B1D3A</item>
+        <item name="colorSecondary">#0A6FB3</item>
+        <item name="colorSecondaryContainer">#CFE3FF</item>
+        <item name="colorOnSecondaryContainer">#0B1D3A</item>
+        <item name="android:colorBackground">#EEF2F8</item>
+        <item name="colorOnBackground">#0B1D3A</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorOnSurface">#0B1D3A</item>
+        <item name="colorSurfaceVariant">#F4F7FC</item>
+        <item name="colorOnSurfaceVariant">#4D6180</item>
+        <item name="colorSurfaceContainer">#FFFFFF</item>
+        <item name="colorSurfaceContainerHigh">#F4F7FC</item>
+        <item name="colorSurfaceContainerHighest">#F4F7FC</item>
+        <item name="colorSurfaceContainerLow">#FFFFFF</item>
+        <item name="colorOutline">#C9D5E8</item>
+        <item name="colorOutlineVariant">#0A6FB3</item>
+        <item name="colorError">#B3261E</item>
+        <item name="android:statusBarColor">#EEF2F8</item>
+        <item name="android:navigationBarColor">#EEF2F8</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

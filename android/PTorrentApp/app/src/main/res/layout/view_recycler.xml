@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Every list is inflated from here, never built in code: a scrollbar switched on in code has no ScrollBarDrawable and the first draw throws an NPE in View.onDrawScrollBars.
+     android:scrollbars initialises it; fadeScrollbars=false keeps the thumb visible so the user can see where they are (Yoga-nes-viewport: the bar is a view of the offset). -->
+<androidx.recyclerview.widget.RecyclerView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/list" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:scrollbars="vertical" android:fadeScrollbars="false" android:scrollbarStyle="insideOverlay" android:clipToPadding="false" />

@@ -1,0 +1,7 @@
+<resources>
+    <color name="tint_run">#FF7A90</color>
+    <color name="tint_done">#6DB7FF</color>
+    <color name="tint_missing">#FF3B3B</color>
+    <color name="ok_green">#7AD37A</color>
+    <color name="warn_yellow">#F2C14E</color>
+</resources>
