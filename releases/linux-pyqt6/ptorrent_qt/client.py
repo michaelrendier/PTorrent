@@ -18,6 +18,14 @@ UA = "Mozilla/5.0 (X11; Linux x86_64) PTorrent-Qt/0.1"
 MIN_GAP = 0.3
 
 
+def _detail(ex):
+    """The daemon's own words for an HTTP error (its JSON ``detail``), else the status line."""
+    try:
+        return str(json.load(ex).get("detail", ex.reason))
+    except Exception:
+        return f"HTTP {ex.code}: {ex.reason}"
+
+
 class RpcError(Exception):
     def __init__(self, message, code=None, data=None):
         super().__init__(message)
@@ -44,10 +52,10 @@ class Daemon:
         except OSError:
             return ""
 
-    def _req(self, path, body=None, timeout=15):
-        data = None if body is None else json.dumps(body).encode()
-        r = urllib.request.Request(self.base + path, data=data, method="POST" if body is not None else "GET",
-                                   headers={"X-PTorrent-Token": self.token, "Content-Type": "application/json", "User-Agent": UA})
+    def _req(self, path, body=None, timeout=15, method=None, raw=None, ctype=None):
+        data = raw if raw is not None else (None if body is None else json.dumps(body).encode())
+        r = urllib.request.Request(self.base + path, data=data, method=method or ("POST" if data is not None else "GET"),
+                                   headers={"X-PTorrent-Token": self.token, "Content-Type": ctype or "application/json", "User-Agent": UA})
         return urllib.request.urlopen(r, timeout=timeout)
 
     def rpc(self, method, **params):
@@ -71,7 +79,7 @@ class Daemon:
             with self._req(path, timeout=timeout) as resp:
                 return json.load(resp)
         except urllib.error.HTTPError as ex:
-            raise RpcError(f"HTTP {ex.code}: {ex.reason}", code=ex.code) from ex
+            raise RpcError(_detail(ex), code=ex.code) from ex
         except (urllib.error.URLError, OSError) as ex:
             raise RpcError(f"daemon not reachable at {self.base}: {ex}") from ex
 
@@ -80,11 +88,26 @@ class Daemon:
             with self._req(path, body, timeout=timeout) as resp:
                 return json.load(resp)
         except urllib.error.HTTPError as ex:
-            try:
-                detail = json.load(ex).get("detail", ex.reason)
-            except Exception:
-                detail = ex.reason
-            raise RpcError(str(detail), code=ex.code) from ex
+            raise RpcError(_detail(ex), code=ex.code) from ex
+        except (urllib.error.URLError, OSError) as ex:
+            raise RpcError(f"daemon not reachable at {self.base}: {ex}") from ex
+
+    def delete(self, path, timeout=30):
+        try:
+            with self._req(path, timeout=timeout, method="DELETE") as resp:
+                return json.load(resp)
+        except urllib.error.HTTPError as ex:
+            raise RpcError(f"HTTP {ex.code}: {ex.reason}", code=ex.code) from ex
+        except (urllib.error.URLError, OSError) as ex:
+            raise RpcError(f"daemon not reachable at {self.base}: {ex}") from ex
+
+    def put_raw(self, path, data, ctype="application/octet-stream", timeout=60):
+        """POST raw bytes (the avatar picture)."""
+        try:
+            with self._req(path, timeout=timeout, raw=data, ctype=ctype, method="POST") as resp:
+                return json.load(resp)
+        except urllib.error.HTTPError as ex:
+            raise RpcError(f"HTTP {ex.code}: {ex.reason}", code=ex.code) from ex
         except (urllib.error.URLError, OSError) as ex:
             raise RpcError(f"daemon not reachable at {self.base}: {ex}") from ex
 
@@ -103,6 +126,7 @@ class EventThread(QThread):
     ``start()`` (restore) begins again, so a minimized face does no network work.
     """
     snapshot = pyqtSignal(dict)
+    event = pyqtSignal(dict)
     downloads = pyqtSignal(dict)
     connected = pyqtSignal(bool, str)
 
@@ -165,6 +189,7 @@ class EventThread(QThread):
                                 continue
                             seq = max(seq, int(ev.get("seq", seq) or seq))
                             pending = True
+                            self.event.emit(ev)
             except (RpcError, urllib.error.URLError, OSError, ValueError) as ex:
                 if ok is not False:
                     ok = False

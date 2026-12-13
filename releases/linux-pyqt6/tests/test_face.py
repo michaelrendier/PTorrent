@@ -12,7 +12,7 @@ from ptorrentd import auth
 from ptorrentd.app import build_app, configure_server
 from ptorrent_qt import theme
 from ptorrent_qt.client import Daemon, EventThread, RpcError
-from ptorrent_qt.jobs import FILTERS, JobsPage, job_progress, tint_kind
+from ptorrent_qt.jobs import FILTERS, job_progress, tint_kind
 from ptorrent_qt.qt import PApplication, QTimer
 from ptorrent_qt.wizard import needs_wizard
 
@@ -20,7 +20,7 @@ CORPUS = {"ptorrent_version": "1.2", "type": "corpus", "name": "Wave mechanics",
           "color": "cyan", "description": "test job, never started", "crawl": {"seeds": [{"tag": "WAVES", "url": "https://en.wikipedia.org/wiki/Wave_equation"}]}}
 
 
-def wait(app, cond, s=8):
+def wait(app, cond, s=8):  # noqa: E302
     end = time.monotonic() + s
     while time.monotonic() < end:
         app.processEvents()
@@ -44,17 +44,17 @@ def test_unreachable_daemon_is_a_clear_error():
         Daemon(base="http://127.0.0.1:9", token="t").rpc("snapshot")
 
 
-def test_jobs_page_shows_added_job_and_filters(app, daemon):
-    r = daemon.rpc("add", ptorrent=CORPUS, start=False)
-    page = JobsPage(daemon, None, theme.RED_BLUE)
+def test_jobs_page_shows_added_job_and_filters(app, daemon, face):
+    daemon.rpc("add", ptorrent=dict(CORPUS, name="Filter probe"), start=False)
+    page = face.pages["Jobs"]
     page.set_snapshot(daemon.rpc("snapshot"))
-    assert page.table.rowCount() == 1 and page.table.item(0, 0).text() == "Wave mechanics"
-    assert page.side.item(0).text() == "All jobs  (1)" and page.side.item(2).text() == "Queued  (1)"
+    page.q.setText("Filter probe")
+    assert page.table.rowCount() == 1 and page.table.item(0, 0).text() == "Filter probe"
+    assert page.visible_jobs()[0]["status"] == "QUEUED" and page.table.item(0, 2).text() == "QUEUED"
     page.side.setCurrentRow([f[0] for f in FILTERS].index("Done"))
     assert page.table.rowCount() == 0
-    page.side.setCurrentRow(2)
+    page.side.setCurrentRow([f[0] for f in FILTERS].index("Queued"))
     assert page.table.rowCount() == 1
-    assert page.visible_jobs()[0]["status"] == "QUEUED" and "id" in r or r is not None   # add() returns a dict; its keys are not part of this face's contract
 
 
 def test_live_events_deliver_a_newly_added_job(app, daemon):

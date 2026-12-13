@@ -11,8 +11,10 @@ import os
 import sys
 
 from PyQt6 import QtWidgets as _W
-from PyQt6.QtCore import (QObject, QRunnable, QThread, QThreadPool, QTimer, Qt, QUrl, pyqtSignal)  # noqa: F401  (core, not widgets)
-from PyQt6.QtGui import QAction, QBrush, QColor, QDesktopServices, QFont, QIcon, QPainter, QPalette, QPixmap  # noqa: F401
+from PyQt6.QtCore import (QBuffer, QByteArray, QIODevice, QObject, QRunnable, QThread, QThreadPool, QTimer, Qt, QUrl, pyqtSignal)  # noqa: F401  (core, not widgets)
+from PyQt6.QtWidgets import QLineEdit as _QLE
+ECHO_HIDDEN = _QLE.EchoMode.Password
+from PyQt6.QtGui import QAction, QKeySequence, QShortcut, QBrush, QColor, QDesktopServices, QFont, QIcon, QImage, QPainter, QPalette, QPixmap  # noqa: F401
 
 WIDGETS = {  # P-name -> Qt class name
     "PMainWindow": "QMainWindow", "PWidget": "QWidget", "PButton": "QPushButton", "PLineEdit": "QLineEdit",
@@ -24,7 +26,8 @@ WIDGETS = {  # P-name -> Qt class name
     "PRadioButton": "QRadioButton", "PTableWidget": "QTableWidget", "PTableWidgetItem": "QTableWidgetItem", "PHeaderView": "QHeaderView",
     "PAbstractItemView": "QAbstractItemView", "PProgressBar": "QProgressBar", "PStackedWidget": "QStackedWidget",
     "PListWidgetItem": "QListWidgetItem", "PTextBrowser": "QTextBrowser", "PToolButton": "QToolButton",
-    "PSizePolicy": "QSizePolicy", "PMenu": "QMenu", "PApplication": "QApplication", "PSystemTrayIcon": "QSystemTrayIcon", "PInputDialog": "QInputDialog",
+    "PSizePolicy": "QSizePolicy", "PTreeWidget": "QTreeWidget", "PTreeWidgetItem": "QTreeWidgetItem", "PPlainMenuBar": "QMenuBar",
+    "PScrollArea": "QScrollArea", "PSpinBox": "QSpinBox", "PSlider": "QSlider", "PButtonGroup": "QButtonGroup", "PGridLayout": "QGridLayout", "PMenu": "QMenu", "PApplication": "QApplication", "PSystemTrayIcon": "QSystemTrayIcon", "PInputDialog": "QInputDialog",
 }
 
 
