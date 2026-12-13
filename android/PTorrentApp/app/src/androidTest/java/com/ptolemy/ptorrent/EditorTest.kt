@@ -12,6 +12,7 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class EditorTest : UiTest() {
+    private val run = System.currentTimeMillis().toString().takeLast(8)          // the test daemon outlives a run: file names must not repeat, or the app (rightly) asks to overwrite
     private fun get(path: String) = kotlinx.coroutines.runBlocking { Repo.requireDaemon().get(path) }
 
     @Test fun the_form_builds_a_document_and_a_hazard_asks_the_core_for_the_security_block() {
@@ -53,16 +54,16 @@ class EditorTest : UiTest() {
         launch().use { sc ->
             sc.show(Win.EDITOR)
             val ed = sc.fragment<EditorFragment>()
-            TestEnv.scripted().will("prompt", "android-saved.ptorrent")
+            TestEnv.scripted().will("prompt", "android-saved-$run.ptorrent")
             sc.onActivity { ed.f["name"]!!.setText("Saved on a phone"); ed.f["seeds"]!!.setText("A https://x.org/a\nB https://x.org/b"); ed.f["desc"]!!.setText("two pages"); ed.save(false) }
-            TestEnv.waitFor(10000, "in the library") { get("/api/library_list").getJSONArray("files").let { a -> (0 until a.length()).any { a.getJSONObject(it).getString("name") == "android-saved.ptorrent" } } }
+            TestEnv.waitFor(10000, "in the library") { get("/api/library_list").getJSONArray("files").let { a -> (0 until a.length()).any { a.getJSONObject(it).getString("name") == "android-saved-$run.ptorrent" } } }
             val doc = get("/api/library_file?name=android-saved.ptorrent").getJSONObject("doc")
             assertEquals("Saved on a phone", doc.getString("name")); assertEquals(2, doc.getJSONObject("crawl").getJSONArray("seeds").length())
             sc.onActivity { ed.loadLibrary() }
-            TestEnv.waitFor(what = "listed") { sc.get { ed.lib.currentList.any { it.ref == "android-saved.ptorrent" } } }
+            TestEnv.waitFor(what = "listed") { sc.get { ed.lib.currentList.any { it.ref == "android-saved-$run.ptorrent" } } }
             sc.onActivity { ed.newDoc() }
             assertEquals("", sc.get { ed.f["name"]!!.text.toString() })
-            sc.onActivity { ed.open(sc.get { ed.lib.currentList.first { it.ref == "android-saved.ptorrent" } }) }
+            sc.onActivity { ed.open(sc.get { ed.lib.currentList.first { it.ref == "android-saved-$run.ptorrent" } }) }
             TestEnv.waitFor(what = "reopened") { sc.get { ed.f["name"]!!.text.toString() } == "Saved on a phone" }
             assertEquals("two pages", sc.get { ed.f["desc"]!!.text.toString() }); assertEquals(1, sc.get { ed.f["seeds"]!!.text.toString().count { it == '\n' } })
         }
@@ -72,12 +73,12 @@ class EditorTest : UiTest() {
         launch().use { sc ->
             sc.show(Win.EDITOR)
             val ed = sc.fragment<EditorFragment>()
-            TestEnv.scripted().will("prompt", "twice.ptorrent")
+            TestEnv.scripted().will("prompt", "twice-$run.ptorrent")
             sc.onActivity { ed.f["name"]!!.setText("Twice"); ed.f["seeds"]!!.setText("A https://x.org/a"); ed.save(false) }
-            TestEnv.waitFor(10000) { sc.get { ed.libName } == "twice.ptorrent" }
+            TestEnv.waitFor(10000) { sc.get { ed.libName } == "twice-$run.ptorrent" }
             sc.onActivity { ed.loadLibrary() }
-            TestEnv.waitFor { sc.get { ed.lib.currentList.any { it.ref == "twice.ptorrent" } } }
-            TestEnv.scripted().will("prompt", "twice.ptorrent"); TestEnv.scripted().will("confirm", false)
+            TestEnv.waitFor { sc.get { ed.lib.currentList.any { it.ref == "twice-$run.ptorrent" } } }
+            TestEnv.scripted().will("prompt", "twice-$run.ptorrent"); TestEnv.scripted().will("confirm", false)
             sc.onActivity { ed.save(true) }
             TestEnv.waitFor(what = "the overwrite question") { TestEnv.scripted().asked.any { it.startsWith("confirm: Overwrite") } }
             sc.onActivity { ed.f["json"]!!.setText("""{"ptorrent_version":"1.2","type":"dataset","name":"From JSON","color":"cyan","primary_tags":["A","B"],"source":{"mode":"rest","endpoint":"https://api.example.org"},"distribution":{"seed_listing":"off","trackers":["t1"]}}"""); ed.applyJson() }

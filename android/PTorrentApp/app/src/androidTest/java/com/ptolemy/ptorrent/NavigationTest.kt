@@ -49,7 +49,7 @@ class NavigationTest : UiTest() {
             TestEnv.waitFor { sc.get { it.drawer.isOpen } }
             sc.onActivity { a -> a.findViewById<com.google.android.material.navigation.NavigationView>(R.id.nav).menu.performIdentifierAction(R.id.nav_custody, 0) }
             TestEnv.waitFor { sc.title() == "Custody" }
-            assertFalse(sc.get { it.drawer.isOpen })
+            TestEnv.waitFor(3000, "the drawer to finish closing") { !sc.get { it.drawer.isOpen } }
         }
     }
 
