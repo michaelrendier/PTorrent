@@ -4,6 +4,16 @@ Each release is a foundational inclusion — full version increment.
 
 ---
 
+## 2026-12-13 (linux-curses) 0.5.0 — the terminal face
+- New entry point `python -m ptorrent_gui` (`releases/curses`): a keyboard-only client of `ptorrentd`; no engine in the process, the daemon and the seeds keep running when it quits. The earlier in-process shell is kept as `--classic`.
+- Boot: finds the daemon or, before taking over the screen, asks to start the installed systemd user unit, seat it as one, or start a private detached daemon (`--start-daemon no|ask|service|seat|private`); a private one is stopped only if you say so.
+- All twelve windows of the web page, in its order, each over the same daemon calls: Jobs (+ live job card; filters, tagging, start/pause/abort/seed/remove), Seeding (incl. HELD disclosure release), Create / edit (library, edit in `$EDITOR`, the four-tab wizard, add as job), Phonebook, Custody chain (+ export), Access requests (+ jurisdiction acknowledge, grant, deny, clarify), Friends (+ sealed chat), Users & identity, Profile, Settings (console and daemon), Log, Help.
+- Navigation after lynx (arrows between items, Right/Enter open, Left back to the same item and place), no mouse ever; footer, key map and help generated from each window's own command list; global keys always visible.
+- Graceful stopping: every daemon call is a Store worker thread; the event stream and the Store are stopped and joined on quit.
+- Found while building (kept with tests): the core's phonebook search passes raw text to FTS5 `MATCH` (hyphens, `*`, `"`, `:` give `OperationalError`: `x-ray`, `1E0657-558`); `artifact.seeders` is a list on a real daemon; the older `test_settings.py`/`test_wizard.py` leaked their patches into later tests (fixed: they restore them).
+- 92 tests (`.venv/bin/python -m pytest releases/curses -q` from the repository root). Not in 0.5.0: ORCID sign-in completing inside a terminal (it needs a browser), Wikimedia / Google sign-in (web face), peer serving.
+
+
 ## 2026-12-13 (linux-pyqt6) 0.5.0 — the Linux PyQt6 face
 - New face `releases/linux-pyqt6` (`python -m ptorrent_qt`): every window of the web page as native widgets over the `ptorrentd` API (Jobs, Seeding, Phonebook, Custody, Requests, Friends + chat, Users, Profile, Create / edit with the Sanitize step, Settings, Log, Help, setup wizard), four themes, presence light, menus and shortcuts.
 - Cards: every window is a card; a detail (a job's information, a chat, a request, an artifact, an entry, a transaction, an event) opens on top with ‹ Back, a breadcrumb, and Esc / Alt+Left / the mouse back button; choosing a window starts a fresh stack.

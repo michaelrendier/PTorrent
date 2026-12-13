@@ -287,6 +287,11 @@ class Store:
             self.identity = self.snap.get("identity") or {}
             self.version += 1
 
+    def bump(self):
+        """Something a window shows changed: let the draw loop re-read it."""
+        with self.lock:
+            self.version += 1
+
     def refresh_now(self):
         self._dirty.set()
 

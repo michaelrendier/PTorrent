@@ -107,8 +107,12 @@ class JobsWindow(ListScreen):
     def commands(self) -> dict:
         c = dict(super().commands())
         c.update({"f": ("filter", self.cycle_filter), "y": ("type", self.cycle_type), "l": ("TLP", self.cycle_tlp), "t": ("tag", self._tag_hint), "s": ("start", self.start), "p": ("pause/resume", self.pause_resume),
-                  "a": ("abort", self.abort), "S": ("seed", self.seed), "x": ("remove", self.remove)})
+                  "a": ("abort", self.abort), "S": ("seed", self.seed), "x": ("remove", self.remove), "c": ("create", self.create)})
         return c
+
+    def create(self) -> None:
+        from .win_library import new_ptorrent
+        new_ptorrent(self.app)
 
     def _tag_hint(self) -> None:                                # t itself is handled by ListScreen.key (it tags and moves down); this entry documents it in the footer
         pass
@@ -276,5 +280,3 @@ class LogWindow(ListScreen):
         if at_end and self._rows:
             self.nav.end()
 
-
-WINDOWS = [("Jobs", JobsWindow), ("Log", LogWindow)]

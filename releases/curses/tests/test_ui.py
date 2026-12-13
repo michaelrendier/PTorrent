@@ -5,7 +5,8 @@ import pytest
 
 from ptorrent_gui.daemon import Store
 from ptorrent_gui.ui import App, ListScreen, normalize_key
-from ptorrent_gui.windows import WINDOWS, JobCard, JobsWindow
+from ptorrent_gui.registry import WINDOWS
+from ptorrent_gui.windows import JobCard, JobsWindow
 
 
 class FakeScr:
@@ -17,6 +18,10 @@ class FakeScr:
     def erase(self): self.grid = [[" "] * self.w for _ in range(self.h)]
     def refresh(self): pass
     def clear(self): self.erase()
+    def getch(self):
+        time.sleep(0.02)
+        return -1
+
     def keypad(self, *_): pass
     def timeout(self, *_): pass
 
@@ -103,7 +108,7 @@ def test_type_and_tlp_filters(rig):
 def test_goto_and_number_keys(rig):
     app, scr, _ = rig
     press(app, "2")
-    assert app.top.title == "Log"
+    assert app.top.title == "Seeding"
     press(app, "1")
     assert app.top.title == "Jobs"
 

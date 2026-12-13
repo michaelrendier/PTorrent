@@ -169,14 +169,15 @@ class TestRenderHeadless(unittest.TestCase):
         import curses
         from ptorrent_gui.wizard import wizard as W
         from ptorrent_gui.common import theme as T
-        for name in ("init", "fill", "draw_box"):
-            setattr(T, name, lambda *a, **k: None)
-        T.addstr = lambda *a, **k: None
-        T.attr = lambda *a, **k: 0
-        T.glyphs = lambda *_: {k: "+" for k in
-                               ("tl", "tr", "bl", "br", "h", "v", "lt", "rt",
-                                "check", "empty", "arrow")}
-        curses.curs_set = lambda *_: None
+        # patched for this test only: these are the SHARED theme/curses modules, so each patch is undone afterwards (found 2026-12-13: leaked patches blanked every later screen)
+        from unittest import mock
+        glyphs = {k: "+" for k in ("tl", "tr", "bl", "br", "h", "v", "lt", "rt", "check", "empty", "arrow")}
+        for target, name, val in [(T, "init", lambda *a, **k: None), (T, "fill", lambda *a, **k: None), (T, "draw_box", lambda *a, **k: None),
+                                  (T, "addstr", lambda *a, **k: None), (T, "attr", lambda *a, **k: 0), (T, "glyphs", lambda *_: glyphs),
+                                  (curses, "curs_set", lambda *_: None)]:
+            pt = mock.patch.object(target, name, val)
+            pt.start()
+            self.addCleanup(pt.stop)
         self.W = W
 
     def test_draw_all_tabs_all_sizes(self):

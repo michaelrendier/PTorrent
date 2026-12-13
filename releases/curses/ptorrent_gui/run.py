@@ -12,7 +12,7 @@ import sys
 from . import boot, config as C
 from .daemon import Daemon, Store
 from .ui import App
-from .windows import WINDOWS
+from .registry import WINDOWS
 
 
 def _ask_plain(title, text, options):

@@ -211,7 +211,7 @@ You can skip it and bring it back from File ▸ Setup wizard.
 
 ```sh
 cd releases/curses
-python3 -m ptorrent_gui --engine ~/.ptorrent       # --wizard opens File ▸ New directly
+../../.venv/bin/python -m ptorrent_gui          # finds ptorrentd (or offers to start it); --classic keeps the earlier in-process shell
 ```
 
 ### 4.2a Linux desktop face (PyQt6) and Android
@@ -384,13 +384,14 @@ camera or from a picture. Each device gets its own credential, approved by a tru
 
 ## 8. Using the console interface
 
-A native `curses` face over the core: menu bar (`F1`), a four-tab wizard for building a `.ptorrent` (Dataset · Crawler options ·
-Cybersecurity · User information), faults shown but never fatal (`F8` check, `F10` build; errors block the write, warnings do
-not), Settings ▸ Preferences (saved in `~/.config/ptorrent/gui.json`) and user-defined **section alarms** (for example, a bell
-every three hours while any job is `RUNNING`, so a twelve-day download keeps reminding you).
+The terminal face is a keyboard-only client of the `ptorrentd` daemon (no engine in its process; the daemon and your seeds keep running when you quit). Start it with
+`.venv/bin/python -m ptorrent_gui` from `releases/curses`: it finds the daemon, or asks before taking over the screen whether to start one. It has the twelve windows of the web page, in
+its order (Jobs, Seeding, Create / edit, Phonebook, Custody chain, Access requests, Friends, Users & identity, Profile, Settings, Log, Help). The mouse is never used.
 
-Keys: `F1` menu · `n` new · `o` open · `p` preferences · `q` quit. The complete screens, key tables, alarm rules and package
-layout are in **[`releases/curses/README.md`](releases/curses/README.md)**.
+Keys, after lynx: `Down`/`Up` move between items · `Right`/`Enter` open · `Left` goes back to the same item and place · `g` go to a window (or `1`–`9`) · `/` find · `?` help ·
+`k` the key map of this window · `F1` menu · `q` quit (the daemon keeps running). Every window's own commands are in the footer. The four-tab wizard (Create / edit ▸ `c`), the console
+preferences and the section alarms are kept; the earlier in-process shell is `--classic`. The windows, keys and package layout are in
+**[`releases/curses/README.md`](releases/curses/README.md)**.
 
 ---
 
@@ -593,7 +594,8 @@ Never put these in a `.ptorrent` file, a repository or a URL.
 
 ### 12.2 `ptorrent_gui`
 
-`python3 -m ptorrent_gui [--engine DIR] [--out DIR] [--wizard]`
+`python3 -m ptorrent_gui [--daemon URL] [--token-file FILE] [--start-daemon ask|no|service|seat|private] [--out DIR]` — the terminal face over ptorrentd;
+`--classic [--engine DIR] [--wizard]` keeps the earlier in-process shell.
 
 ### 12.3 HTTP API (summary)
 

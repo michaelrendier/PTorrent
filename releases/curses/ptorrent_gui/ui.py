@@ -24,6 +24,7 @@ from .nav import ListNav
 
 MIN_W, MIN_H = 40, 8
 MESSAGE_SECONDS = 8.0
+TICK_SECONDS = 3.0
 
 # ── keys ──
 _FUNC = {curses.KEY_UP: "up", curses.KEY_DOWN: "down", curses.KEY_LEFT: "left", curses.KEY_RIGHT: "right", curses.KEY_ENTER: "enter",
@@ -124,6 +125,9 @@ class Screen:
 
     def closed(self) -> None:
         """Popped from the stack: stop any polling this screen started."""
+
+    def tick(self) -> None:
+        """Called about every TICK_SECONDS while this screen is on top (a chat card asks for new messages). Must not block: use ``store.act``."""
 
 
 class ListScreen(Screen):
@@ -374,6 +378,7 @@ class App:
         self.quit_flag = False
         self.menu = None
         self.last_version = -1
+        self.last_tick = clock()
 
     # ── navigation ──
     @property
@@ -529,6 +534,9 @@ class App:
             self.dirty = True
         if self.status and self.clock() >= self.status[2]:
             self.status, self.dirty = None, True
+        if self.stack and self.clock() - self.last_tick >= TICK_SECONDS:
+            self.last_tick = self.clock()
+            self.top.tick()
         if self.dirty:
             self.dirty = False
             self.draw()
@@ -780,6 +788,21 @@ class App:
                 self.dirty = True
                 return
 
+    def run_modal(self, fn):
+        """Run an older blocking curses screen (the wizard, the console preferences) on this terminal, then take the terminal back as this App likes it."""
+        try:
+            return fn(self.scr)
+        finally:
+            self.scr.keypad(True)
+            self.scr.timeout(250)
+            try:
+                curses.curs_set(0)
+            except curses.error:
+                pass
+            theme.init(self.cfg.get("display", {}).get("theme", "bios-blue") if self.cfg else "bios-blue")
+            self.scr.clear()
+            self.dirty = True
+
     # ── the user's own editor ──
     def _external_editor(self, text: str, suffix: str = ".json") -> str | None:
         """Suspend curses, run $VISUAL/$EDITOR on a private temp file, resume. The file is deleted after reading it back. None if the editor failed."""
@@ -809,3 +832,53 @@ class App:
                 os.unlink(path)
             except OSError:
                 pass
+
+
+class LoadedList(ListScreen):
+    """A list whose rows come from the daemon. ``fetch(daemon)`` runs on a worker (``store.act``) when the window opens and on ``r``; ``view(data)`` turns it into rows.
+    Nothing here blocks the key loop; a failed load says why in the status row and ``r`` tries again."""
+    loaded = False
+    loading = False
+    stale = False                                               # set after an action: the next refresh re-reads, and the old rows stay on screen meanwhile
+    data = None
+    empty_loading = "loading…"
+
+    def fetch(self, d):
+        return []
+
+    def view(self, data) -> list:
+        return list(data or [])
+
+    def reload(self) -> None:
+        if self.loading:
+            return
+        self.loading = True
+
+        def run(d):
+            try:
+                return self.fetch(d)
+            except BaseException:
+                self.loading = False                            # a failed load can be tried again with r
+                raise
+        self.app.store.act(self.title, run, then=self._got)
+
+    def _got(self, r) -> None:
+        self.data, self.loaded, self.stale, self.loading = r, True, False, False
+        self.app.store.bump()                                   # the App re-reads the window at once, not at the next snapshot
+
+    def rows(self) -> list:
+        return self.view(self.data) if self.loaded else []
+
+    def refresh(self) -> None:
+        if (not self.loaded or self.stale) and not self.loading:
+            self.reload()
+        super().refresh()
+
+    def commands(self) -> dict:
+        c = dict(super().commands())
+        c["r"] = ("reload", self.reload)
+        return c
+
+    def draw(self, scr, rect) -> None:
+        self.empty_text = self.empty_loading if (not self.loaded and self.loading) else type(self).empty_text
+        super().draw(scr, rect)
