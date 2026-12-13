@@ -65,8 +65,9 @@ def tailscale_status(runner=None, which=shutil.which) -> dict:
         return {"installed": True, "state": "Unknown", "running": False, "self": None, "peers": []}
 
     def ips(x):
-        v4 = next((i for i in x.get("TailscaleIPs", []) if ":" not in i), "")
-        v6 = next((i for i in x.get("TailscaleIPs", []) if ":" in i), "")
+        addrs = x.get("TailscaleIPs") or []                  # tailscaled that has not finished starting reports "TailscaleIPs": null (crashed the daemon at boot, 2026-12-12)
+        v4 = next((i for i in addrs if ":" not in i), "")
+        v6 = next((i for i in addrs if ":" in i), "")
         return v4, v6
     me = d.get("Self") or {}
     v4, v6 = ips(me)
