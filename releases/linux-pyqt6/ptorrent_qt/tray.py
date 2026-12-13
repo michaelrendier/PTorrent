@@ -33,6 +33,7 @@ class TrayController(QObject):
         self.stopper = stopper or daemonctl.stop
         self.ask = ask or self._ask
         self.seeding = self.total = 0
+        self.last = {}
         self.icon = PSystemTrayIcon(make_icon(), self)
         self.menu = PMenu()
         self.act_open = self.menu.addAction("Open PTorrent")
@@ -56,8 +57,21 @@ class TrayController(QObject):
         self.icon.setToolTip("PTorrent")
         self.icon.show()
 
+    def notices(self, jobs):
+        """[(title, text)] for jobs that changed to DONE, SEEDING or ERROR since the last snapshot (the first snapshot announces nothing)."""
+        out = []
+        if self.last:
+            for j in jobs:
+                was, now = self.last.get(j.get("id")), j.get("status")
+                if was and was != now and now in ("DONE", "ERROR", "BLOCKED") and was in ("RUNNING", "PREFLIGHT", "PAUSED", "QUEUED"):
+                    out.append((f"PTorrent: {now.lower()}", f"{j.get('name')}" + (f"\n{j['error'].splitlines()[0][:160]}" if now != "DONE" and j.get("error") else "")))
+        self.last = {j.get("id"): j.get("status") for j in jobs if j.get("id")}
+        return out
+
     def on_snapshot(self, snap):
         jobs = snap.get("jobs", [])
+        for title, text in self.notices(jobs):
+            self.icon.showMessage(title, text)
         self.total, self.seeding = len(jobs), sum(1 for j in jobs if j.get("status") == "SEEDING")
         self.act_status.setText(f"{self.seeding} seeding · {self.total} jobs")
         self.icon.setToolTip(f"PTorrent: {self.seeding} seeding, {self.total} jobs")

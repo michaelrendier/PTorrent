@@ -6,7 +6,10 @@ from .qt import PApplication
 
 
 def main(argv=None):
-    app = PApplication(argv if argv is not None else sys.argv)
+    argv = list(argv if argv is not None else sys.argv)
+    minimized = "--minimized" in argv
+    argv = [a for a in argv if a != "--minimized"]
+    app = PApplication(argv)
     from .face import PTorrentFace
     d = Daemon()
     if not d.alive():
@@ -18,7 +21,12 @@ def main(argv=None):
         w._tray = tray.TrayController(w, app)       # closing the window now hides it; only the tray's Exit stops the daemon
     else:
         print("no system tray here: closing the window closes the app; the daemon keeps running (systemctl --user stop ptorrentd to stop it)", file=sys.stderr)
-    w.show()
+    if minimized and getattr(w, "_tray", None):
+        w.events.start()                             # tray only: the window opens from the icon
+        for t, ms in ((w.beat, 30000), (w.files, 30000)):
+            t.start(ms)
+    else:
+        w.show()
     return app.exec()
 
 

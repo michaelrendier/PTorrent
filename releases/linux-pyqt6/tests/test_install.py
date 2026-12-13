@@ -50,3 +50,25 @@ def test_existing_engine_dir_content_untouched(tmp_path):
 def test_dry_run_writes_nothing(tmp_path):
     run(tmp_path, dry_run=True)
     assert not any(tmp_path.iterdir())
+
+
+def test_desktop_entries_are_written_and_autostart_opens_the_tray_only(tmp_path):
+    run(tmp_path)
+    menu = (tmp_path / ".local/share/applications/ptorrent.desktop").read_text()
+    auto = (tmp_path / ".config/autostart/ptorrent-tray.desktop").read_text()
+    assert "Exec=/repo/.venv/bin/python -m ptorrent_qt\n" in menu and "--minimized" not in menu
+    assert "Exec=/repo/.venv/bin/python -m ptorrent_qt --minimized\n" in auto and "X-GNOME-Autostart-enabled=true" in auto
+    assert menu.startswith("[Desktop Entry]\nType=Application")
+
+
+def test_no_autostart_flag_skips_only_the_login_entry(tmp_path):
+    run(tmp_path, autostart=False)
+    assert (tmp_path / ".local/share/applications/ptorrent.desktop").exists() and not (tmp_path / ".config/autostart").exists()
+
+
+def test_a_changed_desktop_entry_is_kept_as_a_backup(tmp_path):
+    run(tmp_path)
+    f = tmp_path / ".local/share/applications/ptorrent.desktop"
+    f.write_text("[Desktop Entry]\nName=old\n")
+    run(tmp_path)
+    assert len(list(f.parent.glob("ptorrent.desktop.bak-*"))) == 1 and "old" not in f.read_text()

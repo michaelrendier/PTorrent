@@ -65,3 +65,18 @@ def test_daemonctl_stops_the_unit_and_does_not_disable_it():
         seen.append(cmd)
         return (0, "active" if cmd[2] == "is-active" else "", "")
     assert daemonctl.stop(run)[0] and ["systemctl", "--user", "stop", "ptorrentd"] in seen and not any("disable" in c for c in seen)
+
+
+def test_tray_announces_only_real_transitions(app, daemon):
+    face, t, _ = make(app, daemon, lambda: (True, ""), [])
+    shown = []
+    t.icon.showMessage = lambda title, text, *a: shown.append((title, text))
+    j = lambda i, st, err="": {"id": i, "name": f"job {i}", "status": st, "error": err}  # noqa: E731
+    t.on_snapshot({"jobs": [j("a", "RUNNING"), j("b", "DONE"), j("c", "QUEUED")]})
+    assert shown == []                                           # the first snapshot announces nothing
+    t.on_snapshot({"jobs": [j("a", "DONE"), j("b", "DONE"), j("c", "ERROR", "PRE-FLIGHT FAILED: no disk\nmore")]})
+    assert shown == [("PTorrent: done", "job a"), ("PTorrent: error", "job c\nPRE-FLIGHT FAILED: no disk")]
+    shown.clear()
+    t.on_snapshot({"jobs": [j("a", "DONE"), j("b", "DONE"), j("c", "ERROR")]})
+    assert shown == []                                           # no change, no message
+    face.hide_on_close = False; face.close(); face.events.wait(5000)
