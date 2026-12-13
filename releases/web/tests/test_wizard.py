@@ -33,6 +33,14 @@ def test_status_never_raises_on_garbage_or_logged_out():
     assert W.tailscale_status(runner=boom, which=have)["state"] == "Unknown"
 
 
+def test_status_survives_tailscaled_that_has_no_addresses_yet():
+    """Found 2026-12-12 in the journal: tailscaled still starting reports "TailscaleIPs": null; the daemon crashed at boot with TypeError until systemd restarted it."""
+    early = {"BackendState": "Starting", "Self": {"HostName": "yoga", "DNSName": "yoga.tail1234.ts.net.", "TailscaleIPs": None},
+             "Peer": {"nodekey:abc": {"HostName": "x1", "TailscaleIPs": None, "Online": False}}}
+    s = W.tailscale_status(runner=lambda c: (0, json.dumps(early), ""), which=have)
+    assert s["installed"] and not s["running"] and s["self"]["ip4"] == "" and s["peers"][0]["ip4"] == ""
+
+
 def test_the_only_commands_run_are_status_and_ping_without_a_shell():
     seen = []
     W.tailscale_status(runner=lambda c: (seen.append(c), (0, "{}", ""))[1], which=have)
