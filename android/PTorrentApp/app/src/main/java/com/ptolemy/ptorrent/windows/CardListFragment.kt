@@ -19,7 +19,8 @@ abstract class CardListFragment<T : Any> : PFragment() {
         protected set
     lateinit var adapter: CardAdapter<T>
         protected set
-    protected lateinit var emptyView: TextView
+    lateinit var emptyView: TextView
+        protected set
     protected lateinit var header: LinearLayout
     var shown: List<T> = emptyList()
         private set

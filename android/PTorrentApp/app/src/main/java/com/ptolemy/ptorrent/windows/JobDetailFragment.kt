@@ -43,17 +43,17 @@ class JobDetailFragment : PFragment() {
     private lateinit var actionsRow: LinearLayout
     lateinit var pager: ViewPager2
         private set
-    private lateinit var overview: TextView
+    lateinit var overview: TextView
     private lateinit var items: CardAdapter<ItemRow>
-    private lateinit var itemsList: RecyclerView
+    lateinit var itemsList: RecyclerView
     private lateinit var custody: CardAdapter<TxRow>
-    private lateinit var custodyList: RecyclerView
-    private lateinit var evalText: TextView
-    private lateinit var evalLocal: MaterialButton
-    private lateinit var evalSitu: MaterialButton
-    private lateinit var secInfo: TextView
-    private lateinit var decision: TextView
-    private lateinit var country: Spinner
+    lateinit var custodyList: RecyclerView
+    lateinit var evalText: TextView
+    lateinit var evalLocal: MaterialButton
+    lateinit var evalSitu: MaterialButton
+    lateinit var secInfo: TextView
+    lateinit var decision: TextView
+    lateinit var country: Spinner
     private val codes = Locale.getISOCountries().sortedBy { Locale("", it).displayCountry }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View {

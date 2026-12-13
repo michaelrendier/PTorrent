@@ -36,19 +36,19 @@ fun squarePng(bmp: Bitmap, size: Int = 256): ByteArray {
  */
 class ProfileFragment : PFragment() {
     override val title get() = "Profile"
-    private lateinit var head: TextView
-    private lateinit var view_: TextView
+    lateinit var head: TextView
+    lateinit var view_: TextView
     private lateinit var avatar: ImageView
     private lateinit var emailBox: LinearLayout
     private lateinit var editBox: LinearLayout
     private lateinit var viewBox: LinearLayout
     private lateinit var primary: CheckBox
     private lateinit var primaryNote: TextView
-    private var doc: JSONObject = JSONObject()
+    var doc: JSONObject = JSONObject()
     private var emailStatus: JSONObject? = null
     private var newImage: ByteArray? = null
-    private val f = HashMap<String, TextInputEditText>()
-    private val share = HashMap<String, CheckBox>()
+    val f = HashMap<String, TextInputEditText>()
+    val share = HashMap<String, CheckBox>()
     private lateinit var country: Spinner
     private lateinit var introduce: CheckBox
     private val codes = Locale.getISOCountries().sortedBy { Locale("", it).displayCountry }

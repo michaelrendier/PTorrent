@@ -30,19 +30,19 @@ data class LibRow(val kind: String, val ref: String, val label: String, val sub:
  */
 class EditorFragment : PFragment() {
     override val title get() = "Create / edit"
-    private val f = HashMap<String, TextInputEditText>()
-    private val hz = LinkedHashMap<String, CheckBox>()
-    private val san = LinkedHashMap<String, CheckBox>()
-    private lateinit var type: Spinner
+    val f = HashMap<String, TextInputEditText>()
+    val hz = LinkedHashMap<String, CheckBox>()
+    val san = LinkedHashMap<String, CheckBox>()
+    lateinit var type: Spinner
     private lateinit var color: Spinner
     private lateinit var mode: Spinner
     private lateinit var listing: Spinner
-    private lateinit var l3: CheckBox
+    lateinit var l3: CheckBox
     private lateinit var offensive: CheckBox
     private lateinit var keepSec: CheckBox
-    private lateinit var check: TextView
-    private lateinit var tabs: ViewPager2
-    private lateinit var lib: CardAdapter<LibRow>
+    lateinit var check: TextView
+    lateinit var tabs: ViewPager2
+    lateinit var lib: CardAdapter<LibRow>
     private lateinit var libDir: TextView
     var rules: List<PtDoc.Rule> = emptyList()
         private set
@@ -52,7 +52,8 @@ class EditorFragment : PFragment() {
         private set
     var warnings = mutableListOf<String>()
         private set
-    private var libName = ""
+    var libName = ""
+        private set
 
     private fun loadRules(): List<PtDoc.Rule> = requireContext().assets.open("sanitizers.json").bufferedReader().use { JSONArray(it.readText()) }.objects().map { r ->
         PtDoc.Rule(r.str("id"), r.str("name"), r.str("kind"), r.str("description"), r.arr("names").strings(), r.arr("regex").strings(), r.arr("actions").strings())

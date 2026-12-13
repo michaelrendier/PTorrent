@@ -23,19 +23,19 @@ import org.json.JSONObject
  */
 class UsersFragment : PFragment() {
     override val title get() = "Users"
-    private lateinit var orcidView: TextView
-    private lateinit var idView: TextView
-    private lateinit var devBox: LinearLayout
-    private lateinit var qrImage: ImageView
-    private lateinit var qrText: TextView
-    private lateinit var totpNote: TextView
-    private lateinit var totpQr: ImageView
+    lateinit var orcidView: TextView
+    lateinit var idView: TextView
+    lateinit var devBox: LinearLayout
+    lateinit var qrImage: ImageView
+    lateinit var qrText: TextView
+    lateinit var totpNote: TextView
+    lateinit var totpQr: ImageView
     private lateinit var totpSecret: TextView
     private lateinit var recovery: TextView
     private lateinit var ret: TextInputEditText
-    private lateinit var orcidIn: TextInputEditText
+    lateinit var orcidIn: TextInputEditText
     private lateinit var advIn: TextInputEditText
-    private lateinit var nameIn: TextInputEditText
+    lateinit var nameIn: TextInputEditText
     private lateinit var codeIn: TextInputEditText
     private lateinit var net: TextView
     private var signinReady = false

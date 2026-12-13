@@ -22,11 +22,11 @@ import org.json.JSONObject
  */
 class FriendsFragment : PFragment() {
     override val title get() = "Friends"
-    private lateinit var addr: TextInputEditText
-    private lateinit var problem: TextView
-    private lateinit var listBox: LinearLayout
+    lateinit var addr: TextInputEditText
+    lateinit var problem: TextView
+    lateinit var listBox: LinearLayout
     private lateinit var tsRow: LinearLayout
-    private val f = HashMap<String, TextInputEditText>()
+    val f = HashMap<String, TextInputEditText>()
     var friends: List<JSONObject> = emptyList()
         private set
     private var ts: JSONObject? = null

@@ -23,9 +23,9 @@ import java.util.Locale
  */
 class SettingsFragment : PFragment() {
     override val title get() = "Settings"
-    private val f = HashMap<String, TextInputEditText>()
-    private lateinit var theme: Spinner
-    private lateinit var auto: CheckBox
+    val f = HashMap<String, TextInputEditText>()
+    lateinit var theme: Spinner
+    lateinit var auto: CheckBox
     private lateinit var wmOn: CheckBox
     private lateinit var wmMethod: Spinner
     private lateinit var wmText: TextView

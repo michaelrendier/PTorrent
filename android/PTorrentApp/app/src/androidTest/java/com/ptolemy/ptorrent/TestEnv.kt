@@ -13,6 +13,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 
 /** The test daemon (android/tools/test_daemon.py) is on the host; the emulator reaches the host's loopback at 10.0.2.2. */
+object UncaughtGuard {
+    val errors = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+    private var old: Thread.UncaughtExceptionHandler? = null
+    fun install() { errors.clear(); old = Thread.getDefaultUncaughtExceptionHandler(); Thread.setDefaultUncaughtExceptionHandler { t, e -> errors.add(e); old?.uncaughtException(t, e) } }
+}
+
 object TestEnv {
     private val args get() = InstrumentationRegistry.getArguments()
     val base: String get() = args.getString("daemon", "http://10.0.2.2:18801")
@@ -107,3 +113,38 @@ object Shots {
         dev.executeShellCommand("screencap -p /data/local/tmp/ptq-$name.png")
     }
 }
+
+
+/** Scroll accuracy of a NestedScrollView (a window's form/detail box), on the real view: the same clamp / flush / thumb / sweep checks, in pixels. */
+fun assertScrollBoxSound(sb: androidx.core.widget.NestedScrollView, label: String) {
+    val tag = "[$label] "
+    val vh = sb.height; val ch = sb.getChildAt(0).height
+    assertTrue(tag + "no height: it is not bounded (0dp + weight), so it can never scroll", vh > 0)
+    assertTrue(tag + "scrollbar not enabled", sb.isVerticalScrollBarEnabled)
+    val maxOy = Math.max(0, ch - vh)
+    sb.scrollTo(0, -10_000_000); assertEquals(tag + "under-clamp", 0, sb.scrollY)
+    sb.scrollTo(0, 10_000_000); assertEquals(tag + "over-clamp / max_oy must be max(0, ch - vh) with ch=$ch vh=$vh", maxOy, sb.scrollY)
+    if (ch <= vh) return
+    assertEquals(tag + "bottom not flush: content's far edge vs the viewport's", vh, sb.getChildAt(0).bottom - sb.scrollY)
+    val range = sb.computeVerticalScrollRange(); val extent = sb.computeVerticalScrollExtent(); val off = sb.computeVerticalScrollOffset()
+    assertEquals(tag + "thumb range", ch, range); assertEquals(tag + "thumb extent", vh, extent); assertEquals(tag + "thumb offset follows the scroll", sb.scrollY, off)
+    sb.scrollTo(0, 0)
+    var covered = 0; var guard = 0
+    while (true) {
+        covered = Math.max(covered, sb.scrollY + vh)
+        if (sb.scrollY >= maxOy) break
+        val before = sb.scrollY; sb.scrollTo(0, before + vh - 8)
+        assertTrue(tag + "page down overshoot", sb.scrollY <= maxOy); assertTrue(tag + "page down made no progress", sb.scrollY > before); assertTrue(tag + "sweep did not terminate", ++guard < ch)
+        assertTrue(tag + "the sweep leaves a gap between pages", sb.scrollY <= before + vh)
+    }
+    assertTrue(tag + "the sweep did not reach the end of the content", covered >= ch)
+    sb.scrollTo(0, 0)
+}
+
+fun androidx.fragment.app.FragmentActivity.top(): androidx.fragment.app.Fragment = supportFragmentManager.findFragmentById(com.ptolemy.ptorrent.R.id.content)!!
+
+fun viewsOf(root: android.view.View, pred: (android.view.View) -> Boolean): List<android.view.View> {
+    val out = mutableListOf<android.view.View>(); fun walk(v: android.view.View) { if (pred(v)) out.add(v); if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i)) }; walk(root); return out
+}
+
+fun android.view.View.clickText(text: String): Boolean = viewsOf(this) { it is com.google.android.material.button.MaterialButton && it.text.toString() == text }.firstOrNull()?.let { it.performClick() } ?: false

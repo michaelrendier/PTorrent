@@ -14,7 +14,7 @@ import org.json.JSONObject
 class CustodyFragment : CardListFragment<TxRow>() {
     override val title get() = "Custody"
     override val emptyText get() = "Empty chain."
-    private lateinit var head: TextView
+    lateinit var head: TextView
     private var exportFmt = "native"
 
     private val saver = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->

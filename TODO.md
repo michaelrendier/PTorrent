@@ -529,3 +529,15 @@ fields tied to ORCID; introductions outbox sent through PHP `mail()` -> sendmail
 ## Crawler (2026-12-05)
 - [ ] Intermittent: `releases/web/tests/test_downloads.py::test_automatic_trigger_runs_once_...` failed once in a full run (data state still EVALUATING after the test's 10 s wait); passed 6 times alone and 3 full runs after. Not diagnosed further.
 - [ ] War Corpus part 1 holds 3 pages stored still compressed before the fix (encyclopedia.ushmm.org: the-nazi-persecution-of-asocials, the-2nd-infantry-division, aryan-1); why their unzip failed then is not reproduced. The file is kept as it is.
+
+## Android (`ptorrent-android`, 2026-12-12)
+The APK was rewritten as a daemon client (`android/PTorrentApp`; see `android/BRANCH.md`); §5 above describes the old Chaquopy app (`android/PtolemySeeder`, superseded). Done: all windows as cards with a Back stack, QR enrolment with the device's own credential, editor with Sanitize, wizard, 4 themes, unit + instrumented tests.
+- [ ] Not run on a real phone: a Moto G 5G (2024) was attached by USB during the build and was NOT touched (tests run on the emulator only). Install and try with Cody's OK.
+- [ ] "Join with a picture of a QR" (the daemon's `qr_decode`) for a phone whose camera is unusable; today: scan, or paste the invite link.
+- [ ] Notifications (job finished / failed / access request) and a foreground service: the app stops listening when it is in the background (graceful stopping), so nothing tells the owner when a job ends. Needs a design (poll with WorkManager? ntfy/UnifiedPush for F-Droid? the daemon pushing?).
+- [ ] F-Droid: metadata (`fastlane/metadata/android/`), reproducible build, no proprietary dependency left (zxing-android-embedded is Apache-2.0, security-crypto is Google's Apache-2.0 library: check F-Droid's rules).
+- [ ] The phone as its own node (a daemon on the phone, the C daemon cross-compiled with the NDK) once the C daemon exists; today the phone only views another machine's daemon.
+- [ ] HTTPS: the manifest allows cleartext because the daemon speaks plain HTTP on loopback/tailnet; a network security config limiting cleartext to private/tailnet ranges, and a certificate story for a public address.
+- [ ] Tablet layout: list and details side by side (LibreTorrent's `details_pane_start_margin`); today one card at a time.
+- [ ] Release signing and versioning policy (the old project signed release with the debug keystore).
+

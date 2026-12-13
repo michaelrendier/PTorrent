@@ -20,10 +20,10 @@ data class EntryRow(val key: String, val name: String, val domain: String, val a
 class PhonebookFragment : CardListFragment<EntryRow>() {
     override val title get() = "Phonebook"
     override val emptyText get() = "No entries match."
-    private lateinit var query: TextInputEditText
-    private lateinit var api: CheckBox
-    private lateinit var dump: CheckBox
-    private lateinit var info: TextView
+    lateinit var query: TextInputEditText
+    lateinit var api: CheckBox
+    lateinit var dump: CheckBox
+    lateinit var info: TextView
     private var pending: CoJob? = null
 
     override fun key(t: EntryRow) = t.key
