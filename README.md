@@ -10,6 +10,10 @@ server. This manual tells you how to install it, run it, use it and configure it
 
 *Code compiled and built by [Claude Code](https://claude.ai/code).* Inspired by BitTorrent (Cohen, 2003).
 
+> **Status: testing.** PTorrent has four faces (the browser, the terminal, a Linux desktop app and an Android app). All four are at
+> **version 0.5**, on purpose: the number says they are still in their testing phase, not that anything is finished. The daemon
+> they all talk to, `ptorrentd`, is Python today; a **C daemon** will get a branch of its own later and serve the same API.
+
 ## Security: attack vectors are being engineered against
 
 Seeds move between researchers' machines, so PTorrent is designed against privilege escalation, remote-access trojans,
@@ -87,14 +91,23 @@ STIX 2.1 and AFF4.
 
 ### 1.2 Interfaces (faces)
 
-The core has no user interface. Each interface is a *face* over the `Engine` surface and lives in its own directory.
+The core has no user interface. Each interface is a *face* and lives in its own directory and its own branch. **Every face is a client of the daemon `ptorrentd`**
+(one engine per machine, JSON-RPC and server-sent events on `127.0.0.1`, a token in `X-PTorrent-Token`), so the same jobs, seeds, friends and chain show in all of them,
+and a face can be closed without stopping a download or a seed.
 
-| Face | Where | Status |
-|------|-------|--------|
-| Web (browser) | `releases/web/` | working draft; this is what most people use; branch `web-api` |
-| Console (curses) | `releases/curses/` | working |
-| Android | `android/` | on `main` |
-| iOS, Windows, macOS | `releases/ios`, `windows` | planned |
+| Face | Where | Branch | Version | What it is |
+|------|-------|--------|---------|------------|
+| **Web** (browser) | `releases/web/` | `web-api` | 0.5 (testing) | the most complete face and the map for the others: every window below exists here first |
+| **Terminal** (curses) | `releases/curses/` | `linux-curses` | 0.5 (testing) | keyboard only, no mouse; for a terminal left open, over SSH, on a console. Navigation after lynx: the arrow keys move between items, Right/Enter opens, Left goes back |
+| **Linux desktop** (PyQt6) | `releases/linux-pyqt6/` | `linux-pyqt6` (tag `linux-pyqt6-v0.5.0`) | 0.5.0 (testing) | native widgets, cards with a Back stack, a tray icon that keeps the daemon alive, an installer; runs standalone or inside PtolemyDesktop's PGui |
+| **Android** | `android/PTorrentApp/` | `ptorrent-android` (tag `android-v0.5.0`) | 0.5.0 (testing) | Material cards with a Back stack; a phone enrols by QR and keeps its own credential; no Python inside. The old `android/PtolemySeeder` (Chaquopy) is superseded |
+| macOS, Windows | planned | one branch each | | Qt (C++ over the same API); **no .NET, ever** |
+| **C daemon** | planned | its own branch, later | | a C implementation of `ptorrentd`, checked against the Python daemon (the reference) on the same inputs; faces will not change |
+| iOS | planned | | | |
+
+The windows every face aims at (the web page's map): **Jobs, Seeding, Phonebook, Custody, Requests, Friends** (with chat), **Users** (ORCID, identity, devices, 2FA),
+**Profile, Create / edit** (the `.ptorrent` editor with its Sanitize step), **Settings, Log, Help**, and a first-run **setup wizard**. A detail (one job, one chat, one
+request) opens as a card on top of its window and Back returns to it.
 
 ### 1.3 Architecture
 
@@ -116,12 +129,16 @@ The core has no user interface. Each interface is a *face* over the `Engine` sur
                        │  snapshot() · events(since_seq) · command verbs    │
                        │            ≡  schema/v1.json (co-equal)            │
                        └───────────────────────┬────────────────────────────┘
-                                               │  in-process, or JSON-RPC over ptorrentd
-                    ┌──────────┬───────────┬────┴─────┬───────────┬──────────┐
-                  curses     Android      iOS       .NET       browser    …
+                                               │  inside ptorrentd (Python today, C later)
+                                       ┌───────┴────────┐
+                                       │   ptorrentd    │  JSON-RPC + SSE on 127.0.0.1, one token per device
+                                       └───────┬────────┘
+                    ┌──────────┬───────────┬───┴──────┬───────────┬──────────┐
+                 terminal    Linux       Android   browser    macOS / Windows (Qt)
+                 (curses)   (PyQt6)
 ```
 
-Nothing below `Engine` knows a face exists. The C core obeys the hardest target (iOS): C ABI only, opaque handles, no
+Nothing below `Engine` knows a face exists, and no face holds an engine of its own: two engines on one engine directory must never run at once, so every face talks to the one daemon. The C core obeys the hardest target (iOS): C ABI only, opaque handles, no
 struct-by-value across the boundary, no callbacks into the caller (progress is polled), the core never owns the process, no
 ambient paths.
 
@@ -133,6 +150,9 @@ ambient paths.
 |------------|-------------|
 | everything | Linux, macOS or Windows with Python **3.11 or newer** (tested on 3.12.3, Linux) |
 | web face | a current Firefox or Chrome |
+| terminal face | a terminal (any, down to the Linux console), Python's standard `curses`; nothing else |
+| Linux desktop face | `PyQt6` (in `requirements.txt`; GPL v3) |
+| Android face | the Android SDK (platform 35, build-tools 35), JDK 17+; to run the tests an emulator (`bash android/scripts/run_android_tests.sh`) |
 | the daemon `ptorrentd` | Python packages `cherrypy`, `cryptography`, `segno`, `pycountry`, `pillow`, `zxing-cpp` (all listed in `requirements.txt`) |
 | the C core (optional) | a C99 compiler and `make` (`sudo apt install build-essential`) |
 | sending introduction emails (optional) | `php-cli` and a system `sendmail` (Postfix: `sudo apt install php-cli postfix`); PHP's `mail()` hands each message to it (§9.3) |
@@ -147,7 +167,7 @@ Use the repository's own virtual environment. Do not use the system Python.
 ```sh
 git clone https://github.com/michaelrendier/PTorrent.git
 cd PTorrent
-git checkout web-api                       # the branch that holds the web face
+git checkout main                          # the core, the web face and the Linux desktop face; the other faces are on their own branches (§1.2)
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/pip install -e core/python       # the core (ptorrent_core), editable
@@ -193,6 +213,20 @@ You can skip it and bring it back from File ▸ Setup wizard.
 cd releases/curses
 python3 -m ptorrent_gui --engine ~/.ptorrent       # --wizard opens File ▸ New directly
 ```
+
+### 4.2a Linux desktop face (PyQt6) and Android
+
+```sh
+python releases/linux-pyqt6/install.py     # no root: makes ~/.ptorrent and ~/Downloads/PTorrent, seats ptorrentd as a systemd user unit,
+                                           # writes the menu entry and the login entry that opens the tray icon
+.venv/bin/python -m ptorrent_qt            # the window (cd releases/linux-pyqt6 first); closing it leaves the daemon and your seeds running
+```
+
+Only the tray icon's **Exit** stops the daemon. Details: `releases/linux-pyqt6/BRANCH.md`.
+
+Android: build with `cd android/PTorrentApp && ./gradlew assembleDebug` (or take the APK from the GitHub pre-release `android-v0.5.0`) and install it. On first
+start scan the QR code that a trusted device shows (**Users ▸ New device QR**; set the address devices use first) or type the daemon's address and token. A phone
+reaches your computer over Tailscale, so turn on *Also listen on the Tailscale address* in Friends or the setup wizard. Details: `android/BRANCH.md`.
 
 ### 4.3 Running the daemon as a service
 
@@ -625,12 +659,18 @@ PTorrent/
 ├── wiki/                          architecture, disclosure, classification, jurisdiction, phonebook seed list
 ├── releases/
 │   ├── web/                       ptorrentd (CherryPy daemon) + site/ (the browser face) + tests/ + deploy/
-│   └── curses/                    ptorrent_gui
-└── android/                       the Android face
+│   ├── curses/                    ptorrent_gui (the terminal face)
+│   └── linux-pyqt6/               ptorrent_qt (the Linux desktop face) + install.py + tests/
+└── android/
+    ├── PTorrentApp/               the Android face (Kotlin; a client of ptorrentd)
+    ├── tools/  scripts/           the throwaway test daemon and the emulator test runner
+    └── PtolemySeeder/             the old Chaquopy app, superseded and kept
 ```
 
-One branch per interface: `main` holds the core, the spec and the format; `web-api` the browser face; `curses-ui` the console.
-Changes to `core/`, `spec/` or the format go to `main` first and are merged into the face branches. See `BRANCH.md`.
+One branch per interface: `main` holds the core, the spec and the format (and the faces once released); `web-api` the browser face; `linux-curses` the terminal face;
+`linux-pyqt6` the Linux desktop face; `ptorrent-android` the Android face. (`curses-ui` is the earlier, stale terminal branch and is left as it is.) A branch for the
+**C daemon** will be added when that work starts, and later one per operating system (macOS, Windows). Changes to `core/`, `spec/` or the format go to `main` first and
+are merged into the face branches. Releases are tagged (`linux-pyqt6-v0.5.0`, `android-v0.5.0`). See `BRANCH.md` and each face's own `BRANCH.md`.
 
 ---
 
@@ -639,8 +679,13 @@ Changes to `core/`, `spec/` or the format go to `main` first and are merged into
 ```sh
 .venv/bin/python -m pytest releases/web/tests -q            # web face and daemon
 .venv/bin/python -m pytest core/python/tests -q             # runtime core
+QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest releases/linux-pyqt6/tests -q   # Linux desktop face (needs a throwaway daemon: the tests start one)
+bash android/scripts/run_android_tests.sh                   # Android: unit tests + instrumented tests on the EMULATOR at two screen sizes
 cd core/c && make test                                      # C core, if built
 ```
+
+Every face is tested against a real daemon in a temporary engine directory, never against `~/.ptorrent`. Every scrolling pane in every face must pass the same
+**viewport test** (clamp, flush, thumb, sweep: skill `nes-viewport`), and every face stops its threads gracefully.
 
 In the browser, View ▸ *Run viewport self-test* (or `?selftest=1`) checks that every scrolling pane clamps, flushes, sizes its
 thumb and sweeps its whole content.
