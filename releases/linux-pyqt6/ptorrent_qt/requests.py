@@ -44,6 +44,7 @@ class RequestsPage(Page):
         self.b_in.clicked.connect(lambda: self.set_dir("incoming"))
         self.b_out.clicked.connect(lambda: self.set_dir("outgoing"))
         self.table.itemSelectionChanged.connect(self._sel)
+        self.table.opened.connect(lambda _k: self.open_card())
         self.b_ack.clicked.connect(self.ack)
         self.b_grant.clicked.connect(self.grant)
         self.b_deny.clicked.connect(self.deny)
@@ -104,3 +105,19 @@ class RequestsPage(Page):
         why = widgets.D.prompt(self, "Deny", "Reason:")
         if why is not None:
             self.act(lambda: self.daemon.rpc("deny_access", request_id=r["id"], reason=why), "denied", "deny", then=lambda _x: self.refresh())
+
+    def open_card(self):
+        r = self.current()
+        if not r:
+            return None
+        from .detail_cards import InfoCard
+        c = r.get("requester_country")
+        body = f"<b>Request {r.get('id') or r.get('request_id')}</b> · {r.get('state')} · from {r.get('requester_orcid')} · recipient country {widgets.flag_of(c) + ' ' + c if c else 'not stated'}" + decision_html(r.get("jurisdiction"))
+        acts = []
+        if self.b_ack.isEnabled():
+            acts.append(("Acknowledge…", self.ack))
+        if self.b_grant.isEnabled():
+            acts.append(("Grant…", self.grant))
+        if self.b_deny.isEnabled():
+            acts.append(("Deny…", self.deny))
+        return self.face.push_card(InfoCard(f"Request {r.get('id') or r.get('request_id')}", body, acts, r.get("state") or ""))

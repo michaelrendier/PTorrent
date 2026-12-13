@@ -110,10 +110,7 @@ def face(app, daemon):
     f = PTorrentFace(daemon=daemon, first_run=False)
     yield f
     f.hide_on_close = False
-    for t in f._ptol_timers:
-        t.stop()
-    f.events.quit()
-    f.events.wait(5000)
+    assert f.shutdown(), "a thread outlived the window"
     f.close()
 
 
@@ -126,3 +123,16 @@ def wait_for(app, cond, s=8):
             return True
         time.sleep(0.02)
     return False
+
+
+@pytest.fixture(autouse=True)
+def _no_hidden_failures(monkeypatch):
+    """A slot that raises would abort the process under PyQt6; here it is collected instead and FAILS the test that caused it (failures stay visible)."""
+    import sys
+    from ptorrent_qt.client import Call
+    seen = []
+    monkeypatch.setattr(sys, "excepthook", lambda t, v, tb: seen.append("".join(__import__("traceback").format_exception(t, v, tb))))
+    Call.errors.clear()
+    yield
+    assert not Call.errors, "a call's callback raised:\n" + "\n".join(Call.errors)
+    assert not seen, "an exception was raised inside a Qt slot:\n" + "\n".join(seen)

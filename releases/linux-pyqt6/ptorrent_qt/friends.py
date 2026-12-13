@@ -13,14 +13,12 @@ ASTIME = lambda iso: (iso or "").replace("T", " ")[:16]  # noqa: E731
 DOT = {"green": "🟢", "yellow": "🟡", "red": "🔴"}
 
 
-class ChatDialog(PDialog):
-    """Text only, end to end encrypted, one per friend. Polls every 3 s while open."""
+class ChatView(PWidget):
+    """Text only, end to end encrypted, one per friend. Polls every 3 s until stopped. Used by the chat card and by the chat dialog."""
 
-    def __init__(self, parent, daemon, friend):
+    def __init__(self, daemon, friend, parent=None, group=None):
         super().__init__(parent)
-        self.daemon, self.f = daemon, friend
-        self.setWindowTitle(f"Chat with {friend.get('name') or friend.get('email')}")
-        self.resize(560, 520)
+        self.daemon, self.f, self.group = daemon, friend, group
         lay = PVBoxLayout(self)
         self.note = PLabel(f"End-to-end encrypted between your daemon and theirs. Safety code {friend.get('safety_code')}: if you read it aloud and it matches theirs, nobody swapped a key.")
         self.note.setWordWrap(True)
@@ -28,7 +26,7 @@ class ChatDialog(PDialog):
         self.log = PTextBrowser()
         lay.addWidget(self.log, 1)
         self.box = PPlainTextEdit()
-        self.box.setPlaceholderText("Write a message (Ctrl+Enter sends)")
+        self.box.setPlaceholderText("Write a message")
         self.box.setMaximumHeight(80)
         lay.addWidget(self.box)
         row = PHBoxLayout()
@@ -40,12 +38,14 @@ class ChatDialog(PDialog):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.pull)
         self.timer.start(3000)
-        self.finished.connect(lambda _r: self.timer.stop())
         self.pull()
+
+    def stop(self):
+        self.timer.stop()
 
     def pull(self):
         fid = urllib.parse.quote(self.f["id"])
-        Call(lambda: self.daemon.get(f"/api/chat_api?friend={fid}&since=0&read=1"), self.draw, lambda m: self.note.setText(m))
+        Call(lambda: self.daemon.get(f"/api/chat_api?friend={fid}&since=0&read=1"), self.draw, lambda m: self.note.setText(m), group=self.group)
 
     def draw(self, r):
         bar = self.log.verticalScrollBar()
@@ -67,7 +67,28 @@ class ChatDialog(PDialog):
             return
         self.box.clear()
         Call(lambda: self.daemon.post("/api/chat_api", {"friend": self.f["id"], "text": text}), lambda _r: self.pull(),
-             lambda m: (self.box.setPlainText(text), self.note.setText(m)))
+             lambda m: (self.box.setPlainText(text), self.note.setText(m)), group=self.group)
+
+
+class ChatDialog(PDialog):
+    """The same chat in a dialog (kept for callers that want a window of its own)."""
+
+    def __init__(self, parent, daemon, friend):
+        super().__init__(parent)
+        self.setWindowTitle(f"Chat with {friend.get('name') or friend.get('email')}")
+        self.resize(560, 520)
+        lay = PVBoxLayout(self)
+        self.view = ChatView(daemon, friend)
+        lay.addWidget(self.view)
+        self.finished.connect(lambda _r: self.view.stop())
+        self.note, self.log, self.box = self.view.note, self.view.log, self.view.box
+        self.timer = self.view.timer
+
+    def draw(self, r):
+        self.view.draw(r)
+
+    def send(self):
+        self.view.send()
 
 
 class ContactDialog(PDialog):
@@ -207,7 +228,7 @@ class FriendsPage(Page):
             share.setChecked(bool(x.get("share")))
             share.setToolTip("Ticked: this friend can read your emails, school mailboxes, phone numbers, links and bio. Unticked: only your public profile.")
             share.toggled.connect(lambda on, x=x: self.do("share", x, "contact info shared" if on else "contact info no longer shared", share=on))
-            self._row(head, [(f"Chat ({x['unread']} new)" if x.get("unread") else "Chat", lambda x=x: self.chat(x)), ("Their info", lambda x=x: ContactDialog(self, self.daemon, x).exec()),
+            self._row(head, [(f"Chat ({x['unread']} new)" if x.get("unread") else "Chat", lambda x=x: self.chat(x)), ("Their info", lambda x=x: self.info(x)),
                              ("Safety code", lambda x=x: widgets.D.info(self, "Safety code", f"{x.get('safety_code')}\n\nCompare this code with your friend's, by voice or in person: if it is the same on both sides, nobody swapped a key.")),
                              ("Remove", lambda x=x: widgets.D.confirm(self, "Remove", f"Remove {x.get('name') or x.get('email')} from your friends? Chat with them stops.") and self.do("remove", x, "removed"))], extra=share)
         out = by("outgoing")
@@ -245,8 +266,22 @@ class FriendsPage(Page):
         self.act(lambda: self.daemon.post("/api/friends_api", body), ok_msg, action, then=lambda _r: self.load(False))
 
     def chat(self, x):
-        ChatDialog(self, self.daemon, x).exec()
-        self.load(False)
+        from .detail_cards import ChatCard
+        self.face.push_card(ChatCard(self.face, x))
+
+    def info(self, x):
+        from .detail_cards import InfoCard
+        card = InfoCard(f"{x.get('name') or x.get('email')}: what they let you see", "<i>asking their daemon…</i>")
+        self.face.push_card(card)
+
+        def show(r):
+            p = r.get("profile") or {}
+            rows = [(k.replace("_", " "), v) for k, v in p.items() if v and (not isinstance(v, list) or v)]
+            verified = set(r.get("verified_emails") or [])
+            rows = [(k, ", ".join(f"{y}{' ✔' if str(y).lower() in verified else ''}" for y in v) if isinstance(v, list) else v) for k, v in rows]
+            head = "They ticked Share for you: this is their contact information." if r.get("shared") else "They have NOT shared their contact details with you: this is only their public profile."
+            card.set_html(f"<p>{html.escape(head)}</p>" + (kv_html(rows) if rows else "<p>Nothing there yet.</p>"))
+        self.call(lambda: self.daemon.post("/api/friends_api", {"action": "contact", "id": x["id"]}), show, "their info")
 
     def save_addr(self):
         a = self.addr.text().strip()

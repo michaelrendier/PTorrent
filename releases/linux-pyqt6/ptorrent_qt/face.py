@@ -7,7 +7,8 @@ import time
 
 from . import theme as themes
 from . import widgets
-from .client import Call, Daemon, EventThread
+from .cards import CARD_QSS, Card, CardStack
+from .client import Call, CallGroup, Daemon, EventThread
 from .editor import EditorPage
 from .friends import FriendsPage
 from .helpwin import PAGE_HELP, HelpPage
@@ -15,7 +16,7 @@ from .jobs import JobsPage
 from .log import LogPage
 from .phonebook import PhonebookPage
 from .profile import ProfilePage
-from .qt import (PButton, PHBoxLayout, PLabel, PListWidget, PListWidgetItem, PPlainMenuBar, PSplitter, PStackedWidget, PStatusBar, PVBoxLayout, PWidget, QKeySequence, QShortcut, QTimer, Qt)
+from .qt import (PButton, PHBoxLayout, PLabel, PListWidget, PListWidgetItem, PPlainMenuBar, PSplitter, PStatusBar, PVBoxLayout, PWidget, QKeySequence, QShortcut, QTimer, Qt)
 from .requests import RequestsPage
 from .seeding import SeedingPage
 from .settings import SettingsPage
@@ -38,6 +39,8 @@ class PTorrentFace(PWidget):
         self.t = themes.THEMES[self.theme_name]
         self.setWindowTitle("PTorrent")
         self.resize(1200, 720)
+        self.closing = False
+        self.calls = CallGroup()          # this window's calls in flight: drained by shutdown(), never shared with another window
         self.hide_on_close = False       # set by the tray: closing the window hides it and the daemon (and the seeds) go on
         self.profile_name = ""
         self.snap, self.dl = {}, {}
@@ -53,18 +56,25 @@ class PTorrentFace(PWidget):
         root.addWidget(split, 1)
         self.nav = PListWidget()
         self.nav.setMaximumWidth(190)
-        self.stack = PStackedWidget()
+        self.cards = CardStack()
         split.addWidget(self.nav)
-        split.addWidget(self.stack)
+        split.addWidget(self.cards)
         split.setStretchFactor(1, 1)
-        self.pages = {}
+        self.pages, self.roots = {}, {}
         for name, cls in PAGES:
             page = cls(self)
             self.pages[name] = page
-            self.stack.addWidget(page)
+            card = Card(name, page, (PAGE_HELP.get(name, "").split(". ")[0])[:110])
+            card._root = True                                  # a sidebar window is kept when another is chosen, so its state survives
+            self.roots[name] = card
             PListWidgetItem(name, self.nav)
         self.nav.setCurrentRow(0)
+        self.cards.set_root(self.roots["Jobs"])
         self.nav.currentRowChanged.connect(self.show_page_index)
+        for key in ("Alt+Left", "Esc"):
+            sc = QShortcut(QKeySequence(key), self)
+            sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            sc.activated.connect(self.back)
         self.status = PStatusBar()
         root.addWidget(self.status)
         self.link = PLabel("connecting…")
@@ -96,10 +106,11 @@ class PTorrentFace(PWidget):
         self.nav.setCurrentRow([n for n, _ in PAGES].index(name))
 
     def show_page_index(self, i):
+        """Choosing a window in the sidebar starts a fresh stack at that window (the cards laid on the old one are closed)."""
         if i < 0:
             return
-        self.stack.setCurrentIndex(i)
         name = PAGES[i][0]
+        self.cards.set_root(self.roots[name])
         page = self.pages[name]
         page.refresh()
         if name == "Log":
@@ -109,7 +120,15 @@ class PTorrentFace(PWidget):
             page.on_snapshot(self.snap)
 
     def current_page(self):
-        return self.pages[PAGES[self.stack.currentIndex()][0]]
+        return self.pages[PAGES[max(0, self.nav.currentRow())][0]]
+
+    def push_card(self, card):
+        """Lay a detail card on top of the current one; Back (Esc, Alt+Left, the button) returns to what was under it."""
+        self.cards.push(card)
+        return card
+
+    def back(self):
+        return self.cards.pop()
 
     # ── menus and keys ──
     def build_menus(self):
@@ -168,14 +187,14 @@ class PTorrentFace(PWidget):
     def apply_theme(self, name):
         self.theme_name = name if name in themes.THEMES else "red-blue"
         self.t = themes.THEMES[self.theme_name]
-        self.setStyleSheet(themes.stylesheet(self.t))
+        self.setStyleSheet(themes.stylesheet(self.t) + CARD_QSS.format(**self.t))
         jobs = self.pages.get("Jobs")
         if jobs:
             jobs.theme = self.t
             jobs._fill()
 
     def call(self, fn, ok=None, label=""):
-        return Call(fn, ok, lambda m: self.say(f"{label + ': ' if label else ''}{m}", True))
+        return Call(fn, ok, lambda m: self.say(f"{label + ': ' if label else ''}{m}", True), group=self.calls)
 
     # ── life cycle ──
     def ptol_start(self):
@@ -195,11 +214,22 @@ class PTorrentFace(PWidget):
             ev.ignore()
             self.hide()
             return
-        for t in self._ptol_timers:
-            t.stop()
-        self.events.quit()
-        self.events.wait(5000)
+        self.shutdown()
         super().closeEvent(ev)
+
+    def shutdown(self, timeout_ms=15000):
+        """Stop everything this window runs, gracefully and in order, before anything is destroyed: every timer, the cards (a chat's poll), the event reader, and every
+        call in flight. Safe to call twice. Returns True when every thread really ended. New calls are refused from here on."""
+        self.closing = True
+        for t in self.findChildren(QTimer):
+            t.stop()
+        for c in list(self.cards.cards):
+            if not getattr(c, "_root", False):
+                c.closed()
+        stopped = self.events.stop_and_wait(min(timeout_ms, 12000))
+        self.calls.close()
+        drained = self.calls.drain(timeout_ms)
+        return bool(stopped and drained)
 
     def eventFilter(self, obj, ev):
         if ev.type() in (ev.Type.MouseButtonPress, ev.Type.KeyPress, ev.Type.Wheel, ev.Type.MouseMove):
@@ -219,10 +249,16 @@ class PTorrentFace(PWidget):
         for p in self.pages.values():
             if p is self.current_page() or isinstance(p, (JobsPage,)):
                 p.on_snapshot(snap)
+        top = self.cards.top
+        if top is not None and top is not self.roots.get(PAGES[max(0, self.nav.currentRow())][0]) and hasattr(top, "on_snapshot"):
+            top.on_snapshot(snap)             # a detail card stays live
 
     def on_downloads(self, d):
         self.dl = d
         self.pages["Jobs"].set_downloads(d)
+        top = self.cards.top
+        if top is not None and hasattr(top, "refresh") and top.__class__.__name__ == "JobCard":
+            top.refresh()
 
     def on_event(self, ev):
         self.pages["Log"].add(ev)
@@ -236,8 +272,8 @@ class PTorrentFace(PWidget):
             self.call(lambda: self.daemon.get("/api/profile"), lambda d: setattr(self, "profile_name", d.get("name", "")), "")
         if ok and self._first_run and not self._asked:
             self._asked = True
-            Call(lambda: (self.daemon.get("/api/wizard_api"), self.daemon.get("/api/downloads_status")), self._maybe_wizard, lambda m: self.say(m, True))
-            Call(lambda: self.daemon.get("/api/settings_file"), lambda s: self.apply_theme(s.get("theme", self.theme_name)), lambda m: None)
+            Call(lambda: (self.daemon.get("/api/wizard_api"), self.daemon.get("/api/downloads_status")), self._maybe_wizard, lambda m: self.say(m, True), group=self.calls)
+            Call(lambda: self.daemon.get("/api/settings_file"), lambda s: self.apply_theme(s.get("theme", self.theme_name)), lambda m: None, group=self.calls)
 
     def _maybe_wizard(self, both):
         info, dl = both
@@ -245,7 +281,7 @@ class PTorrentFace(PWidget):
             SetupWizard(self.daemon, info, dl, self).exec()
 
     def run_wizard(self):
-        Call(lambda: (self.daemon.get("/api/wizard_api"), self.daemon.get("/api/downloads_status")), lambda both: SetupWizard(self.daemon, both[0], both[1], self).exec(), lambda m: self.say(m, True))
+        Call(lambda: (self.daemon.get("/api/wizard_api"), self.daemon.get("/api/downloads_status")), lambda both: SetupWizard(self.daemon, both[0], both[1], self).exec(), lambda m: self.say(m, True), group=self.calls)
 
     # ── presence ──
     def heartbeat(self):

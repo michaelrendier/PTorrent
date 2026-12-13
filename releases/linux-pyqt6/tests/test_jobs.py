@@ -53,10 +53,7 @@ def jf(app, rec):
     f = PTorrentFace(daemon=rec, first_run=False)
     yield f
     f.hide_on_close = False
-    for t in f._ptol_timers:
-        t.stop()
-    f.events.quit()
-    f.events.wait(5000)
+    assert f.shutdown(), "a thread outlived the window"
     f.close()
 
 

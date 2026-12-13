@@ -52,6 +52,7 @@ class PhonebookPage(Page):
         for w in (self.api_only, self.dump_only):
             w.toggled.connect(lambda _b: self.timer.start())
         self.table.itemSelectionChanged.connect(self._sel)
+        self.table.opened.connect(lambda _k: self.open_card())
         self.b_all.clicked.connect(lambda: self.act(lambda: self.daemon.rpc("phonebook_verify", key="all"), "verifying all", "verify"))
         self.b_verify.clicked.connect(self.verify_one)
         self.b_up.clicked.connect(lambda: self.vote("up"))
@@ -109,3 +110,11 @@ class PhonebookPage(Page):
         if reason:
             kw["reason"] = reason
         self.act(lambda: self.daemon.rpc("vote", **kw), "voted", "vote")
+
+    def open_card(self):
+        e = self.current()
+        if not e:
+            return None
+        from .detail_cards import InfoCard
+        return self.face.push_card(InfoCard(e["name"], widgets.kv_html(sorted(e.items())), [("Verify now", self.verify_one), ("▲ vote", lambda: self.vote("up")), ("▼ vote", lambda: self.vote("down"))],
+                                            f"{e.get('verify_status') or 'not verified'} · {e.get('tlp') or 'CLEAR'}"))

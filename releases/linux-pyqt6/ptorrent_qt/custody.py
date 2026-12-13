@@ -31,6 +31,8 @@ class CustodyPage(Page):
         lay.addLayout(bar)
         self.table = DataTable(COLS, stretch=(5,))
         lay.addWidget(self.table, 1)
+        self.txs = []
+        self.table.opened.connect(self.open_card)
 
     def refresh(self):
         d = self.daemon
@@ -41,6 +43,7 @@ class CustodyPage(Page):
         txs = [dict(t, block=b["index"]) for b in ce.get("blocks", []) for t in b.get("transactions", [])]
         self.head.setText(f"<b>Custody chain · height {v['height']} · {'✓ valid' if v['valid'] else '✗ INVALID'}</b>")
         self.tip.setText(f"tip {v['tip_hash']}")
+        self.txs = txs
         self.n.setText(f"{len(txs)} transactions")
         self.table.set_rows([[t["block"], t.get("type"), fmt_ts(t.get("timestamp")), t.get("actor"), (t.get("object_hash") or "")[:16], t.get("note") or ""] for t in txs], list(range(len(txs))))
         self.table.scrollToBottom()
@@ -55,3 +58,11 @@ class CustodyPage(Page):
                 json.dump(doc, f, indent=2)
             self.say(f"exported {fmt} to {path}")
         self.call(lambda: self.daemon.rpc("chain_export", fmt=fmt), ok, fmt)
+
+    def open_card(self, key=None):
+        key = self.table.current_key() if key is None else key
+        if key is None or not (0 <= key < len(self.txs)):
+            return None
+        from .detail_cards import InfoCard
+        t = self.txs[key]
+        return self.face.push_card(InfoCard.json_card(f"Block {t['block']} · {t.get('type')}", t, fmt_ts(t.get("timestamp"))))

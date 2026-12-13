@@ -154,10 +154,10 @@ class MoveDialog(PDialog):
         self.go.setEnabled(False)
         d, mk = self.dest.text().strip(), self.make.isChecked()
         Call(lambda: self.daemon.post("/api/seed_move", {"job": self.job_id, "dest": d, "create": mk}), lambda s: (self.show_state(s), self.timer.start(1000)),
-             lambda m: (self.msg.setText(m), self.go.setEnabled(True)))
+             lambda m: (self.msg.setText(m), self.go.setEnabled(True)), group=getattr(self.parent(), "calls", None))
 
     def poll(self):
-        Call(lambda: self.daemon.get(f"/api/seed_move?job={self.job_id}"), self.show_state, lambda m: self.msg.setText(m))
+        Call(lambda: self.daemon.get(f"/api/seed_move?job={self.job_id}"), self.show_state, lambda m: self.msg.setText(m), group=getattr(self.parent(), "calls", None))
 
     def show_state(self, s):
         self.state = s.get("state", "")

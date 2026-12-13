@@ -137,8 +137,15 @@ class EventThread(QThread):
         self._wake = False
 
     def quit(self):  # noqa: A003 - QThread.quit, extended: this thread has no Qt event loop to quit
+        """Ask the reader to stop; it notices within about a second (its sockets time out after 1 s). ``wait()`` after it."""
         self._stop = True
+        self.requestInterruption()
         super().quit()
+
+    def stop_and_wait(self, timeout_ms=12000):
+        """Stop and wait until the OS thread has really ended. True if it did."""
+        self.quit()
+        return self.wait(timeout_ms)
 
     def refresh(self):
         """Ask for a fresh snapshot now (after the user's own action)."""
@@ -150,7 +157,7 @@ class EventThread(QThread):
         pending = True
         while not self._stop:
             try:
-                resp = self.daemon._req(f"/api/events?since={seq}&named=0", timeout=3)
+                resp = self.daemon._req(f"/api/events?since={seq}&named=0", timeout=1)      # a 1 s socket timeout: a stop request is noticed within about a second
             except RpcError:
                 resp = None
             except (urllib.error.URLError, OSError) as ex:
@@ -202,26 +209,92 @@ class EventThread(QThread):
             time.sleep(0.1)
 
 
+class CallGroup:
+    """The calls one window has in flight. A window owns one; closing it refuses that window's new calls and ``drain`` waits for its running ones, and no other
+    window is touched (PtolemyDesktop runs several faces in one process)."""
+
+    def __init__(self):
+        self.live = set()
+        self.closed = False
+
+    def close(self):
+        self.closed = True
+
+    def reopen(self):
+        self.closed = False
+
+    def in_flight(self):
+        return [c for c in list(self.live) if c._t is not None and c._t.isRunning()]
+
+    def drain(self, timeout_ms=15000):
+        """Wait until every call in this group has really ended. True if all did within ``timeout_ms``."""
+        import time
+        end = time.monotonic() + timeout_ms / 1000
+        for c in list(self.live):
+            left = int(max(0, end - time.monotonic()) * 1000)
+            if c._t is not None and not c._t.wait(left):
+                return False
+            self.live.discard(c)
+        return True
+
+
 class Call(QObject):
-    """Run one blocking daemon call off the GUI thread; deliver ``ok(result)`` or ``err(message)`` on it."""
+    """Run one blocking daemon call off the GUI thread; deliver ``ok(result)`` or ``err(message)`` on it.
+
+    Lifecycle (a QThread must never be destroyed while it is still running: Qt aborts the whole process if it is):
+    * ``finished`` is emitted while the OS thread is still unwinding, so the Call is released only after ``wait()`` has seen the thread really end;
+    * its ``group`` (one per window) can ``drain`` to wait for every call in flight and ``close`` to refuse new ones while the window goes down.
+    """
     done = pyqtSignal(object)
     failed = pyqtSignal(str)
-    _live = set()
+    default_group = CallGroup()          # for a call made outside any window
+    errors = []                          # tracebacks of callbacks that raised: kept, never swallowed (Prime Directive #2); the test suite fails on any
+    discarded = 0                        # answers that arrived after the widget that asked had been deleted: counted, not an error
 
-    def __init__(self, fn, ok=None, err=None):
+    @staticmethod
+    def _guard(fn):
+        """Run a callback so that it can never take the process down. PyQt6 aborts on ANY uncaught exception in a slot, and an answer can arrive after the card, dialog or
+        window that asked has been closed and deleted. That case is a discard; any other exception is recorded with its traceback and printed."""
+        def run(*args):
+            try:
+                fn(*args)
+            except RuntimeError as ex:
+                if "has been deleted" in str(ex) or "already deleted" in str(ex):
+                    Call.discarded += 1
+                    return
+                Call._record()
+            except Exception:
+                Call._record()
+        return run
+
+    @staticmethod
+    def _record():
+        import sys
+        import traceback
+        tb = traceback.format_exc()
+        Call.errors.append(tb)
+        print("ptorrent_qt: a call's callback raised (kept in Call.errors):\n" + tb, file=sys.stderr)
+
+    def __init__(self, fn, ok=None, err=None, group=None):
         super().__init__()
         self._fn = fn
+        self._t = None
+        self.group = group or Call.default_group
+        if self.group.closed:
+            return                                        # refused: its window is shutting down
         if ok:
-            self.done.connect(ok)
+            self.done.connect(self._guard(ok))
         if err:
-            self.failed.connect(err)
+            self.failed.connect(self._guard(err))
         self._t = _CallThread(self)
-        Call._live.add(self)
+        self.group.live.add(self)
         self._t.finished.connect(self._cleanup)
         self._t.start()
 
     def _cleanup(self):
-        Call._live.discard(self)
+        if self._t is not None:
+            self._t.wait()                                # finished() fires before the OS thread has fully ended: wait for it
+        self.group.live.discard(self)
 
 
 class _CallThread(QThread):
@@ -232,7 +305,7 @@ class _CallThread(QThread):
     def run(self):
         try:
             r = self.call._fn()
-        except Exception as ex:                                      # reported to the user, never swallowed
+        except Exception as ex:                           # reported to the user, never swallowed
             self.call.failed.emit(f"{type(ex).__name__}: {ex}")
         else:
             self.call.done.emit(r)

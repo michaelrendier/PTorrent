@@ -33,6 +33,7 @@ class SeedingPage(Page):
         self.detail = Detail("Nothing to seed yet: an artifact appears when a job produces one.")
         lay.addWidget(self.detail, 1)
         self.table.itemSelectionChanged.connect(self._sel)
+        self.table.opened.connect(lambda _k: self.open_card())
         self.b_seed.clicked.connect(self.seed)
         self.b_unseed.clicked.connect(self.unseed)
         self.b_release.clicked.connect(self.release)
@@ -139,3 +140,12 @@ class SeedingPage(Page):
             self._mark()
             self.face.refresh_now()
         self.call(lambda: self.daemon.rpc("disclosure_check", file_hash=a["file_hash"], name=name), ok, "CVE check")
+
+    def open_card(self):
+        a = self.current()
+        if not a:
+            return None
+        from .detail_cards import InfoCard
+        ds = a.get("disclosure") or {}
+        acts = [("Seed", self.seed), ("Unseed", self.unseed)] if not ds.get("held") else [("Release…", self.release)]
+        return self.face.push_card(InfoCard(a["file_name"], kv_html([(k, v) for k, v in a.items() if k != "labels"]), acts, f"{a.get('tlp')} · {a['file_hash'][:12]}"))

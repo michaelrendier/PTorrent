@@ -52,6 +52,7 @@ SCRIPT = textwrap.dedent('''
     assert pump(lambda: got), "no snapshot after restore"
     win._close()
     assert not face.events.isRunning()
+    assert face.shutdown() is True, "a thread outlived the window"
     cherrypy.engine.exit()
     print("PGUI-OK")
 ''')

@@ -65,7 +65,7 @@ class Inspector(PWidget):
         bar.addWidget(self.btn_loc)
         bar.addStretch(1)
         ol.addLayout(bar)
-        self.btn_loc.clicked.connect(lambda: page.locate_selected())
+        self.btn_loc.clicked.connect(lambda: page.locate_job(self.job))
         ev = PWidget()
         el = PVBoxLayout(ev)
         el.setContentsMargins(0, 0, 0, 0)
@@ -87,6 +87,9 @@ class Inspector(PWidget):
         self.timer.timeout.connect(self.load_tab)
         self.eval_state = None
 
+    def _call(self, fn, ok=None, err=None):
+        return Call(fn, ok, err, group=self.page.face.calls)
+
     # ── data in ──
     def set_job(self, job, dl=None):
         same = job and self.job and job["id"] == self.job["id"]
@@ -105,12 +108,12 @@ class Inspector(PWidget):
             self.draw_overview()
         elif name == "Items":
             if not light or self.items.rowCount() == 0:
-                Call(lambda: self.daemon.rpc("items", job_id=j["id"], offset=0, limit=100000), lambda r: self._items(j["id"], r), lambda m: self.page.say(f"items: {m}", True))
+                self._call(lambda: self.daemon.rpc("items", job_id=j["id"], offset=0, limit=100000), lambda r: self._items(j["id"], r), lambda m: self.page.say(f"items: {m}", True))
         elif name == "Evaluation":
             self.load_eval()
         elif name == "Custody":
             if not light or self.custody.rowCount() == 0:
-                Call(lambda: self.daemon.rpc("chain_export", fmt="native"), lambda r: self._custody(j, r), lambda m: self.page.say(f"custody: {m}", True))
+                self._call(lambda: self.daemon.rpc("chain_export", fmt="native"), lambda r: self._custody(j, r), lambda m: self.page.say(f"custody: {m}", True))
         elif name == "Security":
             self.draw_security()
 
@@ -139,7 +142,7 @@ class Inspector(PWidget):
 
     def load_eval(self):
         j = self.job
-        Call(lambda: self.daemon.get(f"/api/evaluate_api?job={j['id']}"), lambda st: self._eval(j["id"], st), lambda m: self.eval.setPlainText(m))
+        self._call(lambda: self.daemon.get(f"/api/evaluate_api?job={j['id']}"), lambda st: self._eval(j["id"], st), lambda m: self.eval.setPlainText(m))
 
     def _eval(self, job_id, st):
         if not self.job or self.job["id"] != job_id:
@@ -174,7 +177,7 @@ class Inspector(PWidget):
         j = self.job
         if not j:
             return
-        Call(lambda: self.daemon.post("/api/evaluate_api", {"job": j["id"], "which": which}),
+        self._call(lambda: self.daemon.post("/api/evaluate_api", {"job": j["id"], "which": which}),
              lambda _r: (self.page.say(f"{'local' if which == 'local' else 'in situ'} evaluation started"), self.load_eval()),
              lambda m: self.page.say(f"evaluate: {m}", True))
 
@@ -196,5 +199,5 @@ class Inspector(PWidget):
         art = ((j or {}).get("progress") or {}).get("artifact")
         if not j or not art or not code:
             return
-        Call(lambda: self.daemon.rpc("jurisdiction_check", file_hash=art, to_country=code), lambda d: self.decision.setHtml(decision_html(d)),
+        self._call(lambda: self.daemon.rpc("jurisdiction_check", file_hash=art, to_country=code), lambda d: self.decision.setHtml(decision_html(d)),
              lambda m: self.decision.setPlainText(m))

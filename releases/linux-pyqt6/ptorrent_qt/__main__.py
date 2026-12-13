@@ -9,6 +9,8 @@ def main(argv=None):
     argv = list(argv if argv is not None else sys.argv)
     minimized = "--minimized" in argv
     argv = [a for a in argv if a != "--minimized"]
+    from . import diagnostics
+    diagnostics.install()                               # a raising slot is logged and survived, not fatal
     app = PApplication(argv)
     from .face import PTorrentFace
     d = Daemon()
@@ -16,6 +18,7 @@ def main(argv=None):
         print(f"no daemon answers at {d.base}. Install and start it: python releases/linux-pyqt6/install.py", file=sys.stderr)
         return 2
     w = PTorrentFace(daemon=d)
+    app.aboutToQuit.connect(w.shutdown)                 # every thread ends before the interpreter does
     from . import tray
     if tray.available():
         w._tray = tray.TrayController(w, app)       # closing the window now hides it; only the tray's Exit stops the daemon

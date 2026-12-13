@@ -24,6 +24,7 @@ class LogPage(Page):
         lay.addLayout(bar)
         self.table = DataTable(COLS, stretch=(4,))
         lay.addWidget(self.table, 1)
+        self.table.opened.connect(self.open_card)
 
     def add(self, ev):
         self.events.append(ev)
@@ -38,3 +39,11 @@ class LogPage(Page):
         self.table.set_rows([[e.get("seq"), fmt_ts(e.get("ts")), e.get("kind"), e.get("job_id") or "", json.dumps(e.get("payload"))] for e in self.events], [e.get("seq") for e in self.events])
         if self.follow.isChecked():
             self.table.scrollToBottom()
+
+    def open_card(self, seq=None):
+        seq = self.table.current_key() if seq is None else seq
+        ev = next((e for e in self.events if e.get("seq") == seq), None)
+        if ev is None:
+            return None
+        from .detail_cards import InfoCard
+        return self.face.push_card(InfoCard.json_card(f"Event {ev.get('seq')} · {ev.get('kind')}", ev, fmt_ts(ev.get("ts"))))

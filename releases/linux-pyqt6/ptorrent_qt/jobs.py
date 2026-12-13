@@ -7,7 +7,7 @@ per visit, never silent); Set location, Encrypt/Decrypt seed, Move seed, Remove 
 import json
 import os
 
-from .qt import (PAbstractItemView, PComboBox, PHBoxLayout, PHeaderView, PLabel, PLineEdit, PListWidget, PListWidgetItem, PMenu, PProgressBar,
+from .qt import (PAbstractItemView, PButton, PComboBox, PHBoxLayout, PHeaderView, PLabel, PLineEdit, PListWidget, PListWidgetItem, PMenu, PProgressBar,
                  PSplitter, PTableWidget, PTableWidgetItem, PVBoxLayout, PWidget, QBrush, QColor, Qt)
 from .inspector import Inspector
 from . import widgets
@@ -85,6 +85,17 @@ class JobsPage(Page):
         bar.addStretch(1)
         bar.addWidget(self.count)
         outer.addLayout(bar)
+        tools = PHBoxLayout()
+        self.tool = {}
+        for key, text, tip in (("add", "Add…", "Add a .ptorrent file as a job (not started)"), ("start", "Start", "Start the selected job"), ("pause", "Pause / Resume", "Pause or resume the selected job"),
+                               ("stop", "Stop", "Stop (abort) the selected job"), ("remove", "Remove…", "Remove the selected job from the queue; no file is touched"),
+                               ("info", "Information", "Open the selected job as a card (also: Enter or double-click)")):
+            b = PButton(text)
+            b.setToolTip(tip)
+            tools.addWidget(b)
+            self.tool[key] = b
+        tools.addStretch(1)
+        outer.addLayout(tools)
         split = PSplitter(Qt.Orientation.Horizontal)
         outer.addWidget(split, 1)
         self.side = PListWidget()
@@ -106,6 +117,7 @@ class JobsPage(Page):
         for c in (0, 4):
             hh.setSectionResizeMode(c, PHeaderView.ResizeMode.Stretch)
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        widgets.pixel_scroll(self.table)
         vs.addWidget(self.table)
         self.insp = Inspector(self)
         vs.addWidget(self.insp)
@@ -115,7 +127,13 @@ class JobsPage(Page):
         self.type.currentIndexChanged.connect(lambda _i: self._fill())
         self.tlp.currentIndexChanged.connect(lambda _i: self._fill())
         self.table.customContextMenuRequested.connect(self._menu)
-        self.table.itemDoubleClicked.connect(lambda *_: self.start_selected())
+        self.table.itemActivated.connect(lambda *_: self.open_card())
+        self.tool["add"].clicked.connect(lambda: self.add_job_from_file())
+        self.tool["start"].clicked.connect(self.start_selected)
+        self.tool["pause"].clicked.connect(lambda: self.selected() and self.pause_resume(self.selected()))
+        self.tool["stop"].clicked.connect(lambda: self.selected() and self.abort(self.selected()))
+        self.tool["remove"].clicked.connect(lambda: self.selected() and self.remove(self.selected()))
+        self.tool["info"].clicked.connect(self.open_card)
         self.table.itemSelectionChanged.connect(self._selection)
 
     # ── data in ──
@@ -196,6 +214,17 @@ class JobsPage(Page):
     def _selection(self):
         j = self.selected()
         self.insp.set_job(j, self.dl.get(j["id"]) if j else None)
+        for k in ("start", "pause", "stop", "remove", "info"):
+            self.tool[k].setEnabled(bool(j))
+
+    def open_card(self, job=None):
+        """Lay the job's information card on top of this window (Back returns here)."""
+        from .detail_cards import JobCard
+        j = job or self.selected()
+        if not j:
+            self.say("select a job first", True)
+            return None
+        return self.face.push_card(JobCard(self.face, j))
 
     # ── the missing-seed question: once per job per visit, never two at once ──
     def check_missing(self):
@@ -273,7 +302,9 @@ class JobsPage(Page):
         self.act(lambda: self.daemon.post("/api/downloads_status", {"remove": j["id"]}), f"removed {j['name']} from the queue", "remove")
 
     def locate_selected(self):
-        j = self.selected()
+        self.locate_job(self.selected())
+
+    def locate_job(self, j):
         if not j:
             return
         d = self.dl.get(j["id"]) or {}

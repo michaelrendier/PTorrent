@@ -411,7 +411,7 @@ class EditorPage(Page):
             finish(copy.deepcopy(s["raw"]["security"]), [])
         elif s["hazards"]:
             Call(lambda: self.daemon.rpc("ptorrent_build", answers=ptdoc.answers_for_core(s)), lambda r: finish((r["ptorrent"] or {}).get("security"), r.get("warnings") or []),
-                 lambda m: (self.warnings.append(f"the core could not build the security block: {m}"), finish(None, [f"the core could not build the security block: {m}"])))
+                 lambda m: (self.warnings.append(f"the core could not build the security block: {m}"), finish(None, [f"the core could not build the security block: {m}"])), group=self.face.calls)
         else:
             finish(None, [])
 

@@ -9,7 +9,7 @@ import os
 import time
 
 from .client import Call
-from .qt import (PAbstractItemView, PFileDialog, PHeaderView, PInputDialog, PMessageBox, PTableWidget, PTableWidgetItem, PTextBrowser,
+from .qt import (pyqtSignal, PAbstractItemView, PFileDialog, PHeaderView, PInputDialog, PMessageBox, PTableWidget, PTableWidgetItem, PTextBrowser,
                  PVBoxLayout, PWidget, Qt, QBrush, QColor, ECHO_HIDDEN)
 
 
@@ -148,7 +148,7 @@ class Page(PWidget):
 
     def call(self, fn, ok=None, label="", err=None):
         """Run ``fn`` off the GUI thread; ``ok(result)`` on it; errors go to the status line, never swallowed."""
-        return Call(fn, ok, err or (lambda m: self.say(f"{label + ': ' if label else ''}{m}", True)))
+        return Call(fn, ok, err or (lambda m: self.say(f"{label + ': ' if label else ''}{m}", True)), group=self.face.calls)
 
     def act(self, fn, ok_msg, label="", then=None):
         def ok(r):
@@ -159,14 +159,26 @@ class Page(PWidget):
         return self.call(fn, ok, label)
 
 
+def pixel_scroll(view):
+    """Scroll a table by PIXEL, not by row. Qt's default (per item) counts rows in the scrollbar: the range is rows - visible rows, the last row can sit with part of a
+    row of gap under it, and the thumb moves in jumps. By pixel the bar is the viewport model exactly: range = content - viewport, the last row flush, a smooth thumb.
+    A wheel step is one row so the wheel still feels like rows."""
+    view.setVerticalScrollMode(PAbstractItemView.ScrollMode.ScrollPerPixel)
+    view.setHorizontalScrollMode(PAbstractItemView.ScrollMode.ScrollPerPixel)
+    view.verticalScrollBar().setSingleStep(max(16, view.verticalHeader().defaultSectionSize()))
+
+
 class DataTable(PTableWidget):
     """A read-only table of text rows that keeps its selection by key across refreshes.
 
     ``set_rows(rows, keys)``: ``rows`` is a list of lists of strings, ``keys`` the stable key of each row. ``tints`` maps a row index to a QColor.
     """
 
+    opened = pyqtSignal(object)          # the key of a row the user opened (Enter or double-click): a window answers by laying a card on top
+
     def __init__(self, headers, stretch=(), parent=None, multi=False):
         super().__init__(0, len(headers), parent)
+        self.itemActivated.connect(lambda it: self.opened.emit(self.item(it.row(), 0).data(Qt.ItemDataRole.UserRole)) if self.item(it.row(), 0) else None)
         self.setHorizontalHeaderLabels(headers)
         self.setSelectionBehavior(PAbstractItemView.SelectionBehavior.SelectRows)
         self.setSelectionMode(PAbstractItemView.SelectionMode.ExtendedSelection if multi else PAbstractItemView.SelectionMode.SingleSelection)
@@ -177,6 +189,7 @@ class DataTable(PTableWidget):
             hh.setSectionResizeMode(i, PHeaderView.ResizeMode.Stretch if i in stretch else PHeaderView.ResizeMode.ResizeToContents)
         self.keys = []
         self.empty_text = ""
+        pixel_scroll(self)
 
     def set_rows(self, rows, keys=None, tints=None):
         keep = set(self.selected_keys())

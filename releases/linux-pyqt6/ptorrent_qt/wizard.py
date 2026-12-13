@@ -110,4 +110,4 @@ class SetupWizard(PDialog):
         def fail(m):
             self.msg.setText(m)
             self.next.setEnabled(True)
-        Call(go, lambda _r: self.accept(), fail)
+        Call(go, lambda _r: self.accept(), fail, group=getattr(self.parent(), 'calls', None))
