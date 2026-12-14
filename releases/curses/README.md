@@ -69,7 +69,7 @@ ptorrent_gui/
 ## Test
 
 ```sh
-.venv/bin/python -m pytest releases/curses -q        # 92 tests, run from the repository root
+.venv/bin/python -m pytest releases/curses -q        # 95 tests, run from the repository root
 ```
 
 `tests/` drives the real `App` with a fake screen against a REAL ptorrentd in a temporary engine directory (never `~/.ptorrent`): every window opens, loads, draws and its actions reach the
