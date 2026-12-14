@@ -77,8 +77,9 @@ daemon; the viewport acceptance test sweeps a 200-row list; the boot logic is te
 
 ## Known findings (kept as data points, with their tests)
 
-- **Phonebook search** (core, `ptorrent_core/phonebook.py:133`): the query goes raw into SQLite FTS5 `MATCH`, so `x-ray`, `bullet-cluster`, the catalogue id `1E0657-558` and `*` return
-  `OperationalError` instead of results. The window reports it in the status row and carries on (`test_phonebook_fts_syntax_in_a_query_is_reported_not_fatal`). The fix belongs in the core.
+- **Phonebook search** (core, `ptorrent_core/phonebook.py`): the query used to go raw into SQLite FTS5 `MATCH`, so `x-ray`, `bullet-cluster`, the catalogue id `1E0657-558`, `a:b` and `*` raised
+  `OperationalError` (a hyphen and a colon are FTS5 operators). **Fixed 2026-12-13**: valid FTS5 syntax still works (`"a phrase"`, `a OR b`, `prefix*`, `name:x`); when SQLite rejects the text,
+  it is searched as plain quoted terms (`core/python/tests/test_phonebook_search.py`, `test_phonebook_query_with_fts_operator_characters_is_text`).
 - **Artifact `seeders`** is a list on a real daemon and `0` in an empty one: the column shows how many (`test_seeders_list_is_shown_as_a_count`).
 - The older `test_settings.py` / `test_wizard.py` replaced functions on the shared `theme` module and never restored them, blanking every later screen; they now undo their patches.
 - Not in 0.5.0: the ORCID sign-in cannot complete inside a terminal (ORCID redirects to a browser), Wikimedia and Google sign-in are set up in the web face, the wizard's ORCID check needs `--classic --engine`,

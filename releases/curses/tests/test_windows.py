@@ -201,19 +201,22 @@ def test_log_follows_tail(rig):
     assert "Seq" in scr.text() and "Payload" in scr.text()
 
 
-@pytest.mark.parametrize("query,words", [("*", "unknown special query"), ("x-ray", "no such column"), ("1E0657-558", "no such column")])
-def test_phonebook_fts_syntax_in_a_query_is_reported_not_fatal(rig, srv, query, words):
-    """DATA POINT (found 2026-12-13): core phonebook.search passes the raw query to SQLite FTS5 MATCH (core/python/ptorrent_core/phonebook.py:133), so a query such as ``*`` raises
-    OperationalError instead of matching or returning nothing; a HYPHEN does the same ('x-ray', and the catalogue id 1E0657-558, read as column filters). The window must stay alive and say what the daemon said. The core fix lands on main first."""
-    srv["daemon"].rpc("phonebook_add", entry={"name": "Curses test dataset", "domain_tags": ["CURSES"], "tlp": "CLEAR"})
+@pytest.mark.parametrize("query", ["*", "x-ray", "1E0657-558", "bullet-cluster", "a:b", '"'])
+def test_phonebook_query_with_fts_operator_characters_is_text(rig, srv, query):
+    """DATA POINT, FIXED 2026-12-13. Before the fix the core passed the raw query to SQLite FTS5 MATCH (phonebook.py), so ``*`` raised 'unknown special query' and ``x-ray``,
+    ``bullet-cluster``, the catalogue id ``1E0657-558`` and ``a:b`` raised 'no such column: ...' (a hyphen or colon is an FTS5 operator). The window reported it and stayed alive.
+    Now the core retries as plain terms: the window shows no error, and the hyphenated id finds its entry."""
+    srv["daemon"].rpc("phonebook_add", entry={"name": "Bullet Cluster 1E0657-558 all-telescope", "domain_tags": ["BULLET_CLUSTER"], "tlp": "CLEAR"})
     app, scr, _ = rig
     app.show_window("Phonebook")
     assert pump(app, lambda: settled(app))
     app.prompt = lambda *a, **k: query
     press(app, "s")
-    assert pump(app, lambda: bad_status(app) is not None, 8)
-    assert "OperationalError" in bad_status(app) and words in bad_status(app)
+    assert pump(app, lambda: settled(app) and app.top.q == query)
+    assert bad_status(app) is None, bad_status(app)
     assert not app.quit_flag and app.top.title == "Phonebook"
+    if query in ("1E0657-558", "bullet-cluster"):
+        assert any("1E0657-558" in e["name"] for e in app.top._rows)
 
 
 def test_seeders_list_is_shown_as_a_count():

@@ -4,6 +4,9 @@ Each release is a foundational inclusion — full version increment.
 
 ---
 
+## 2026-12-13 (main) core: phonebook search treats a query as text
+- `Phonebook.search` passed the raw query to FTS5 `MATCH`: `x-ray`, `bullet-cluster`, `1E0657-558`, `a:b` and `*` raised `OperationalError` (found by the curses face's tests; the web page had the same fault). Valid FTS5 syntax still works; text SQLite rejects is searched as plain quoted terms, and a query with nothing searchable (`*`) returns no entries. `core/python/tests/test_phonebook_search.py` (5 tests).
+
 ## 2026-12-13 (linux-curses) 0.5.0 — the terminal face
 - New entry point `python -m ptorrent_gui` (`releases/curses`): a keyboard-only client of `ptorrentd`; no engine in the process, the daemon and the seeds keep running when it quits. The earlier in-process shell is kept as `--classic`.
 - Boot: finds the daemon or, before taking over the screen, asks to start the installed systemd user unit, seat it as one, or start a private detached daemon (`--start-daemon no|ask|service|seat|private`); a private one is stopped only if you say so.
@@ -11,7 +14,7 @@ Each release is a foundational inclusion — full version increment.
 - Navigation after lynx (arrows between items, Right/Enter open, Left back to the same item and place), no mouse ever; footer, key map and help generated from each window's own command list; global keys always visible.
 - Graceful stopping: every daemon call is a Store worker thread; the event stream and the Store are stopped and joined on quit.
 - Found while building (kept with tests): the core's phonebook search passes raw text to FTS5 `MATCH` (hyphens, `*`, `"`, `:` give `OperationalError`: `x-ray`, `1E0657-558`); `artifact.seeders` is a list on a real daemon; the older `test_settings.py`/`test_wizard.py` leaked their patches into later tests (fixed: they restore them).
-- 92 tests (`.venv/bin/python -m pytest releases/curses -q` from the repository root). Not in 0.5.0: ORCID sign-in completing inside a terminal (it needs a browser), Wikimedia / Google sign-in (web face), peer serving.
+- 95 tests (`.venv/bin/python -m pytest releases/curses -q` from the repository root). Not in 0.5.0: ORCID sign-in completing inside a terminal (it needs a browser), Wikimedia / Google sign-in (web face), peer serving.
 
 
 ## 2026-12-13 (linux-pyqt6) 0.5.0 — the Linux PyQt6 face

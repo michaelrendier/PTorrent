@@ -9,6 +9,7 @@ security.level == 0 / TLP == CLEAR).
 from __future__ import annotations
 
 import json
+import sqlite3
 import urllib.parse
 
 from . import chain as _chain
@@ -123,14 +124,31 @@ class Phonebook:
             entry.pop("contact_orcid", None)
         return entry
 
+    _FTS_SQL = ("SELECT p.entry FROM phonebook_fts f JOIN phonebook p ON p.key=f.key "
+                "WHERE phonebook_fts MATCH ? LIMIT 500")
+
+    @staticmethod
+    def phrase_query(q: str) -> str:
+        """The query as plain terms: each whitespace-separated term becomes a quoted FTS5 phrase (all must match), so ``-``, ``:``, ``*``, ``"`` and ``(`` are text, not syntax.
+        A term with no letter or digit in it (``*``) can match nothing and is dropped; '' means nothing is left to match."""
+        terms = ['"' + t.replace('"', '""') + '"' for t in q.split() if any(c.isalnum() for c in t)]
+        return " ".join(terms)
+
+    def _match(self, q: str) -> list:
+        """FTS5 query syntax stays available (``"exact phrase"``, ``a OR b``, ``prefix*``, ``name:x``). If SQLite rejects the text as syntax, the same text is searched as plain terms
+        (the 2026-12-13 bug: ``x-ray``, ``bullet-cluster``, ``1E0657-558`` and ``*`` raised OperationalError, because ``-`` and ``:`` are FTS5 operators)."""
+        try:
+            return self.db.query(self._FTS_SQL, (q,))
+        except sqlite3.OperationalError:
+            plain = self.phrase_query(q)
+            return self.db.query(self._FTS_SQL, (plain,)) if plain else []
+
     def search(self, q: str, *, domain: str | None = None, api: bool | None = None,
                dump: bool | None = None, max_gb: float | None = None,
                verified_since: str | None = None, security_level: int | None = None,
                sort: str = "seen", limit: int = 50) -> list[dict]:
         if q:
-            rows = self.db.query(
-                "SELECT p.entry FROM phonebook_fts f JOIN phonebook p ON p.key=f.key "
-                "WHERE phonebook_fts MATCH ? LIMIT 500", (q,))
+            rows = self._match(q)
         else:
             rows = self.db.query("SELECT entry FROM phonebook LIMIT 500")
         out = []

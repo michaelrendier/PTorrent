@@ -10,4 +10,4 @@ One branch per face and per OS. This branch holds the **terminal face**. It is a
 
 **Run:** `cd releases/curses && ../../.venv/bin/python -m ptorrent_gui`   **Test:** `.venv/bin/python -m pytest releases/curses -q` (from the repository root)
 
-**Status (2026-12-13), release 0.5.0 (testing).** All twelve windows of the web page are built (see `CHANGELOG.md`); 92 tests; run end to end against a live daemon. Open: the phonebook FTS query bug in the core (documented, with tests, in `releases/curses/README.md`), ORCID sign-in completing in a terminal, peer serving.
+**Status (2026-12-13), release 0.5.0 (testing).** All twelve windows of the web page are built (see `CHANGELOG.md`); 95 tests; run end to end against a live daemon. Open: the phonebook FTS query bug in the core (documented, with tests, in `releases/curses/README.md`), ORCID sign-in completing in a terminal, peer serving.
